@@ -1036,3 +1036,20 @@ workflow or adding dependencies.
 
 **Commit:** 7b94b80492d66b1a59535dee949b7459b98a2e44
 
+
+
+## 2026-11-28 - Session 64 - Fluent ribbon tab row and visual verification
+
+**Change:** added a 30px ribbon tab strip with Home/View tabs (accent underline
+on the active tab; View toggles rulers), shifted the command bar/workspace below
+it and updated all hit-test bounds. Command bar, left panel and status bar use
+subtle vertical gradients plus button top-edge highlights. Fixed the gradient
+helper to scale COLORREF channels to 16-bit `TRIVERTEX` intensities (the first
+unscaled attempt rendered black). Verified with a `PrintWindow` screenshot.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`; screenshot
+shows the light Fluent ribbon, tabs, palette and status bar correctly.
+
+**Commit:** 5f55fb92d5f6533b680410fb923164de87710fe5
+

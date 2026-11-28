@@ -289,3 +289,12 @@ replaced flat command-bar / left-panel / status-bar fills with subtle vertical
 Fluent gradients (#F9F9F9 -> #F3F3F3; #FAFAFA -> #F5F5F5) plus a top-edge light
 on hovered/checked buttons. Clean-room GDI implementation of observed Windows
 app styling; no Microsoft assets linked.
+
+**Fluent ribbon tabs (2026-11-28, Session 64):** added a 30px ribbon tab
+row (Home / View) above the command bar with an accent underline on the
+active tab; the View tab toggles rulers like Paint's View menu. Command bar,
+left panel and status bar use vertical gradients, with a top-edge light on
+hovered/checked buttons. Verified visually from a PrintWindow capture.
+Note: `TRIVERTEX` colour components are 16-bit intensities, so the helper
+scales 8-bit COLORREF channels by 257; the initial unscaled version rendered
+black and was corrected before commit.

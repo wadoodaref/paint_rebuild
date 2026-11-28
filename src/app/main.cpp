@@ -38,11 +38,13 @@ namespace {
 // grouped sections, left vertical sliders, bottom status bar.  Excluded from
 // the reference layout: Copilot, Layers, BG removal, Share, sign-in (cloud/AI).
 constexpr int kCommandBarHeight = 108;
+constexpr int kRibbonTabHeight = 30;
 constexpr int kStatusHeight = 32;
 constexpr int kLeftPanelWidth = 52;
 constexpr int kRulerSize = 20;
 
 bool g_commandBarVisible = true;
+int g_activeRibbonTab = 0;  // 0 = Home, 1 = View
 bool g_rulerVisible = false;
 
 bool HitRect(const RECT& r, int x, int y) {
@@ -88,7 +90,7 @@ static const MenuIconItem kMenuCut{"office_cut.png", L"Cut\tCtrl+X"};
 static const MenuIconItem kMenuCopy{"office_copy.png", L"Copy\tCtrl+C"};
 static const MenuIconItem kMenuPaste{"office_paste.png", L"Paste\tCtrl+V"};
 
-int CommandBarTop() { return 0; }  // below Win32 menu bar, in client coords
+int CommandBarTop() { return kRibbonTabHeight; }  // below ribbon tab row
 
 int g_activeColorSlot = 1;  // 1 = Color 1 (foreground), 2 = Color 2 (background)
 int g_hoverCmd = 0;
@@ -265,7 +267,9 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
-int CommandBarHeight() { return g_commandBarVisible ? kCommandBarHeight : 0; }
+int CommandBarHeight() {
+    return kRibbonTabHeight + (g_commandBarVisible ? kCommandBarHeight : 0);
+}
 
 RECT WorkspaceRect() {
     RECT client;
@@ -332,11 +336,14 @@ void FillRectValue(HDC hdc, RECT rect, HBRUSH brush) { FillRect(hdc, &rect, brus
 // Fluent-style vertical surface gradient (msimg32 is already linked for icons).
 void FillVerticalGradient(HDC hdc, const RECT& r, COLORREF top, COLORREF bottom) {
     if (r.right <= r.left || r.bottom <= r.top) return;
+    // TRIVERTEX colour components are 16-bit intensities, not 8-bit COLORREFs.
+    const auto c16 = [](BYTE v) -> COLOR16 {
+        return static_cast<COLOR16>(static_cast<unsigned>(v) * 257u);
+    };
     TRIVERTEX verts[2] = {
-        {r.left, r.top, static_cast<COLORREF>(GetRValue(top)),
-         static_cast<COLORREF>(GetGValue(top)), static_cast<COLORREF>(GetBValue(top)), 0},
-        {r.right, r.bottom, static_cast<COLORREF>(GetRValue(bottom)),
-         static_cast<COLORREF>(GetGValue(bottom)), static_cast<COLORREF>(GetBValue(bottom)), 0}};
+        {r.left, r.top, c16(GetRValue(top)), c16(GetGValue(top)), c16(GetBValue(top)), 0},
+        {r.right, r.bottom, c16(GetRValue(bottom)), c16(GetGValue(bottom)),
+         c16(GetBValue(bottom)), 0}};
     GRADIENT_RECT gr{0, 1};
     GradientFill(hdc, verts, 2, &gr, 1, GRADIENT_FILL_RECT_V);
 }
@@ -754,6 +761,41 @@ CommandLayout BuildCommandLayout() {
     L.groups.push_back({L"Colors", colorsLeft, x});
 
     return L;
+}
+
+RECT HomeTabRect() { return RECT{8, 0, 76, kRibbonTabHeight}; }
+RECT ViewTabRect() { return RECT{80, 0, 148, kRibbonTabHeight}; }
+
+void DrawRibbonTabs(HDC hdc) {
+    RECT client{};
+    GetClientRect(g.hwnd, &client);
+    FillVerticalGradient(hdc, RECT{0, 0, client.right, kRibbonTabHeight},
+                         ui_theme::kSurfaceTop, ui_theme::kSurface);
+    HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
+    SetBkMode(hdc, TRANSPARENT);
+    auto drawTab = [&](const RECT& r, const wchar_t* label, bool active) {
+        COLORREF fill = active ? ui_theme::kSurface : ui_theme::kSurfaceTop;
+        HBRUSH br = CreateSolidBrush(fill);
+        FillRect(hdc, const_cast<RECT*>(&r), br);
+        DeleteObject(br);
+        if (active) {
+            HBRUSH acc = CreateSolidBrush(ui_theme::kSliderFill);
+            RECT line{r.left, kRibbonTabHeight - 3, r.right, kRibbonTabHeight};
+            FillRect(hdc, &line, acc);
+            DeleteObject(acc);
+        }
+        SetTextColor(hdc, active ? ui_theme::kTextPrimary : ui_theme::kGroupText);
+        DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    };
+    drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0);
+    drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 1);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HGDIOBJ old = SelectObject(hdc, line);
+    MoveToEx(hdc, 0, kRibbonTabHeight - 1, nullptr);
+    LineTo(hdc, client.right, kRibbonTabHeight - 1);
+    SelectObject(hdc, old);
+    DeleteObject(line);
+    SelectObject(hdc, oldFont);
 }
 
 void DrawCommandBar(HDC hdc) {
@@ -1215,6 +1257,7 @@ void Paint(HWND hwnd) {
     RestoreDC(mem, saved);
 
     DrawRuler(mem, canvas);
+    DrawRibbonTabs(mem);
     DrawCommandBar(mem);
     DrawLeftPanel(mem);
     DrawStatus(mem);
@@ -1227,8 +1270,25 @@ void Paint(HWND hwnd) {
 
 void DoCommand(WORD id);
 
+bool HandleRibbonTabClick(int x, int y) {
+    if (y >= kRibbonTabHeight) return false;
+    if (HitRect(HomeTabRect(), x, y)) {
+        g_activeRibbonTab = 0;
+        InvalidateRect(g.hwnd, nullptr, FALSE);
+        return true;
+    }
+    if (HitRect(ViewTabRect(), x, y)) {
+        g_activeRibbonTab = 1;
+        DoCommand(307);  // View tab toggles the rulers, like Paint's View menu.
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return true;
+    }
+    return true;  // consume clicks on the tab strip background
+}
+
 bool HandleCommandBarClick(int x, int y, bool rightButton) {
-    if (!g_commandBarVisible || y >= kCommandBarHeight) return false;
+    if (!g_commandBarVisible || y < CommandBarTop() || y >= CommandBarTop() + kCommandBarHeight)
+        return false;
     CommandLayout L = BuildCommandLayout();
     for (const auto& b : L.buttons) {
         if (HitRect(b.rect, x, y)) {
@@ -1352,7 +1412,7 @@ void UpdateHover(int x, int y) {
     bool newC1 = false, newC2 = false, newEdit = false;
     int newStatus = 0;
 
-    if (g_commandBarVisible && y < kCommandBarHeight) {
+    if (y < CommandBarTop() + kCommandBarHeight) {
         CommandLayout L = BuildCommandLayout();
         for (const auto& b : L.buttons) {
             if (HitRect(b.rect, x, y)) { newCmd = b.command; break; }
@@ -2020,6 +2080,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
             if (HandleStatusBarClick(x, y)) return 0;
+            if (HandleRibbonTabClick(x, y)) return 0;
             if (HandleCommandBarClick(x, y, false)) return 0;
             if (HandleLeftPanelClick(x, y)) return 0;
             {
@@ -2218,7 +2279,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_RBUTTONDOWN: {
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
-            if (g_commandBarVisible && y < kCommandBarHeight) {
+            if (y < CommandBarTop() + kCommandBarHeight) {
                 if (HandleCommandBarClick(x, y, true)) return 0;
             }
             const RECT canvas = CanvasRect();
