@@ -794,12 +794,16 @@ void DrawRibbonTabs(HDC hdc) {
     static const wchar_t* kMenuLabels[] = {L"File", L"Edit", L"View", L"Image", L"Help"};
     for (int i = 0; i < 5; ++i) {
         const RECT r = MenuItemRect(i);
-        if (i == g_hoverMenu) {
+        if (i == 0) {  // Word/Office-style accented File tab
+            HBRUSH br = CreateSolidBrush(ui_theme::kSliderFill);
+            FillRect(hdc, const_cast<RECT*>(&r), br);
+            DeleteObject(br);
+        } else if (i == g_hoverMenu) {
             HBRUSH br = CreateSolidBrush(ui_theme::kBtnHover);
             FillRect(hdc, const_cast<RECT*>(&r), br);
             DeleteObject(br);
         }
-        SetTextColor(hdc, ui_theme::kTextPrimary);
+        SetTextColor(hdc, i == 0 ? RGB(255, 255, 255) : ui_theme::kTextPrimary);
         DrawTextW(hdc, kMenuLabels[i], -1, const_cast<RECT*>(&r),
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }

@@ -1098,3 +1098,16 @@ a `PrintWindow` capture.
 
 **Commit:** 540491b6ede368de0d7cbf47a8afce3f4ef49409
 
+
+
+## 2026-11-29 - Session 68 - Accented File menu tab
+
+**Change:** the custom menu bar's `File` item is now a Paint-accent (#005FB8)
+tab with white text, matching the Word/Office convention while keeping Paint's
+own accent color. Verified visually with a `PrintWindow` capture.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 05f03082644451265e480439f8a108c8ae61c028
+
