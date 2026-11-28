@@ -38,13 +38,17 @@ namespace {
 // grouped sections, left vertical sliders, bottom status bar.  Excluded from
 // the reference layout: Copilot, Layers, BG removal, Share, sign-in (cloud/AI).
 constexpr int kCommandBarHeight = 108;
+constexpr int kMenuBarHeight = 26;
 constexpr int kRibbonTabHeight = 30;
+constexpr int kRibbonChromeHeight = kMenuBarHeight + kRibbonTabHeight;
 constexpr int kStatusHeight = 32;
 constexpr int kLeftPanelWidth = 52;
 constexpr int kRulerSize = 20;
 
 bool g_commandBarVisible = true;
 int g_activeRibbonTab = 0;  // 0 = Home, 1 = View
+HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
+int g_hoverMenu = -1;       // custom menu-bar hover index
 bool g_rulerVisible = false;
 
 bool HitRect(const RECT& r, int x, int y) {
@@ -90,7 +94,7 @@ static const MenuIconItem kMenuCut{"office_cut.png", L"Cut\tCtrl+X"};
 static const MenuIconItem kMenuCopy{"office_copy.png", L"Copy\tCtrl+C"};
 static const MenuIconItem kMenuPaste{"office_paste.png", L"Paste\tCtrl+V"};
 
-int CommandBarTop() { return kRibbonTabHeight; }  // below ribbon tab row
+int CommandBarTop() { return kRibbonChromeHeight; }  // below custom menu + tabs
 
 int g_activeColorSlot = 1;  // 1 = Color 1 (foreground), 2 = Color 2 (background)
 int g_hoverCmd = 0;
@@ -268,7 +272,7 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
 }
 
 int CommandBarHeight() {
-    return kRibbonTabHeight + (g_commandBarVisible ? kCommandBarHeight : 0);
+    return kRibbonChromeHeight + (g_commandBarVisible ? kCommandBarHeight : 0);
 }
 
 RECT WorkspaceRect() {
@@ -763,16 +767,39 @@ CommandLayout BuildCommandLayout() {
     return L;
 }
 
-RECT HomeTabRect() { return RECT{8, 0, 76, kRibbonTabHeight}; }
-RECT ViewTabRect() { return RECT{80, 0, 148, kRibbonTabHeight}; }
+RECT MenuItemRect(int index) {
+    const int left = 8 + index * 50;
+    return RECT{left, 0, left + 46, kMenuBarHeight};
+}
+RECT HomeTabRect() {
+    return RECT{8, kMenuBarHeight, 76, kMenuBarHeight + kRibbonTabHeight};
+}
+RECT ViewTabRect() {
+    return RECT{80, kMenuBarHeight, 148, kMenuBarHeight + kRibbonTabHeight};
+}
 
 void DrawRibbonTabs(HDC hdc) {
     RECT client{};
     GetClientRect(g.hwnd, &client);
-    FillVerticalGradient(hdc, RECT{0, 0, client.right, kRibbonTabHeight},
+    FillVerticalGradient(hdc, RECT{0, 0, client.right, kRibbonChromeHeight},
                          ui_theme::kSurfaceTop, ui_theme::kSurface);
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
+
+    // Fluent custom menu bar replaces the classic Win32 menu strip.
+    static const wchar_t* kMenuLabels[] = {L"File", L"Edit", L"View", L"Image", L"Help"};
+    for (int i = 0; i < 5; ++i) {
+        const RECT r = MenuItemRect(i);
+        if (i == g_hoverMenu) {
+            HBRUSH br = CreateSolidBrush(ui_theme::kBtnHover);
+            FillRect(hdc, const_cast<RECT*>(&r), br);
+            DeleteObject(br);
+        }
+        SetTextColor(hdc, ui_theme::kTextPrimary);
+        DrawTextW(hdc, kMenuLabels[i], -1, const_cast<RECT*>(&r),
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active) {
         COLORREF fill = active ? ui_theme::kSurface : ui_theme::kSurfaceTop;
         HBRUSH br = CreateSolidBrush(fill);
@@ -780,7 +807,8 @@ void DrawRibbonTabs(HDC hdc) {
         DeleteObject(br);
         if (active) {
             HBRUSH acc = CreateSolidBrush(ui_theme::kSliderFill);
-            RECT line{r.left, kRibbonTabHeight - 3, r.right, kRibbonTabHeight};
+            RECT line{r.left, kMenuBarHeight + kRibbonTabHeight - 3, r.right,
+                      kMenuBarHeight + kRibbonTabHeight};
             FillRect(hdc, &line, acc);
             DeleteObject(acc);
         }
@@ -789,10 +817,13 @@ void DrawRibbonTabs(HDC hdc) {
     };
     drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0);
     drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 1);
+
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
-    MoveToEx(hdc, 0, kRibbonTabHeight - 1, nullptr);
-    LineTo(hdc, client.right, kRibbonTabHeight - 1);
+    MoveToEx(hdc, 0, kMenuBarHeight - 1, nullptr);
+    LineTo(hdc, client.right, kMenuBarHeight - 1);
+    MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
+    LineTo(hdc, client.right, kRibbonChromeHeight - 1);
     SelectObject(hdc, old);
     DeleteObject(line);
     SelectObject(hdc, oldFont);
@@ -1271,7 +1302,22 @@ void Paint(HWND hwnd) {
 void DoCommand(WORD id);
 
 bool HandleRibbonTabClick(int x, int y) {
-    if (y >= kRibbonTabHeight) return false;
+    if (y >= kRibbonChromeHeight) return false;
+    if (y < kMenuBarHeight) {
+        for (int i = 0; i < 5; ++i) {
+            if (HitRect(MenuItemRect(i), x, y) && g_mainMenu) {
+                HMENU popup = GetSubMenu(g_mainMenu, i);
+                if (popup) {
+                    POINT screen{x, y};
+                    ClientToScreen(g.hwnd, &screen);
+                    TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
+                                     screen.x, screen.y + 8, g.hwnd, nullptr);
+                }
+                return true;
+            }
+        }
+        return true;
+    }
     if (HitRect(HomeTabRect(), x, y)) {
         g_activeRibbonTab = 0;
         InvalidateRect(g.hwnd, nullptr, FALSE);
@@ -1527,14 +1573,14 @@ void DoCommand(WORD id) {
     }
     if (id == 307) {
         g_rulerVisible = !g_rulerVisible;
-        if (HMENU m = GetMenu(g.hwnd))
+        if (HMENU m = g_mainMenu)
             CheckMenuItem(m, 307, MF_BYCOMMAND | (g_rulerVisible ? MF_CHECKED : MF_UNCHECKED));
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
     if (id == 308) {
         g_commandBarVisible = !g_commandBarVisible;
-        if (HMENU m = GetMenu(g.hwnd))
+        if (HMENU m = g_mainMenu)
             CheckMenuItem(m, 308, MF_BYCOMMAND | (g_commandBarVisible ? MF_CHECKED : MF_UNCHECKED));
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
@@ -1847,7 +1893,7 @@ void DoCommand(WORD id) {
         case 303: g.zoom = 8; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 304:
             g.showGrid = !g.showGrid;
-            if (HMENU m = GetMenu(g.hwnd))
+            if (HMENU m = g_mainMenu)
                 CheckMenuItem(m, 304, MF_BYCOMMAND | (g.showGrid ? MF_CHECKED : MF_UNCHECKED));
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
@@ -2027,7 +2073,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"&View");
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(imageMenu), L"&Image");
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"&Help");
-            SetMenu(hwnd, menu);
+            // Keep the menu tree for our Fluent custom menu bar; hide the
+            // classic Win32 menu strip so the ribbon owns the top of the client.
+            g_mainMenu = menu;
+            SetMenu(hwnd, nullptr);
             NewDocument(800, 600);
             SetTitle();
             const std::wstring recovery = FindLatestRecovery();
@@ -2175,6 +2224,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             UpdateHover(x, y);
+            int newHoverMenu = -1;
+            if (y < kMenuBarHeight) {
+                for (int i = 0; i < 5; ++i)
+                    if (HitRect(MenuItemRect(i), x, y)) newHoverMenu = i;
+            }
+            if (newHoverMenu != g_hoverMenu) {
+                g_hoverMenu = newHoverMenu;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             const RECT canvas = CanvasRect();
             const pr::Point p = ToImagePoint(x, y);
             const ResizeEdge hovEdge = CanvasResizeHit(x, y, canvas);
@@ -2202,6 +2260,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         case WM_MOUSELEAVE:
             g_hoverCmd = 0;
+            g_hoverMenu = -1;
             g_hoverShapeIdx = -1;
             g_hoverPaletteIdx = -1;
             g_hoverColor1 = g_hoverColor2 = g_hoverEditColors = false;

@@ -298,3 +298,9 @@ hovered/checked buttons. Verified visually from a PrintWindow capture.
 Note: `TRIVERTEX` colour components are 16-bit intensities, so the helper
 scales 8-bit COLORREF channels by 257; the initial unscaled version rendered
 black and was corrected before commit.
+
+**Custom Fluent menu bar (2026-11-28, Session 65):** the classic Win32 menu
+strip is hidden; the HMENU tree is retained and shown via a custom-drawn
+File/Edit/View/Image/Help bar above the ribbon tabs, with hover highlight and
+popup menus opened with `TrackPopupMenuEx`. All menu check-state updates now
+use the retained `g_mainMenu`. Verified with a `PrintWindow` screenshot.

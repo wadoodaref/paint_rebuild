@@ -1053,3 +1053,19 @@ shows the light Fluent ribbon, tabs, palette and status bar correctly.
 
 **Commit:** 5f55fb92d5f6533b680410fb923164de87710fe5
 
+
+
+## 2026-11-28 - Session 65 - Custom Fluent menu bar
+
+**Change:** removed the classic Win32 menu strip from the client top, kept the
+menu tree in `g_mainMenu`, and draw a styled File/Edit/View/Image/Help menu bar
+with hover feedback above the Home/View ribbon tabs. Menu clicks open the
+original popup menus; check-state updates were switched from `GetMenu()` to the
+retained menu handle. Command bar/workspace shifted below the 26px menu bar.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`; screenshot
+confirms the custom menu bar and ribbon chrome render correctly.
+
+**Commit:** d5d1ae472d1eb8ea9010f0ab2796b77e72182d13
+
