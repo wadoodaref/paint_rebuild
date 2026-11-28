@@ -602,8 +602,12 @@ CommandLayout BuildCommandLayout() {
     // Quick Actions & Clipboard (3x2: Save, Undo, Redo / Cut, Copy, Paste)
     const int qatLeft = x;
     addBtn(x + 4, top + 4, 28, 34, 102, nullptr, "save.png", false, false, true);
-    addBtn(x + 34, top + 4, 28, 34, 200, L"\u21B6", nullptr, false, false, g.stock.CanUndo());
-    addBtn(x + 64, top + 4, 28, 34, 201, L"\u21B7", nullptr, false, false, g.stock.CanRedo());
+    addBtn(x + 34, top + 4, 28, 34, 200, nullptr,
+           g.stock.CanUndo() ? "office_undo.png" : "office_undo_disabled.png",
+           false, false, g.stock.CanUndo());
+    addBtn(x + 64, top + 4, 28, 34, 201, nullptr,
+           g.stock.CanRedo() ? "office_redo.png" : "office_redo_disabled.png",
+           false, false, g.stock.CanRedo());
     addBtn(x + 4, top + 42, 28, 34, 202, nullptr, "office_cut.png", false, false, hasSel);
     addBtn(x + 34, top + 42, 28, 34, 203, nullptr, "office_copy.png", false, false, hasSel);
     addBtn(x + 64, top + 42, 28, 34, 204, nullptr, "office_paste.png", false, false, true);

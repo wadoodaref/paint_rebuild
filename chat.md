@@ -1069,3 +1069,18 @@ confirms the custom menu bar and ribbon chrome render correctly.
 
 **Commit:** d5d1ae472d1eb8ea9010f0ab2796b77e72182d13
 
+
+
+## 2026-11-28 - Session 66 - Polished undo/redo icons
+
+**Change:** replaced the small Unicode undo/redo arrows in the Quick Actions
+toolbar with 20px anti-aliased curved-arrow PNGs generated clean-room from the
+sibling Word 16 icon pattern, including light-gray disabled variants selected by
+`CanUndo()` / `CanRedo()`.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`; new icons
+staged into `build\assets\icons`.
+
+**Commit:** 72976cfc12c5443c9a9468e8d9135a50444bddb1
+
