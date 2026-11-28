@@ -5,6 +5,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -49,6 +50,7 @@ bool g_commandBarVisible = true;
 int g_activeRibbonTab = 0;  // 0 = Home, 1 = View
 HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
+HWND g_hwndTip = nullptr;   // ribbon command tooltip
 bool g_rulerVisible = false;
 
 bool HitRect(const RECT& r, int x, int y) {
@@ -1464,6 +1466,67 @@ bool HandleStatusBarClick(int x, int y) {
     return true;
 }
 
+const wchar_t* CommandTooltipText(int cmd) {
+    switch (cmd) {
+        case 102: return L"Save (Ctrl+S)";
+        case 200: return L"Undo (Ctrl+Z)";
+        case 201: return L"Redo (Ctrl+Y)";
+        case 202: return L"Cut (Ctrl+X)";
+        case 203: return L"Copy (Ctrl+C)";
+        case 204: return L"Paste (Ctrl+V)";
+        case 9004: return L"Select";
+        case 407: return L"Crop";
+        case 9006: return L"Rotate";
+        case 9005: return L"Flip";
+        case 405: return L"Resize";
+        case 806: return L"Pencil";
+        case 803: return L"Fill with color";
+        case 810: return L"Text";
+        case 802: return L"Eraser";
+        case 804: return L"Color picker";
+        case 805: return L"Zoom";
+        case 807: return L"Brushes";
+        case 9001: return L"Outline";
+        case 9002: return L"Fill";
+        case 9003: return L"Size";
+        case 9300: return L"Font";
+        case 9310: return L"Font size";
+        case 9320: return L"Bold";
+        case 9321: return L"Italic";
+        case 9322: return L"Underline";
+        case 9323: return L"Strikethrough";
+        case 9324: return L"Background";
+        case 9325: return L"Done";
+        case 501: return L"Edit colors";
+        default: break;
+    }
+    if (cmd >= 600 && cmd <= 619) return L"Shape";
+    return nullptr;
+}
+
+void UpdateCommandTooltip(int cmd, int x, int y) {
+    if (!g_hwndTip) return;
+    const wchar_t* text = cmd ? CommandTooltipText(cmd) : nullptr;
+    if (!text) {
+        SendMessageW(g_hwndTip, TTM_TRACKACTIVATE, FALSE, 0);
+        return;
+    }
+    static bool added = false;
+    TTTOOLINFOW ti{sizeof(ti)};
+    ti.hwnd = g.hwnd;
+    ti.uId = 1;
+    ti.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+    ti.lpszText = const_cast<wchar_t*>(text);
+    if (!added) {
+        SendMessageW(g_hwndTip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
+        added = true;
+    } else {
+        SendMessageW(g_hwndTip, TTM_SETTOOLINFOW, 0, reinterpret_cast<LPARAM>(&ti));
+    }
+    SendMessageW(g_hwndTip, TTM_TRACKPOSITION, 0, MAKELPARAM(x + 14, y + 20));
+    SendMessageW(g_hwndTip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&ti));
+}
+
 void UpdateHover(int x, int y) {
     int newCmd = 0;
     int newShape = -1;
@@ -1510,6 +1573,7 @@ void UpdateHover(int x, int y) {
         g_hoverColor2 = newC2;
         g_hoverEditColors = newEdit;
         g_hoverStatusPart = newStatus;
+        UpdateCommandTooltip(g_hoverCmd, x, y);
         InvalidateRect(g.hwnd, nullptr, FALSE);
     }
 }
@@ -2016,6 +2080,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         case WM_CREATE: {
             g.hwnd = hwnd;
+            INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
+            InitCommonControlsEx(&icc);
+            g_hwndTip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+                                        WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP,
+                                        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                                        hwnd, nullptr, reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE)), nullptr);
             // Apply Windows 11 Paint-matching #F3F3F3 caption bar via DWM when available.
             if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
                 using DwmSetFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
@@ -2274,6 +2344,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSELEAVE:
             g_hoverCmd = 0;
             g_hoverMenu = -1;
+            if (g_hwndTip) SendMessageW(g_hwndTip, TTM_TRACKACTIVATE, FALSE, 0);
             g_hoverShapeIdx = -1;
             g_hoverPaletteIdx = -1;
             g_hoverColor1 = g_hoverColor2 = g_hoverEditColors = false;
@@ -2472,6 +2543,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            if (g_hwndTip) DestroyWindow(g_hwndTip);
             PostQuitMessage(0);
             return 0;
         case WM_CTLCOLOREDIT:

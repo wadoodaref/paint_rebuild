@@ -1111,3 +1111,17 @@ own accent color. Verified visually with a `PrintWindow` capture.
 
 **Commit:** 05f03082644451265e480439f8a108c8ae61c028
 
+
+
+## 2026-11-29 - Session 69 - Ribbon command tooltips
+
+**Change:** added a standard Windows tooltip control activated on command-bar
+hover. Buttons now show descriptive labels (Save, Undo, Redo, Cut/Copy/Paste,
+tool names, Text styles, Edit colors, etc.) near the cursor; tooltips hide on
+mouse-leave and the control is destroyed on window teardown.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 092da3cc43c030f529349a94616592fc8e0be899
+
