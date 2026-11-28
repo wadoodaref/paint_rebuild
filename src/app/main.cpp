@@ -807,7 +807,12 @@ void DrawRibbonTabs(HDC hdc) {
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active) {
         COLORREF fill = active ? ui_theme::kSurface : ui_theme::kSurfaceTop;
         HBRUSH br = CreateSolidBrush(fill);
-        FillRect(hdc, const_cast<RECT*>(&r), br);
+        HRGN rounded = CreateRoundRectRgn(r.left, r.top, r.right, r.bottom + 8, 6, 6);
+        HRGN strip = CreateRectRgn(0, kMenuBarHeight, client.right, kRibbonChromeHeight);
+        IntersectRgn(rounded, rounded, strip);
+        FillRgn(hdc, rounded, br);
+        DeleteObject(strip);
+        DeleteObject(rounded);
         DeleteObject(br);
         if (active) {
             HBRUSH acc = CreateSolidBrush(ui_theme::kSliderFill);

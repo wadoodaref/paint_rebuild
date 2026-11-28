@@ -1084,3 +1084,17 @@ staged into `build\assets\icons`.
 
 **Commit:** 72976cfc12c5443c9a9468e8d9135a50444bddb1
 
+
+
+## 2026-11-28 - Session 67 - Ribbon tab rounding and caption legibility
+
+**Change:** ribbon tabs now use rounded top corners (region-clipped to the tab
+strip) with the accent underline preserved, and the shared group caption font
+was raised from 7.5pt to 8.25pt for better legibility. Verified visually with
+a `PrintWindow` capture.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 540491b6ede368de0d7cbf47a8afce3f4ef49409
+

@@ -71,7 +71,7 @@ struct UiFonts {
         hTitleFont  = make(-13, FW_SEMIBOLD);
         hBoldFont   = make(-12, FW_BOLD);
         hRibbonFont = make(-12, FW_NORMAL);
-        hGroupFont  = make(-10, FW_NORMAL);
+        hGroupFont  = make(-11, FW_NORMAL);
         hStatusFont = make(-12, FW_NORMAL);
         hRulerFont  = make(-10, FW_NORMAL);
     }
