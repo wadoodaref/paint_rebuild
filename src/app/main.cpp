@@ -329,6 +329,18 @@ pr::Point ToImagePoint(int x, int y) {
 
 void FillRectValue(HDC hdc, RECT rect, HBRUSH brush) { FillRect(hdc, &rect, brush); }
 
+// Fluent-style vertical surface gradient (msimg32 is already linked for icons).
+void FillVerticalGradient(HDC hdc, const RECT& r, COLORREF top, COLORREF bottom) {
+    if (r.right <= r.left || r.bottom <= r.top) return;
+    TRIVERTEX verts[2] = {
+        {r.left, r.top, static_cast<COLORREF>(GetRValue(top)),
+         static_cast<COLORREF>(GetGValue(top)), static_cast<COLORREF>(GetBValue(top)), 0},
+        {r.right, r.bottom, static_cast<COLORREF>(GetRValue(bottom)),
+         static_cast<COLORREF>(GetGValue(bottom)), static_cast<COLORREF>(GetBValue(bottom)), 0}};
+    GRADIENT_RECT gr{0, 1};
+    GradientFill(hdc, verts, 2, &gr, 1, GRADIENT_FILL_RECT_V);
+}
+
 enum class ResizeEdge { None, Right, Bottom, Corner };
 ResizeEdge CanvasResizeHit(int x, int y, const RECT& canvas) {
     const int w = g.image->width() * g.zoom, h = g.image->height() * g.zoom;
@@ -471,6 +483,16 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     SelectObject(hdc, oldPen);
     DeleteObject(br);
     DeleteObject(pen);
+
+    // Fluent top-edge light on active/hovered controls.
+    if (enabled && (selected || hovered)) {
+        HPEN hl = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
+        HGDIOBJ old = SelectObject(hdc, hl);
+        MoveToEx(hdc, r.left + 4, r.top + 1, nullptr);
+        LineTo(hdc, r.right - 4, r.top + 1);
+        SelectObject(hdc, old);
+        DeleteObject(hl);
+    }
 
     const int bw = r.right - r.left;
     const int bh = r.bottom - r.top;
@@ -741,9 +763,8 @@ void DrawCommandBar(HDC hdc) {
     const int top = CommandBarTop();
     const int h = kCommandBarHeight;
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
-    HBRUSH bg = CreateSolidBrush(ui_theme::kSurface);
-    FillRectValue(hdc, RECT{0, top, client.right, top + h}, bg);
-    DeleteObject(bg);
+    FillVerticalGradient(hdc, RECT{0, top, client.right, top + h},
+                         ui_theme::kSurfaceTop, ui_theme::kSurface);
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ oldPen = SelectObject(hdc, line);
     MoveToEx(hdc, 0, top + h - 1, nullptr);
@@ -944,9 +965,8 @@ void DrawLeftPanel(HDC hdc) {
     const int top = CommandBarHeight();
     const int bottom = client.bottom - kStatusHeight;
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hGroupFont);
-    HBRUSH bg = CreateSolidBrush(ui_theme::kSurface);
-    FillRectValue(hdc, RECT{0, top, kLeftPanelWidth, bottom}, bg);
-    DeleteObject(bg);
+    FillVerticalGradient(hdc, RECT{0, top, kLeftPanelWidth, bottom},
+                         ui_theme::kSurfaceTop, ui_theme::kSurface);
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ op = SelectObject(hdc, line);
     MoveToEx(hdc, kLeftPanelWidth - 1, top, nullptr);
@@ -1001,9 +1021,8 @@ void DrawStatus(HDC hdc) {
     GetClientRect(g.hwnd, &client);
     const int top = client.bottom - kStatusHeight;
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hStatusFont);
-    HBRUSH bg = CreateSolidBrush(ui_theme::kStatusBg);
-    FillRectValue(hdc, RECT{0, top, client.right, client.bottom}, bg);
-    DeleteObject(bg);
+    FillVerticalGradient(hdc, RECT{0, top, client.right, client.bottom},
+                         ui_theme::kStatusTop, ui_theme::kStatusBg);
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ op = SelectObject(hdc, line);
     MoveToEx(hdc, 0, top, nullptr);
@@ -1886,6 +1905,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     const COLORREF txt = ui_theme::kTextPrimary;
                     fn(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
                     fn(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &txt, sizeof(txt));
+                    // Windows 11 Fluent window chrome: rounded corners and Mica.
+                    const DWORD corner = 2;   // DWMWCP_ROUND
+                    const DWORD backdrop = 2; // DWMSBT_MAINWINDOW (Mica)
+                    fn(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &corner, sizeof(corner));
+                    fn(hwnd, 38 /*DWMWA_SYSTEMBACKDROP_TYPE*/, &backdrop, sizeof(backdrop));
                 }
                 FreeLibrary(dwm);
             }

@@ -16,6 +16,7 @@ namespace ui_theme {
 
 // Command/ribbon surfaces.
 constexpr COLORREF kSurface          = RGB(243, 243, 243);  // #F3F3F3
+constexpr COLORREF kSurfaceTop       = RGB(249, 249, 249);  // Fluent gradient top
 constexpr COLORREF kDivider          = RGB(218, 216, 214);  // #DAD8D6 (group divider)
 constexpr COLORREF kCardBorder       = RGB(225, 225, 225);  // #E1E1E1 (sibling card outline)
 constexpr COLORREF kGroupText        = RGB(85, 85, 85);     // #555555 (from Paint 11 SVGs)
@@ -38,6 +39,7 @@ constexpr COLORREF kSliderFill       = RGB(0, 95, 184);     // #005FB8 (from Pai
 // Workspace and status bar.
 constexpr COLORREF kWorkspaceBg      = RGB(232, 232, 232);  // #E8E8E8 (sibling workspace)
 constexpr COLORREF kStatusBg         = RGB(245, 245, 245);  // #F5F5F5
+constexpr COLORREF kStatusTop        = RGB(250, 250, 250);  // Fluent gradient top
 constexpr COLORREF kStatusText       = RGB(36, 36, 36);     // #242424 (sibling status ink)
 constexpr COLORREF kStatusHover      = RGB(225, 225, 225);  // sibling status hover
 constexpr COLORREF kRulerFace        = RGB(240, 240, 240);  // #F0F0F0 (sibling ruler)

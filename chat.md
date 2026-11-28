@@ -1021,3 +1021,18 @@ directory contains all nine `office_*.png` files.
 
 **Commit:** 582f71a9b7d031f38c0868635a7de2b997401bfc
 
+
+
+## 2026-11-28 - Session 63 - Fluent window chrome and gradients
+
+**Change:** added Win11 DWM rounded corners and Mica backdrop to the existing
+caption-color styling; command bar, left panel and status bar now use subtle
+vertical Fluent gradients instead of flat fills, and hovered/checked buttons get
+a 1px top-edge highlight. Smoothness/Windows-app look improved without changing
+workflow or adding dependencies.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 7b94b80492d66b1a59535dee949b7459b98a2e44
+

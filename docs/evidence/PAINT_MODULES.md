@@ -281,3 +281,11 @@ keeping the Paint-specific palette and command layout.
 Unknowns: exact PowerPoint ribbon glyph set and any Fluent colour literals held
 in the binary NUB UIFILE payloads remain unrecovered; this is not evidence of
 their absence, only of the current parser/format boundary.
+
+**Fluent chrome pass (2026-11-28, Session 63):** enabled Win11 DWM rounded
+window corners (`DWMWA_WINDOW_CORNER_PREFERENCE`=2) and Mica system backdrop
+(`DWMWA_SYSTEMBACKDROP_TYPE`=2) alongside the existing caption colors, and
+replaced flat command-bar / left-panel / status-bar fills with subtle vertical
+Fluent gradients (#F9F9F9 -> #F3F3F3; #FAFAFA -> #F5F5F5) plus a top-edge light
+on hovered/checked buttons. Clean-room GDI implementation of observed Windows
+app styling; no Microsoft assets linked.
