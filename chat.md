@@ -1003,3 +1003,21 @@ changed.
 
 **Commit:** 023aa7c3c1d91dc2c790255f4584b685baee666e
 
+
+
+## 2026-11-28 - Session 62 - REA Word/PowerPoint + sibling polished icons
+
+**Change:** inspected installed native Word, PowerPoint and MSO.DLL with REA
+`inspect_pe_resources` (evidence IDs recorded in `docs/evidence/PAINT_MODULES.md`).
+The PE resources expose app/icon groups and binary NUB `UIFILE` tables, not a
+readable Fluent palette or ribbon glyph set. Following the established owner-
+permission sibling-asset precedent, vendored six more Word 16 PNG glyphs from
+`word_rebuild_v2/assets/word_icons` into `assets/icons/office_*.png` and used
+Bold/Italic/Underline/Strikethrough as icon-only toggles in the Text tab.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`; staged icon
+directory contains all nine `office_*.png` files.
+
+**Commit:** 582f71a9b7d031f38c0868635a7de2b997401bfc
+

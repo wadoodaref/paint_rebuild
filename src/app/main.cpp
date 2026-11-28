@@ -623,10 +623,12 @@ CommandLayout BuildCommandLayout() {
         sizeLabel = std::to_wstring(g_textFontSizePx) + L"px";
         addBtn(x + 4, top + 4, 100, 24, 9300, familyLabel.c_str(), nullptr, false, true);
         addBtn(x + 108, top + 4, 66, 24, 9310, sizeLabel.c_str(), nullptr, false, true);
-        addBtn(x + 4, top + 32, 28, 24, 9320, L"B", nullptr, g_textBold);
-        addBtn(x + 34, top + 32, 28, 24, 9321, L"I", nullptr, g_textItalic);
-        addBtn(x + 64, top + 32, 28, 24, 9322, L"U", nullptr, g_textUnderline);
-        addBtn(x + 94, top + 32, 28, 24, 9323, L"S", nullptr, g_textStrikeOut);
+        // Polished Word 16 style glyphs from the sibling rebuild (owner
+        // permission, Session 62); icon-only toggles keep the 28px rhythm.
+        addBtn(x + 4, top + 32, 28, 24, 9320, nullptr, "office_bold.png", g_textBold);
+        addBtn(x + 34, top + 32, 28, 24, 9321, nullptr, "office_italic.png", g_textItalic);
+        addBtn(x + 64, top + 32, 28, 24, 9322, nullptr, "office_underline.png", g_textUnderline);
+        addBtn(x + 94, top + 32, 28, 24, 9323, nullptr, "office_strikethrough.png", g_textStrikeOut);
         addBtn(x + 126, top + 32, 80, 24, 9324,
                g_textOpaqueBackground ? L"Opaque" : L"Clear", nullptr, g_textOpaqueBackground);
         addBtn(x + 210, top + 32, 84, 24, 9325, L"Done", nullptr);

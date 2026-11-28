@@ -244,3 +244,40 @@ WordRebuild v2 `Fonts` pattern (re-declared, not copied) as `ui_theme::UiFonts`:
 Segoe UI/ClearType ribbon 9pt, group captions 7.5pt, status 9pt, ruler 7.5pt,
 plus title/bold faces. Initialized once in `wWinMain`, used for command-bar,
 group, left-panel, status and ruler text, and released on exit.
+
+
+## Native Word / PowerPoint REA pass (2026-11-28, Session 62)
+
+User asked to use or REA the native C++ Word/PowerPoint apps for Fluent style
+and polished icons. Observations (read-only, no execution, no binaries copied
+into the app):
+
+- `inspect_pe_resources` on `C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE`
+  (SHA-256 `6ed91c730364bf761c6d73ab56aa43864e21bf42aaa7f5cf38e4c2ac7f3e0ee7`)
+  returned 223 resources / 13 icon groups, evidence
+  `ev_968d6e4cd5eb336dcbb926c8236b81761622016216311fc0087a7af639efcf38`.
+  Types are RT_ICON/RT_GROUP_ICON/RT_VERSION/RT_MANIFEST plus EDP markers —
+  application icons, not ribbon glyphs or XAML.
+- `inspect_pe_resources` on `...\POWERPNT.EXE`
+  (SHA-256 `bb6d0bf603c1cce35479fb6cf6214a5d97333e9be08d5eb78ec21f490e8d2649`)
+  returned 250 resources / 11 icon groups, evidence
+  `ev_47408e8e83889d171ad5f67f56c5978babedae18b64bab2429bd0d8f97284516`;
+  same resource classes, no readable style sheet.
+- `inspect_pe_resources` on `...\vfs\ProgramFilesCommonX64\Microsoft Shared\OFFICE16\MSO.DLL`
+  (SHA-256 `87d25ec88be01599b3565a20ae04345328893fd381cfeb4f64cb069cac953d7d`)
+  returned 67 resources including `UIFILE` entries and type 257 blobs,
+  evidence `ev_83ac36b4ea1e723a240d5e80bd65dd1ec401f30882920f0afe064adbb944a600`.
+  Payloads are binary NUB tables; only the words `Fill`/`Stroke` were observed.
+  No literal RGB/hex Fluent palette or XAML was recovered from these blobs.
+
+Inference: the shipped Office PE resources in these exes/DLL do not expose the
+polished ribbon glyphs as readable assets; the sibling WordRebuild v2 project
+already carries owner-captured Word 16 PNG glyphs with permission (same basis
+as Session 41's clipboard icons). Session 62 therefore vendored six more of
+those sibling PNGs (`office_bold/italic/underline/strikethrough/font_color/zoom`)
+and used the four style ones as icon-only toggles in the Paint Text tab while
+keeping the Paint-specific palette and command layout.
+
+Unknowns: exact PowerPoint ribbon glyph set and any Fluent colour literals held
+in the binary NUB UIFILE payloads remain unrecovered; this is not evidence of
+their absence, only of the current parser/format boundary.
