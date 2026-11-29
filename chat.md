@@ -1273,5 +1273,5 @@ Outline/Fill and the full palette remain reachable instead of being clipped.
 **Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
 checks, 0 FAIL; `PrintWindow` screenshot at 900×700 shows all controls.
 
-**Commit:** (pending)
+**Commit:** 3bcf1c6
 
