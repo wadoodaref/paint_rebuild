@@ -1296,5 +1296,5 @@ exactly the image minus the hole and that toggling restores the rectangle.
 **Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 137
 checks, 0 FAIL; `PrintWindow` screenshot confirms inverted-region rendering.
 
-**Commit:** (pending)
+**Commit:** 6bbec50
 
