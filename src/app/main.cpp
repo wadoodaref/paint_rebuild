@@ -2096,6 +2096,7 @@ void DoCommand(WORD id) {
         case 106: SetAsWallpaper(g.image.get(), true); break;
         case 107: PrintImage(g.hwnd, *g.image); break;
         case 108: TogglePrintPreview(g.hwnd, g.image.get()); break;
+        case 109: ShowPageSetupDialog(g.hwnd, g_pageSetup); break;
         case 309: ToggleFullScreen(g.hwnd); break;
         case 310: ToggleThumbnail(g.hwnd, g.image.get()); break;
         case 200:
@@ -2348,6 +2349,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(file, MF_STRING, 107, L"&Print...");
             AppendMenuW(file, MF_STRING, 108, L"Print &Preview");
+            AppendMenuW(file, MF_STRING, 109, L"Page set&up...");
             AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(file, MF_STRING, 104, L"E&xit");
             HMENU edit = CreatePopupMenu();
@@ -2748,7 +2750,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'A': DoCommand(206); return 0;
                     case 'N': DoCommand(100); return 0;
                     case 'O': DoCommand(101); return 0;
-                    case 'S': DoCommand(102); return 0;
+                    case 'S':
+                        DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 103 : 102);
+                        return 0;
                     case VK_OEM_PLUS: case VK_ADD: g.zoom = std::min(16, g.zoom * 2); InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     case VK_OEM_MINUS: case VK_SUBTRACT: g.zoom = std::max(1, g.zoom / 2); InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     case '0': g.zoom = 1; InvalidateRect(hwnd, nullptr, TRUE); return 0;

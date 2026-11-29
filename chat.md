@@ -1317,3 +1317,21 @@ field.
 
 **Commit:** 48d4ba7
 
+## 2026-11-29 - Session 79 - Print Setup and Save As shortcut
+
+**Request:** "proceed to finish all modules faithful to source workflow".
+
+**Evidence:** REA `PAINT_MODULES.md` lists source command `TracePrintSetup`;
+`StatusBarViewModel` exposes print resolution.
+
+**Change:** added `PageSetup` (margins in thousandths of an inch + orientation)
+and `ShowPageSetupDialog()` using `PageSetupDlgW`, exposed as File > Page setup.
+`PrintImage()` now lays the image out inside the configured printable area
+instead of a hardcoded 0.25" margin. Added Ctrl+Shift+S for Save As alongside
+Ctrl+S for Save. A MinGW portability guard maps `rtMargin`/`rcMargin`.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 137
+checks, 0 FAIL; GUI smoke launched successfully.
+
+**Commit:** (pending)
+

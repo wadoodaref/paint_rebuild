@@ -12,7 +12,6 @@ namespace {
 
 HWND g_preview = nullptr;
 pr::Image* g_previewImage = nullptr;
-
 void DrawImageToDC(HDC hdc, const pr::Image& image, int x, int y, int w, int h) {
     if (image.width() <= 0 || image.height() <= 0 || w <= 0 || h <= 0) return;
     BITMAPINFO info{};
@@ -66,6 +65,41 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
 
 }  // namespace
 
+PageSetup g_pageSetup;
+
+// MinGW names the margin rectangle rtMargin; the Windows SDK calls it rcMargin.
+#if defined(__MINGW32__)
+#define PR_MARGIN_RECT rtMargin
+#else
+#define PR_MARGIN_RECT rcMargin
+#endif
+
+bool ShowPageSetupDialog(HWND owner, PageSetup& setup) {
+    PAGESETUPDLGW dlg{};
+    dlg.lStructSize = sizeof(dlg);
+    dlg.hwndOwner = owner;
+    dlg.Flags = PSD_MARGINS;
+    dlg.PR_MARGIN_RECT.left = setup.marginLeft;
+    dlg.PR_MARGIN_RECT.top = setup.marginTop;
+    dlg.PR_MARGIN_RECT.right = setup.marginRight;
+    dlg.PR_MARGIN_RECT.bottom = setup.marginBottom;
+    if (!PageSetupDlgW(&dlg)) return false;
+    setup.marginLeft = std::max(0, static_cast<int>(dlg.PR_MARGIN_RECT.left));
+    setup.marginTop = std::max(0, static_cast<int>(dlg.PR_MARGIN_RECT.top));
+    setup.marginRight = std::max(0, static_cast<int>(dlg.PR_MARGIN_RECT.right));
+    setup.marginBottom = std::max(0, static_cast<int>(dlg.PR_MARGIN_RECT.bottom));
+    if (dlg.hDevMode) {
+        DEVMODEW* dm = static_cast<DEVMODEW*>(GlobalLock(dlg.hDevMode));
+        if (dm) {
+            setup.landscape = dm->dmOrientation == DMORIENT_LANDSCAPE;
+            GlobalUnlock(dlg.hDevMode);
+        }
+        GlobalFree(dlg.hDevMode);
+    }
+    if (dlg.hDevNames) GlobalFree(dlg.hDevNames);
+    return true;
+}
+
 bool PrintImage(HWND owner, const pr::Image& image) {
     PRINTDLGW print{};
     print.lStructSize = sizeof(print);
@@ -75,10 +109,17 @@ bool PrintImage(HWND owner, const pr::Image& image) {
     const HDC hdc = print.hDC;
     const int pageW = GetDeviceCaps(hdc, HORZRES);
     const int pageH = GetDeviceCaps(hdc, VERTRES);
-    const int marginX = std::max(GetDeviceCaps(hdc, LOGPIXELSX) / 4, 1);
-    const int marginY = std::max(GetDeviceCaps(hdc, LOGPIXELSY) / 4, 1);
-    const int availW = std::max(1, pageW - 2 * marginX);
-    const int availH = std::max(1, pageH - 2 * marginY);
+    const int dpiX = std::max(1, GetDeviceCaps(hdc, LOGPIXELSX));
+    const int dpiY = std::max(1, GetDeviceCaps(hdc, LOGPIXELSY));
+    auto inchesToPixels = [](int thousandths, int dpi) {
+        return std::max(1, (thousandths * dpi + 500) / 1000);
+    };
+    const int marginL = inchesToPixels(g_pageSetup.marginLeft, dpiX);
+    const int marginR = inchesToPixels(g_pageSetup.marginRight, dpiX);
+    const int marginT = inchesToPixels(g_pageSetup.marginTop, dpiY);
+    const int marginB = inchesToPixels(g_pageSetup.marginBottom, dpiY);
+    const int availW = std::max(1, pageW - marginL - marginR);
+    const int availH = std::max(1, pageH - marginT - marginB);
     const double scale = std::min(static_cast<double>(availW) / image.width(),
                                   static_cast<double>(availH) / image.height());
     const int w = std::max(1, static_cast<int>(image.width() * scale));
@@ -93,7 +134,8 @@ bool PrintImage(HWND owner, const pr::Image& image) {
         return false;
     }
     StartPage(hdc);
-    DrawImageToDC(hdc, image, (pageW - w) / 2, (pageH - h) / 2, w, h);
+    DrawImageToDC(hdc, image, marginL + (availW - w) / 2,
+                  marginT + (availH - h) / 2, w, h);
     EndPage(hdc);
     EndDoc(hdc);
     if (print.hDevMode) GlobalFree(print.hDevMode);
