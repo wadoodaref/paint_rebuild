@@ -1182,5 +1182,5 @@ units/resolution/file-size state. Recorded in `docs/evidence/PAINT_MODULES.md`.
 **Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild` (`alive=True`).
 
-**Commit:** (pending)
+**Commit:** 856e59d
 
