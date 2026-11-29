@@ -1333,5 +1333,5 @@ Ctrl+S for Save. A MinGW portability guard maps `rtMargin`/`rcMargin`.
 **Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 137
 checks, 0 FAIL; GUI smoke launched successfully.
 
-**Commit:** (pending)
+**Commit:** c08d167
 
