@@ -1213,5 +1213,5 @@ as such). Word clipboard glyphs come from the sibling rebuilds with permission.
 checks, 0 FAIL; `PrintWindow` screenshots confirm crisp source icons, visible
 selection handles and the new status fields.
 
-**Commit:** (pending)
+**Commit:** fe5169a
 
