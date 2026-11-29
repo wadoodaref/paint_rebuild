@@ -1125,3 +1125,16 @@ mouse-leave and the control is destroyed on window teardown.
 
 **Commit:** 092da3cc43c030f529349a94616592fc8e0be899
 
+
+
+## 2026-11-29 - Session 70 - Per-monitor DPI awareness
+
+**Change:** `wWinMain` now requests per-monitor DPI awareness V2 on Windows 10
+1703+ (with `SetProcessDPIAware` fallback) before creating any windows, keeping
+the Fluent ribbon, icons and text crisp on scaled displays.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+117 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** fbf9be84e0de588b62eb9d5e8d26393a2cab325e
+

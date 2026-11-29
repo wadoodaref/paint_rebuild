@@ -304,3 +304,8 @@ strip is hidden; the HMENU tree is retained and shown via a custom-drawn
 File/Edit/View/Image/Help bar above the ribbon tabs, with hover highlight and
 popup menus opened with `TrackPopupMenuEx`. All menu check-state updates now
 use the retained `g_mainMenu`. Verified with a `PrintWindow` screenshot.
+
+**DPI awareness (2026-11-29, Session 70):** startup now requests
+per-monitor DPI awareness V2 (`SetProcessDpiAwarenessContext(-4)`) with a
+`SetProcessDPIAware` fallback, keeping the custom Fluent chrome crisp on
+scaled displays. No workflow or asset changes.

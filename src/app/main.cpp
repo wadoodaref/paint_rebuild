@@ -2570,6 +2570,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
+    // Per-monitor DPI awareness on Windows 10 1703+, with a Vista+ fallback,
+    // so the Fluent chrome stays crisp on scaled displays.
+    if (HMODULE user32 = LoadLibraryW(L"user32.dll")) {
+        using SetDpiContextFn = BOOL(WINAPI*)(void*);
+        using SetDpiAwareFn = BOOL(WINAPI*)();
+        if (auto fn = reinterpret_cast<SetDpiContextFn>(
+                GetProcAddress(user32, "SetProcessDpiAwarenessContext"))) {
+            fn(reinterpret_cast<void*>(static_cast<INT_PTR>(-4)));  // PER_MONITOR_AWARE_V2
+        } else if (auto legacy = reinterpret_cast<SetDpiAwareFn>(
+                       GetProcAddress(user32, "SetProcessDPIAware"))) {
+            legacy();
+        }
+        FreeLibrary(user32);
+    }
     CoInitialize(nullptr);
     ui_theme::g_fonts.init();
     g.attributes.Add(1, 1);    // thickness
