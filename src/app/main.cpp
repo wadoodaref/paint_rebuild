@@ -744,8 +744,8 @@ CommandLayout BuildCommandLayout() {
     // Image group
     const int imgLeft = x;
     addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "select.png", false, false, hasSel);
-    addBtn(x + 56, top + 4, 72, 34, 9006, L"Rotate", "rotate.png", false, true);
-    addBtn(x + 56, top + 42, 72, 34, 9005, L"Flip", "flip.png", false, true);
+    addBtn(x + 56, top + 4, 72, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
+    addBtn(x + 56, top + 42, 72, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
     addBtn(x + 134, top + 4, 52, 72, 405, L"Resize", "resize.png", false, false);
     x += 192;
     L.groups.push_back({L"Image", imgLeft, x});
@@ -759,7 +759,7 @@ CommandLayout BuildCommandLayout() {
     addBtn(tx[2], top + 4, 34, 34, 810, nullptr, "text.png", g.toolKind == PaintToolKind::Text);
     addBtn(tx[0], top + 42, 34, 34, 802, nullptr, "eraser.png", g.toolKind == PaintToolKind::Eraser);
     addBtn(tx[1], top + 42, 34, 34, 804, nullptr, "picker.png", g.toolKind == PaintToolKind::PickColor);
-    addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "zoom.png", g.toolKind == PaintToolKind::Zoom);
+    addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "ms_zoom.png", g.toolKind == PaintToolKind::Zoom);
     x += 118;
     L.groups.push_back({L"Tools", toolsLeft, x});
     x += 6;
@@ -863,7 +863,7 @@ CommandLayout BuildCommandLayout() {
 
         // Size group
         const int sizeLeft = x;
-        addBtn(x + 4, top + 4, 48, 72, 9003, L"Size", "size.png", false, true);
+        addBtn(x + 4, top + 4, 48, 72, 9003, L"Size", "ms_size.png", false, true);
         x += 56;
         L.groups.push_back({L"Size", sizeLeft, x});
         x += 6;
@@ -1084,7 +1084,7 @@ void DrawCommandBar(HDC hdc) {
         DeleteObject(pen);
         DeleteObject(cb);
     }
-    DrawCmdBtn(hdc, L.editColors, "colors.png", L"Edit", false, g_hoverEditColors, false);
+    DrawCmdBtn(hdc, L.editColors, "ms_palette.png", L"Edit", false, g_hoverEditColors, false);
     SelectObject(hdc, oldFont);
 }
 

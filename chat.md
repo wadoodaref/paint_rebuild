@@ -1215,3 +1215,24 @@ selection handles and the new status fields.
 
 **Commit:** fe5169a
 
+## 2026-11-29 - Session 74 - Extract MS Paint UI glyphs from this PC
+
+**Request:** "get icons from this pc ms paint".
+
+**Evidence:** the installed `Microsoft.MSPaint_6.2410.13017.0` package contains
+17 genuine UI glyphs in `Assets\Dial` (no icon groups in its DLLs — REA
+`ev_fc36e9b4…`, `ev_159c1d74…`). All 17 were copied read-only to
+`reference/mspaint-6.2410/Dial/`; provenance as an older Paint version is
+recorded in `docs/evidence/PAINT_MODULES.md`.
+
+**Change:** added `tools/rea/make_paint_dial_icons.py`, which tints the source
+white glyphs to the shell's dark icon colour and renders them at the exact
+16/18/20/24 px sizes. Command-bar Rotate, Flip, Tools Zoom, Size, Edit Colors
+and the QAT Undo/Redo now use these real MS Paint glyphs instead of generated
+or foreign ones; `build.ps1` stages them beside the executable.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
+checks, 0 FAIL; `PrintWindow` screenshot confirms the new glyphs render.
+
+**Commit:** (pending)
+

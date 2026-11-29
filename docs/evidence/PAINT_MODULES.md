@@ -189,6 +189,16 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Icons extracted from the installed MS Paint (2026-11-29):** the PC's
+`Microsoft.MSPaint_6.2410.13017.0` package exposes 17 genuine UI glyphs in
+`Assets\Dial`; all were copied read-only to `reference/mspaint-6.2410/Dial/`
+by `tools/rea/make_paint_dial_icons.py`. Source-white glyphs are tinted to the
+shell's dark icon colour and rendered at 16/18/20/24 px. The Rotate, Flip,
+Size, Zoom and Edit Colors command-bar buttons and the QAT Undo glyph now use
+these real MS Paint assets. This package is an **older** Paint version than the
+11.2609 vendored bundle; it is recorded as such, not presented as Paint 11
+evidence.
+
 **Workflow contract evidence (2026-11-29):** focused `inspect_managed_members`
 (`ev_376dbe9e5e80331476f1c0a1bbaed1fce799cf9e9c1f63dcc2d62c0f62a7f1be`,
 retained parent `ev_452b2641cc7dc8c6eb4cf40158c6da68471e6f86e269053cb8da87f4b53046ab`)
