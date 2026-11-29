@@ -1382,3 +1382,17 @@ REA workflow evidence.
 
 **Commit:** c09e6ce608390c7b9fc8492dc33f3bf930bff822
 
+
+
+## 2026-11-29 - Session 83 - Sync docs after pull and text alignment
+
+**Change:** updated `HANDOFF_CONTINUATION_PROMPT.md` and `PROJECT_PLAN.md` to
+reflect the pulled Sessions 72–80 work, the MSVC page-setup fix and Session 82
+text alignment: selftest count 137/137, current build/test commands and the
+remaining workflow-fidelity summary. No application code changed.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+137 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 71781208ca2ef75a55ac7791167f5e5a003fec6a
+

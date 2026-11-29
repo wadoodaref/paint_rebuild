@@ -102,3 +102,9 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
   per-monitor DPI awareness were added in Sessions 62–70. Build clean
   (0 warnings/0 errors), selftest 117/117, GUI smoke OK on every stage. All
   achievable native Win32/GDI UI fidelity work is complete.
+- 2026-11-29 (workflow fidelity 72–82): pulled and continued from the shared
+  remote: corrected dirty tracking, recovery cleanup, Cut/Copy selection gating,
+  inverted (mask-style) selection, tolerance slider, Image Properties units /
+  resolution, Page setup, exact-size SVG/dial icons, narrow-window layout,
+  portable build, an MSVC page-setup fix and text alignment. Build clean
+  (0 warnings/0 errors), selftest 137/137, GUI smoke OK.
