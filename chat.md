@@ -1335,3 +1335,19 @@ checks, 0 FAIL; GUI smoke launched successfully.
 
 **Commit:** c08d167
 
+## 2026-11-29 - Session 80 - Portable build
+
+**Request:** "BUILD THE PORTABLE".
+
+**Change:** added `tools/build_portable.ps1`, which builds if needed, creates
+`portable/PaintRebuild/PaintRebuild.exe`, stages all 340 icon PNGs, bundles the
+only non-system dependency (`libwinpthread-1.dll`, MinGW builds only), writes a
+README and produces `portable/PaintRebuild-portable.zip`. `.gitignore` now
+excludes `portable/` so generated binaries stay local.
+
+**Verification:** package built (zip ~907 KB); the portable exe launched
+directly from its own folder, stayed alive, and a `PrintWindow` capture showed
+all source icons and the full command bar. No installer or PATH setup needed.
+
+**Commit:** (pending)
+
