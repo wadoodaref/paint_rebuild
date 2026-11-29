@@ -1315,5 +1315,5 @@ resolution (`N DPI`) next to the file size/canvas size fields.
 checks, 0 FAIL; `PrintWindow` screenshot confirms the Tolerance slider and DPI
 field.
 
-**Commit:** (pending)
+**Commit:** 48d4ba7
 
