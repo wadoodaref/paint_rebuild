@@ -1425,3 +1425,18 @@ No application code changed.
 
 **Commit:** 2e3360010b9ce4abc2742dc2d7bc1ad963070478
 
+
+
+## 2026-11-30 - Session 86 - Final portable package verification
+
+**Change:** rebuilt `portable/PaintRebuild` and `PaintRebuild-portable.zip`
+from the final MSVC build (340 source icons, 463,643-byte zip, no pthread DLL
+needed). Launched the portable executable directly from its folder; it stayed
+alive with the title `Untitled - PaintRebuild`. Generated package remains
+gitignored by design.
+
+**Verification:** portable smoke OK; main build 0 warnings/0 errors;
+`pr_selftest.exe` 142 checks, 0 FAIL.
+
+**Commit:** 23d0e5be37a6c1a7fa6f6d84a80e066788eb8a20
+
