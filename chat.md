@@ -1410,3 +1410,18 @@ approximation (`MaskBasedSelectionTool`). Added headless containment tests.
 
 **Commit:** 96d2a29a7b462702d81f5be42430b78dd919bfe6
 
+
+
+## 2026-11-30 - Session 85 - Final completion sync
+
+**Change:** updated `HANDOFF_CONTINUATION_PROMPT.md`, `PROJECT_PLAN.md` and
+`docs/evidence/PAINT_MODULES.md` to the final state: 142 self-test checks,
+polygon mask selection closed, and no remaining implementation gaps in the REA
+workflow map. Only WinUI3 framework limits and evidence-only unknowns remain.
+No application code changed.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+142 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 2e3360010b9ce4abc2742dc2d7bc1ad963070478
+

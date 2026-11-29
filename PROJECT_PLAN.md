@@ -106,5 +106,6 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
   remote: corrected dirty tracking, recovery cleanup, Cut/Copy selection gating,
   inverted (mask-style) selection, tolerance slider, Image Properties units /
   resolution, Page setup, exact-size SVG/dial icons, narrow-window layout,
-  portable build, an MSVC page-setup fix and text alignment. Build clean
-  (0 warnings/0 errors), selftest 137/137, GUI smoke OK.
+  portable build, an MSVC page-setup fix, text alignment and polygon-accurate
+  free-form selection masking. Build clean (0 warnings/0 errors), selftest
+  142/142, GUI smoke OK.

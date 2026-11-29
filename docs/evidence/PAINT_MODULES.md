@@ -198,13 +198,14 @@ and `StatusBarViewModel.SetPrintResolution` are now represented by a Fill-tool
 tolerance slider (attribute 2, 0-255) in the left panel and a `N DPI` status-bar
 field. Exact source slider ranges/positions remain an evidence unknown.
 
-**Mask-style selection (2026-11-29):** the last REA-named workflow command,
-`InvertSelection`, is now implemented as a four-region "image minus rectangle"
-mask on `SelectionTool` with `SelectionRects()`/`InvertSelection()` virtuals on
-`CPaintTool`. Copy/Cut/Crop/move are disabled for the non-rectangular result,
-matching the source's enabled-state contract. Exact lasso polygon masking
-(source `MaskBasedSelectionTool`) remains a clean-room rectangle+bands
-approximation; no CIL body was available to copy its algorithm.
+**Mask-style selection (2026-11-29, closed 2026-11-30):** the REA-named
+`InvertSelection` command is a four-region "image minus rectangle" mask on
+`SelectionTool`. Free-form (lasso) selection now also uses a real point-in-
+polygon test (`PointInPolygon`) for Copy/Cut/Delete, so only pixels inside the
+drawn polygon are affected; the dotted outline and rectangular resize handles
+remain. Copy/Cut/Crop/move are disabled for inverted (non-rectangular) results,
+matching the source's enabled-state contract. No CIL body was copied; the
+containment algorithm is a clean-room implementation of the observed contract.
 
 **Image Properties / status units (2026-11-29):** `ev_376dbe9e…` confirms
 source `Units`/`SelectedUnitIndex`/resolution state. Our Image Properties

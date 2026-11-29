@@ -42,7 +42,7 @@ push).
   clipboard, Paint 11 Win32 shell (dynamic command bar, 8×3 shape gallery,
   selectable Color 1/2, responsive draggable Size/Opacity/Zoom sliders,
   margin rulers, centered/pannable canvas), modal `Segoe UI` dialogs, and
-  autorecovery. `pr_selftest.exe`: 137 checks, 0 FAIL (all Sessions 49–82 verified). Sessions 72–82 added
+  autorecovery. `pr_selftest.exe`: 142 checks, 0 FAIL (all Sessions 49–84 verified). Sessions 72–82 added
    REA-backed workflow fidelity (dirty tracking, recovery cleanup, mask-style
    inverted selection, tolerance slider, image properties units/resolution,
    page setup, text alignment), exact-size source icons from Paint 11 SVGs and
@@ -68,7 +68,7 @@ push).
 ## Build & verify
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1   # builds selftest + app
-build\pr_selftest.exe                                # 137 checks, 0 FAIL
+build\pr_selftest.exe                                # 142 checks, 0 FAIL
 build\paintrebuild.exe                              # GUI smoke verified
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
