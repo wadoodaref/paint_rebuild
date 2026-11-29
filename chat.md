@@ -1367,3 +1367,18 @@ rtMargin` in `src/app/print_win.cpp`.
 
 **Commit:** 050663bdf1edc37c8652ce98ceb14627d2ca070a
 
+
+
+## 2026-11-29 - Session 82 - Text alignment (left/center/right)
+
+**Change:** added Left/Center/Right buttons to the contextual Text tab, backed by
+`TextFormat::align`. The in-place Edit control switches its alignment style and
+`RenderTextIntoImage` uses matching `DT_*` flags, so committed text reflects the
+selection. This closes the last `TextToolbarViewModel` command identified in the
+REA workflow evidence.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+137 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** c09e6ce608390c7b9fc8492dc33f3bf930bff822
+

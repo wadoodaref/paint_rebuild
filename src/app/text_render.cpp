@@ -84,10 +84,14 @@ bool RenderTextIntoImage(Image& image, const Point& at, const std::wstring& text
     } else {
         SetBkMode(memory, TRANSPARENT);
     }
-    RECT rect{at.x, at.y, std::min(image.width(), at.x + 1024),
+    // Text flows to the right edge of the canvas, matching the in-place box.
+    RECT rect{at.x, at.y, image.width(),
               std::min(image.height(), at.y + fontHeightPx * 8)};
+    UINT alignFlags = DT_LEFT;
+    if (format.align == TextAlign::Center) alignFlags = DT_CENTER;
+    else if (format.align == TextAlign::Right) alignFlags = DT_RIGHT;
     DrawTextW(memory, text.c_str(), static_cast<int>(text.size()), &rect,
-              DT_LEFT | DT_TOP | DT_NOPREFIX);
+              alignFlags | DT_TOP | DT_NOPREFIX);
     SelectObject(memory, oldFont);
     DeleteObject(font);
 

@@ -8,10 +8,14 @@
 namespace pr {
 
 // Faithful counterpart of the Paint 11 Text command bar controls: typeface,
-// size, B/I/U/S styles and the opaque/transparent background toggle.
+// size, B/I/U/S styles, left/center/right alignment and the opaque/transparent
+// background toggle.
+enum class TextAlign { Left = 0, Center = 1, Right = 2 };
+
 struct TextFormat {
     std::wstring fontFamily = L"Segoe UI";
     int heightPx = 16;
+    TextAlign align = TextAlign::Left;
     bool bold = false;
     bool italic = false;
     bool underline = false;

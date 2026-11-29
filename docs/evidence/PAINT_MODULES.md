@@ -376,3 +376,9 @@ use the retained `g_mainMenu`. Verified with a `PrintWindow` screenshot.
 per-monitor DPI awareness V2 (`SetProcessDpiAwarenessContext(-4)`) with a
 `SetProcessDPIAware` fallback, keeping the custom Fluent chrome crisp on
 scaled displays. No workflow or asset changes.
+
+**Text alignment (2026-11-29, Session 82):** `ev_376dbe9e…`
+(`TextToolbarViewModel`) exposes left/center/right alignment; the contextual
+Text tab now has three alignment buttons. `TextFormat::align` drives both the
+in-place Edit control (`ES_CENTER`/`ES_RIGHT`) and `RenderTextIntoImage`
+(`DT_CENTER`/`DT_RIGHT`) so committed text matches the selected alignment.

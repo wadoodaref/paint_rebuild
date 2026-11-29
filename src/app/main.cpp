@@ -176,6 +176,7 @@ bool g_textItalic = false;
 bool g_textUnderline = false;
 bool g_textStrikeOut = false;
 bool g_textOpaqueBackground = false;
+int g_textAlign = 0;  // 0 = left, 1 = center, 2 = right (TextToolbarViewModel)
 
 // Drag-inside-selection move state (Paint's move selection workflow).
 struct SelectionDragState {
@@ -206,6 +207,7 @@ pr::TextFormat CurrentTextFormat() {
     f.italic = g_textItalic;
     f.underline = g_textUnderline;
     f.strikeOut = g_textStrikeOut;
+    f.align = static_cast<pr::TextAlign>(g_textAlign);
     f.opaqueBackground = g_textOpaqueBackground;
     f.background = g.background;
     return f;
@@ -222,6 +224,11 @@ void ApplyTextFormatToEditor() {
                              DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
                              ANTIALIASED_QUALITY, FF_DONTCARE, g_textFontFamily.c_str());
     SendMessageW(g_textEdit, WM_SETFONT, reinterpret_cast<WPARAM>(g_textFont), TRUE);
+    LONG_PTR style = GetWindowLongPtrW(g_textEdit, GWL_STYLE);
+    style &= ~(ES_CENTER | ES_RIGHT);
+    if (g_textAlign == 1) style |= ES_CENTER;
+    else if (g_textAlign == 2) style |= ES_RIGHT;
+    SetWindowLongPtrW(g_textEdit, GWL_STYLE, style);
     InvalidateRect(g_textEdit, nullptr, TRUE);
     SetFocus(g_textEdit);
 }
@@ -782,7 +789,7 @@ CommandLayout BuildCommandLayout() {
     if (g.toolKind == PaintToolKind::Text) {
         // Paint shows a contextual Text tab in place of Brushes/Shapes/Size.
         const int textLeft = x;
-        L.textToolbar = RECT{x + 2, top + 2, x + 306, top + 82};
+        L.textToolbar = RECT{x + 2, top + 2, x + 306, top + 88};
         static std::wstring familyLabel;
         familyLabel = g_textFontFamily;
         if (familyLabel.size() > 14) familyLabel = familyLabel.substr(0, 14);
@@ -799,6 +806,10 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 126, top + 32, 80, 24, 9324,
                g_textOpaqueBackground ? L"Opaque" : L"Clear", nullptr, g_textOpaqueBackground);
         addBtn(x + 210, top + 32, 84, 24, 9325, L"Done", nullptr);
+        // TextToolbarViewModel alignment commands (left/center/right).
+        addBtn(x + 4, top + 60, 40, 24, 9330, L"Left", nullptr, g_textAlign == 0);
+        addBtn(x + 50, top + 60, 40, 24, 9331, L"Center", nullptr, g_textAlign == 1);
+        addBtn(x + 96, top + 60, 40, 24, 9332, L"Right", nullptr, g_textAlign == 2);
         x += 306;
         L.groups.push_back({L"Text", textLeft, x});
         x += 6;
@@ -1710,6 +1721,9 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9323: return L"Strikethrough";
         case 9324: return L"Background";
         case 9325: return L"Done";
+        case 9330: return L"Align left";
+        case 9331: return L"Center";
+        case 9332: return L"Align right";
         case 501: return L"Edit colors";
         default: break;
     }
@@ -2169,6 +2183,11 @@ void DoCommand(WORD id) {
             SetFocus(g.hwnd);
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
+        case 9330: case 9331: case 9332:
+            g_textAlign = id - 9330;
+            ApplyTextFormatToEditor();
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+            break;
         case 205:
             WholeImageOperation(OperationKind::Clear, [&](Image& image) {
                 image.Clear(g.background);
@@ -2510,7 +2529,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 g_textPos = p;
                 g_textEdit = CreateWindowExW(
                     0, L"Edit", L"",
-                    WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_TABSTOP,
+                    WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_TABSTOP |
+                        (g_textAlign == 1 ? ES_CENTER : g_textAlign == 2 ? ES_RIGHT : ES_LEFT),
                     px, py, width, height, hwnd, reinterpret_cast<HMENU>(600), nullptr, nullptr);
                 g_textFont = CreateFontW(std::max(8, g_textFontSizePx * g.zoom), 0, 0, 0,
                                          g_textBold ? FW_BOLD : FW_NORMAL,
