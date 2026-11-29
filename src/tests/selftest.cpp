@@ -441,6 +441,16 @@ static void TestInvertSelection() {
     CHECK(tool->SelectionRects().size() == 1);
 }
 
+static void TestPointInPolygon() {
+    const std::vector<Point> diamond = {
+        Point{10, 0}, Point{20, 10}, Point{10, 20}, Point{0, 10}};
+    CHECK(PointInPolygon(Point{10, 10}, diamond));
+    CHECK(PointInPolygon(Point{5, 10}, diamond));
+    CHECK(!PointInPolygon(Point{0, 0}, diamond));
+    CHECK(!PointInPolygon(Point{20, 20}, diamond));
+    CHECK(!PointInPolygon(Point{10, 10}, std::vector<Point>{}));
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -450,6 +460,7 @@ int main() {
     TestOperations();
     TestDirtyTracking();
     TestInvertSelection();
+    TestPointInPolygon();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();

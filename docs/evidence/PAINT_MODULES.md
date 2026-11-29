@@ -382,3 +382,11 @@ scaled displays. No workflow or asset changes.
 Text tab now has three alignment buttons. `TextFormat::align` drives both the
 in-place Edit control (`ES_CENTER`/`ES_RIGHT`) and `RenderTextIntoImage`
 (`DT_CENTER`/`DT_RIGHT`) so committed text matches the selected alignment.
+
+**Polygon mask selection closed (2026-11-30, Session 84):** the last
+workflow approximation noted in the evidence log is now implemented:
+free-form selections use a ray-cast polygon test (`PointInPolygon`) for
+Copy/Cut and Delete so only pixels inside the lasso are copied or erased,
+instead of operating on the whole bounding rectangle. The dotted polygon
+outline and rectangular resize handles remain as before. Selftest coverage
+added for containment; 142 checks, 0 FAIL.

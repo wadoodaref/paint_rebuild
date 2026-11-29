@@ -1396,3 +1396,17 @@ remaining workflow-fidelity summary. No application code changed.
 
 **Commit:** 71781208ca2ef75a55ac7791167f5e5a003fec6a
 
+
+
+## 2026-11-30 - Session 84 - True polygon mask for free-form selection
+
+**Change:** added `PointInPolygon()` to the tool layer and used it for free-form
+selection Copy/Cut and Delete: only pixels inside the lasso polygon are copied
+(to a masked temporary image) or erased, closing the last documented workflow
+approximation (`MaskBasedSelectionTool`). Added headless containment tests.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+142 checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild`.
+
+**Commit:** 96d2a29a7b462702d81f5be42430b78dd919bfe6
+

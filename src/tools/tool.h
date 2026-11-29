@@ -256,6 +256,9 @@ public:
     void OnStylusUp(const Point&) override {}
 };
 
+// Ray-casting containment for mask-style (free-form) selections.
+bool PointInPolygon(const Point& p, const std::vector<Point>& polygon);
+
 std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind kind, bool filled = false);
 std::unique_ptr<CPaintTool> CreateAutoShapeTool(ToolContext& context, ShapeKind shape, bool filled = false);
 const char* ToolName(PaintToolKind kind);

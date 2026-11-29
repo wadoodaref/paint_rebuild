@@ -509,6 +509,23 @@ std::unique_ptr<CPaintTool> CreateAutoShapeTool(ToolContext& context, ShapeKind 
     return tool;
 }
 
+bool PointInPolygon(const Point& p, const std::vector<Point>& polygon) {
+    if (polygon.size() < 3) return false;
+    bool inside = false;
+    for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+        const Point& a = polygon[i];
+        const Point& b = polygon[j];
+        if ((a.y > p.y) != (b.y > p.y)) {
+            const double xAtY = static_cast<double>(b.x - a.x) *
+                                    static_cast<double>(p.y - a.y) /
+                                    static_cast<double>(b.y - a.y) +
+                                static_cast<double>(a.x);
+            if (static_cast<double>(p.x) < xAtY) inside = !inside;
+        }
+    }
+    return inside;
+}
+
 std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind kind, bool filled) {
     switch (kind) {
         case PaintToolKind::Pencil:

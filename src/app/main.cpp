@@ -2126,6 +2126,31 @@ void DoCommand(WORD id) {
             if (SelectionIsInverted()) break;  // non-rectangular selection
             const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w <= 0 || r.h <= 0) break;
+            auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
+            if (freeSel && freeSel->Points().size() >= 3) {
+                // Mask-based selection: only pixels inside the polygon are copied.
+                auto masked = Image::Create(Size{r.w, r.h});
+                for (int y = 0; y < r.h; ++y) {
+                    for (int x = 0; x < r.w; ++x) {
+                        if (PointInPolygon(Point{r.x + x, r.y + y}, freeSel->Points()))
+                            masked->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
+                        else
+                            masked->SetPixel(Point{x, y}, MakeColor(0, 0, 0, 0));
+                    }
+                }
+                const Rect bounds{0, 0, r.w, r.h};
+                const bool copied = CopyImageToClipboard(g.hwnd, *masked, bounds);
+                if (!copied) g.clipboard.Copy(*masked, bounds);
+                if (id == 202 && (copied || g.clipboard.HasContent())) {
+                    WholeImageOperation(OperationKind::Erase, [&](Image& image) {
+                        for (int y = 0; y < r.h; ++y)
+                            for (int x = 0; x < r.w; ++x)
+                                if (PointInPolygon(Point{r.x + x, r.y + y}, freeSel->Points()))
+                                    image.SetPixel(Point{r.x + x, r.y + y}, g.background);
+                    });
+                }
+                break;
+            }
             const bool copied = CopyImageToClipboard(g.hwnd, *g.image, r);
             if (!copied) g.clipboard.Copy(*g.image, r);  // headless fallback
             if (id == 202 && (copied || g.clipboard.HasContent())) {
@@ -2793,6 +2818,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                              [](const Rect& r) { return r.w > 0 && r.h > 0; });
                 if (any) {
                     WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
+                        auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
+                        if (freeSel && freeSel->Points().size() >= 3) {
+                            const Rect r = freeSel->SelectionRect();
+                            for (int y = r.y; y < r.y + r.h; ++y)
+                                for (int x = r.x; x < r.x + r.w; ++x)
+                                    if (PointInPolygon(Point{x, y}, freeSel->Points()))
+                                        image.SetPixel(Point{x, y}, g.background);
+                            return;
+                        }
                         for (const Rect& r : regions)
                             if (r.w > 0 && r.h > 0) image.FillRect(r, g.background);
                     });
