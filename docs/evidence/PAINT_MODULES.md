@@ -189,6 +189,13 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Image Properties / status units (2026-11-29):** `ev_376dbe9e…` confirms
+source `Units`/`SelectedUnitIndex`/resolution state. Our Image Properties
+dialog now exposes Pixels/Inches/Centimetres plus DPI X/Y with conversion; the
+status bar displays canvas size in the selected unit. `RunModal()` was also
+fixed to stop wiping caller-initialised dialog state (observed via screenshot:
+the dialog had shown 100×100 instead of the live 800×600 image).
+
 **Icons extracted from the installed MS Paint (2026-11-29):** the PC's
 `Microsoft.MSPaint_6.2410.13017.0` package exposes 17 genuine UI glyphs in
 `Assets\Dial`; all were copied read-only to `reference/mspaint-6.2410/Dial/`

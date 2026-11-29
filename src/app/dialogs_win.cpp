@@ -2,6 +2,9 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cwchar>
+#include <cmath>
+#include <algorithm>
 
 #include "dialogs_win.h"
 
@@ -17,9 +20,30 @@ struct DialogState {
     bool running = false;
     int values[4] = {100, 100, 0, 0};
     double angleDegrees = 0.0;
+    int dpiX = 96, dpiY = 96;
+    int unitIndex = 0;  // 0 px, 1 inch, 2 cm
 };
 
 DialogState g_dialog;
+
+// Unit 0 = pixels, 1 = inches, 2 = centimetres (REA unit index convention).
+double UnitFactor(int unit) {
+    if (unit == 1) return 1.0;
+    if (unit == 2) return 2.54;
+    return 0.0;
+}
+
+double PixelsToUnit(int px, int dpi, int unit) {
+    const double factor = UnitFactor(unit);
+    if (factor == 0.0) return static_cast<double>(px);
+    return px * factor / std::max(1, dpi);
+}
+
+int UnitToPixels(double value, int dpi, int unit) {
+    const double factor = UnitFactor(unit);
+    if (factor == 0.0) return static_cast<int>(std::lround(value));
+    return static_cast<int>(std::lround(value * std::max(1, dpi) / factor));
+}
 
 HWND AddControl(HWND parent, const wchar_t* classname, const wchar_t* text,
                 DWORD style, int id, int x, int y, int w, int h) {
@@ -77,22 +101,59 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 if (g_dialog.values[2]) CheckDlgButton(hwnd, 20, BST_CHECKED);
                 if (g_dialog.values[3]) CheckDlgButton(hwnd, 21, BST_CHECKED);
             } else {
-                AddLabel(hwnd, L"Width (pixels)", 16, 24, 120);
-                AddLabel(hwnd, L"Height (pixels)", 16, 56, 120);
-                wchar_t buffer[32];
-                swprintf(buffer, 32, L"%d", g_dialog.values[0]);
+                AddLabel(hwnd, L"Width:", 16, 24, 110);
+                AddLabel(hwnd, L"Height:", 16, 56, 110);
+                AddLabel(hwnd, L"Unit:", 16, 88, 110);
+                AddLabel(hwnd, L"Horizontal resolution (DPI)", 16, 120, 210);
+                AddLabel(hwnd, L"Vertical resolution (DPI)", 16, 152, 210);
+                wchar_t buffer[64];
+                swprintf(buffer, 64, L"%.2f",
+                         PixelsToUnit(g_dialog.values[0], g_dialog.dpiX, g_dialog.unitIndex));
                 AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 10, 140, 22, 80, 20);
-                swprintf(buffer, 32, L"%d", g_dialog.values[1]);
+                swprintf(buffer, 64, L"%.2f",
+                         PixelsToUnit(g_dialog.values[1], g_dialog.dpiY, g_dialog.unitIndex));
                 AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 11, 140, 54, 80, 20);
+                HWND combo = AddControl(hwnd, L"ComboBox", nullptr,
+                                        CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL,
+                                        30, 140, 86, 120, 100);
+                if (combo) {
+                    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Pixels"));
+                    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Inches"));
+                    SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Centimeters"));
+                    SendMessageW(combo, CB_SETCURSEL, g_dialog.unitIndex, 0);
+                }
+                swprintf(buffer, 64, L"%d", g_dialog.dpiX);
+                AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 12, 240, 118, 60, 20);
+                swprintf(buffer, 64, L"%d", g_dialog.dpiY);
+                AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 13, 240, 150, 60, 20);
             }
+            const int buttonY = kind == DialogKind::Attributes ? 200 : 160;
             AddControl(hwnd, L"Button", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK,
-                       (kind == DialogKind::FlipRotate ? 40 : 120), 160, 80, 24);
+                       (kind == DialogKind::FlipRotate ? 40 : 120), buttonY, 80, 24);
             AddControl(hwnd, L"Button", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL,
-                       (kind == DialogKind::FlipRotate ? 140 : 220), 160, 80, 24);
+                       (kind == DialogKind::FlipRotate ? 140 : 220), buttonY, 80, 24);
             return 0;
         }
         case WM_COMMAND: {
             const WORD id = LOWORD(wParam);
+            const WORD code = HIWORD(wParam);
+            if (id == 30 && code == CBN_SELCHANGE && g_dialog.kind == DialogKind::Attributes) {
+                const int next = static_cast<int>(
+                    SendDlgItemMessageW(hwnd, 30, CB_GETCURSEL, 0, 0));
+                wchar_t text[64] = {};
+                GetDlgItemTextW(hwnd, 10, text, 64);
+                const double w = UnitToPixels(std::wcstod(text, nullptr), g_dialog.dpiX,
+                                              g_dialog.unitIndex);
+                GetDlgItemTextW(hwnd, 11, text, 64);
+                const double h = UnitToPixels(std::wcstod(text, nullptr), g_dialog.dpiY,
+                                              g_dialog.unitIndex);
+                g_dialog.unitIndex = next;
+                swprintf(text, 64, L"%.2f", PixelsToUnit(static_cast<int>(w), g_dialog.dpiX, next));
+                SetDlgItemTextW(hwnd, 10, text);
+                swprintf(text, 64, L"%.2f", PixelsToUnit(static_cast<int>(h), g_dialog.dpiY, next));
+                SetDlgItemTextW(hwnd, 11, text);
+                return 0;
+            }
             if (id == IDOK) {
                 if (g_dialog.kind == DialogKind::FlipRotate) {
                     g_dialog.values[0] = 2;
@@ -108,8 +169,21 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     g_dialog.angleDegrees = translated ? angle : 0;
                     g_dialog.values[2] = IsDlgButtonChecked(hwnd, 20) == BST_CHECKED ? 1 : 0;
                     g_dialog.values[3] = IsDlgButtonChecked(hwnd, 21) == BST_CHECKED ? 1 : 0;
+                } else if (g_dialog.kind == DialogKind::Attributes) {
+                    wchar_t text[64] = {};
+                    GetDlgItemTextW(hwnd, 10, text, 64);
+                    const double w = std::wcstod(text, nullptr);
+                    GetDlgItemTextW(hwnd, 11, text, 64);
+                    const double h = std::wcstod(text, nullptr);
+                    BOOL ok = FALSE;
+                    g_dialog.dpiX = static_cast<int>(GetDlgItemInt(hwnd, 12, &ok, TRUE));
+                    g_dialog.dpiY = static_cast<int>(GetDlgItemInt(hwnd, 13, &ok, TRUE));
+                    g_dialog.unitIndex = static_cast<int>(
+                        SendDlgItemMessageW(hwnd, 30, CB_GETCURSEL, 0, 0));
+                    g_dialog.values[0] = UnitToPixels(w, g_dialog.dpiX, g_dialog.unitIndex);
+                    g_dialog.values[1] = UnitToPixels(h, g_dialog.dpiY, g_dialog.unitIndex);
                 } else {
-                    for (int i = 0; i < (g_dialog.kind == DialogKind::Attributes ? 2 : 4); ++i) {
+                    for (int i = 0; i < 4; ++i) {
                         BOOL translated = FALSE;
                         g_dialog.values[i] = GetDlgItemInt(hwnd, 10 + i, &translated, TRUE);
                         if (!translated) g_dialog.values[i] = 0;
@@ -145,9 +219,12 @@ bool RunModal(HWND owner, DialogKind kind, const wchar_t* title, int width, int 
         registered = true;
     }
 
-    g_dialog = DialogState{};
+    // Keep the values the caller just wrote into DialogState; resetting the
+    // whole struct here used to lose dimensions, DPI and unit selections.
     g_dialog.kind = kind;
     g_dialog.owner = owner;
+    g_dialog.hwnd = nullptr;
+    g_dialog.accepted = false;
     g_dialog.running = true;
 
     RECT ownerRect{};
@@ -204,12 +281,19 @@ bool ShowFlipRotateDialog(HWND owner, FlipRotateOptions& options) {
     return true;
 }
 
-bool ShowAttributesDialog(HWND owner, int& width, int& height) {
+bool ShowAttributesDialog(HWND owner, int& width, int& height,
+                          int& dpiX, int& dpiY, int& unitIndex) {
     g_dialog.values[0] = width;
     g_dialog.values[1] = height;
-    if (!RunModal(owner, DialogKind::Attributes, L"Image Properties", 320, 230)) return false;
+    g_dialog.dpiX = std::max(1, dpiX);
+    g_dialog.dpiY = std::max(1, dpiY);
+    g_dialog.unitIndex = std::max(0, std::min(2, unitIndex));
+    if (!RunModal(owner, DialogKind::Attributes, L"Image Properties", 340, 250)) return false;
     width = g_dialog.values[0];
     height = g_dialog.values[1];
+    dpiX = g_dialog.dpiX;
+    dpiY = g_dialog.dpiY;
+    unitIndex = g_dialog.unitIndex;
     return true;
 }
 

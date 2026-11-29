@@ -1236,3 +1236,26 @@ checks, 0 FAIL; `PrintWindow` screenshot confirms the new glyphs render.
 
 **Commit:** 552e528
 
+## 2026-11-29 - Session 75 - Image Properties units/resolution and dialog state fix
+
+**Request:** "proceed to finish all modules faithful to source workflow".
+
+**Evidence:** REA `ev_376dbe9e…` — `ImagePropertiesDialogViewModel` exposes
+`Units`, `SelectedUnitIndex`, `WidthInCurrentUnit`/`HeightInCurrentUnit`,
+resolution, validation and size-on-disk; `StatusBarViewModel` exposes
+`SetDisplayUnits`/`SetPrintResolution`.
+
+**Change:** `ShowAttributesDialog` now takes DPI X/Y and a unit index and shows
+a Pixels/Inches/Centimeters combo plus horizontal/vertical resolution fields,
+converting displayed dimensions to/from pixels with REA-style unit indices.
+The status bar renders canvas size in the selected unit. Fixed a long-standing
+bug in `RunModal()` that reset the whole `DialogState` after callers had written
+width/height/DPI/angle values — all dialogs previously ignored their initial
+values (screenshot showed 100×100 instead of 800×600); it now only resets
+transient state.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
+checks, 0 FAIL; screenshot confirmed the new Image Properties controls.
+
+**Commit:** (pending)
+

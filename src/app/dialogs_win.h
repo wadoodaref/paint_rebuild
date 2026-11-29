@@ -25,5 +25,8 @@ struct RotateCustomOptions {
 
 bool ShowStretchSkewDialog(HWND owner, StretchSkewOptions& options);
 bool ShowFlipRotateDialog(HWND owner, FlipRotateOptions& options);
-bool ShowAttributesDialog(HWND owner, int& width, int& height);
+// REA: ImagePropertiesDialogViewModel exposes Units, Resolution,
+// SelectedUnitIndex and width/height in the current unit.
+bool ShowAttributesDialog(HWND owner, int& width, int& height,
+                          int& dpiX, int& dpiY, int& unitIndex);
 bool ShowRotateCustomDialog(HWND owner, RotateCustomOptions& options);

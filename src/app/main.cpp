@@ -110,6 +110,8 @@ int g_dragControl = 0;      // 1=size slider, 2=opacity slider, 3=zoom slider
 int g_scrollX = 0;
 int g_scrollY = 0;
 int g_opacityPercent = 100;
+int g_dpiX = 96, g_dpiY = 96;
+int g_displayUnit = 0;  // 0 px, 1 inch, 2 cm (REA ImageProperties/StatusBar units)
 
 struct AppState {
     std::unique_ptr<Image> image;
@@ -1246,8 +1248,17 @@ void DrawStatus(HDC hdc) {
         TextOutW(hdc, 124, top + 8, selStr.c_str(), static_cast<int>(selStr.size()));
     }
     if (g.image) {
-        std::wstring size = std::to_wstring(g.image->width()) + L" \u00D7 " +
-                            std::to_wstring(g.image->height()) + L"px";
+        wchar_t buf[80] = {};
+        if (g_displayUnit == 0) {
+            swprintf(buf, 80, L"%d \u00D7 %dpx", g.image->width(), g.image->height());
+        } else {
+            const double factor = g_displayUnit == 1 ? 1.0 : 2.54;
+            swprintf(buf, 80, L"%.2f \u00D7 %.2f %s",
+                     g.image->width() * factor / std::max(1, g_dpiX),
+                     g.image->height() * factor / std::max(1, g_dpiY),
+                     g_displayUnit == 1 ? L"in" : L"cm");
+        }
+        const std::wstring size(buf);
         TextOutW(hdc, 240, top + 8, size.c_str(), static_cast<int>(size.size()));
     }
     if (!g_fileSizeText.empty())
@@ -2110,7 +2121,8 @@ void DoCommand(WORD id) {
         case 404: {
             int width = g.image->width();
             int height = g.image->height();
-            if (ShowAttributesDialog(g.hwnd, width, height) && width > 0 && height > 0 &&
+            if (ShowAttributesDialog(g.hwnd, width, height, g_dpiX, g_dpiY, g_displayUnit) &&
+                width > 0 && height > 0 &&
                 (width != g.image->width() || height != g.image->height())) {
                 WholeImageOperation(OperationKind::Resize, [&](Image& image) {
                     image.Resize(Size{width, height}, ResizeMode::Nearest, ResizeDirection::Both);
