@@ -1184,3 +1184,34 @@ checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild` (`alive=True`).
 
 **Commit:** 856e59d
 
+## 2026-11-29 - Session 73 - Source icons at exact sizes; selection/status workflow
+
+**Request:** "icons still hazy, hand drawn, extract source icons by rea/mcp".
+
+**Evidence:** REA `inspect_pe_resources` over all vendored Paint 11 DLLs and the
+installed PaintStudio DLLs (`ev_d5a53bf9…`, `ev_861d71f5…`, `ev_159c1d74…`,
+`ev_fc36e9b4…` and others) found **no RT_GROUP_ICON resources** — only version/
+manifest data and cursors. The genuine glyph sources are the 49 vendored Paint
+11 SVGs plus the real `Undo.png` in MSPaint 6.2410 (`Assets/Dial/Undo.png`,
+copied to `reference/mspaint-6.2410/Undo.png`; different Paint version, recorded
+as such). Word clipboard glyphs come from the sibling rebuilds with permission.
+
+**Change:**
+- Added `tools/rea/make_icons_exact.py` and `make_qat_icons.py`. Every source SVG
+  is rendered natively at 16/18/20/24 px; shell drawing now calls
+  `GetIconAtSize()`/`DrawIconAtSize()` so GDI never stretches a 24 px icon into
+  an 18 px slot. QAT undo/redo now use the genuine Paint glyph (darkened from
+  its source white, mirrored for redo), and clipboard glyphs are aspect-fit at
+  exact sizes. `build.ps1` stages all variants beside the executable.
+- Selection now draws 8 resize handles (4 corners + 4 edges); dragging a handle
+  resizes the selection rect with image-bound clamping and Esc cancels.
+- Committed text keeps its chosen pixel font size instead of multiplying by
+  view zoom; the status bar shows the saved file size from `StatusBarViewModel`.
+- `.gitignore` now excludes `__pycache__`/`*.pyc`.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
+checks, 0 FAIL; `PrintWindow` screenshots confirm crisp source icons, visible
+selection handles and the new status fields.
+
+**Commit:** (pending)
+

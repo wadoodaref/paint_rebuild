@@ -68,6 +68,16 @@ Image* GetIcon(const char* fileName) {
     return raw;
 }
 
+Image* GetIconAtSize(const char* fileName, int size) {
+    if (!fileName) return nullptr;
+    std::string name(fileName);
+    const std::size_t dot = name.rfind('.');
+    if (dot != std::string::npos) name = name.substr(0, dot);
+    const std::string sized = name + "_" + std::to_string(size) + ".png";
+    if (Image* img = GetIcon(sized.c_str())) return img;
+    return GetIcon(fileName);
+}
+
 Image* GetToolIcon(int index) {
     if (index < 0 || index >= 18) return nullptr;
     return GetIcon(kToolIconFiles[index]);
@@ -94,6 +104,10 @@ void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size) {
     SelectObject(mem, old);
     DeleteObject(dib);
     DeleteDC(mem);
+}
+
+void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
+    if (Image* img = GetIconAtSize(fileName, size)) DrawToolIcon(hdc, *img, x, y, size);
 }
 
 }  // namespace pr

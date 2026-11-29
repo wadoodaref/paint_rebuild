@@ -15,6 +15,10 @@ constexpr const char* kToolIconFiles[18] = {
 // Lazily loads and caches the icon; returns nullptr when the asset is absent.
 Image* GetToolIcon(int index);          // by tool index (0-17)
 Image* GetIcon(const char* fileName);  // by filename, e.g. "rotate.png"
+// Prefer a source SVG rendered natively at the exact size the shell uses,
+// avoiding AlphaBlend downscaling blur. Falls back to the base PNG.
+Image* GetIconAtSize(const char* fileName, int size);
 void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size);
+void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size);
 
 }  // namespace pr

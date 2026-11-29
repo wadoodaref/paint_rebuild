@@ -23,3 +23,5 @@ desktop.ini
 # Local scratch
 *.log
 *.tmp
+__pycache__/
+*.pyc

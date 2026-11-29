@@ -174,6 +174,21 @@ a pixel-exact copy are **not provable** from local evidence.
   commands (None/Color/Crayon/Marker/Oil/NaturalPencil/Watercolour) and
   `RotateCustomDialogViewModel.RotationAngle`.
 
+**Source icon extraction (2026-11-29):** `inspect_pe_resources` was run over
+every vendored Paint 11 DLL (`ev_d5a53bf9…`, `ev_861d71f5…`, `ev_15ac8025…`,
+`ev_e2a285b2…`, `ev_a83fcd95…`, `ev_755b599d…`, `ev_82d7fb5d…`, `ev_e2e8734e…`)
+and the installed PaintStudio DLLs (`ev_fc36e9b4…`, `ev_159c1d74…`,
+`ev_dec18c9c…`, `ev_9f303e36…`, `ev_4b220376…`, `ev_9cb2e15b…`). Observation:
+**no icon groups exist in any of them** — only version/manifest RCDATA and
+cursor resources. Therefore the genuine glyph sources available are the 49
+Paint 11 SVGs in `reference/paint-11.2609.441.0/ui-assets/` plus the real
+`Assets\Dial\Undo.png` in the installed MSPaint 6.2410 package (copied to
+`reference/mspaint-6.2410/Undo.png` as read-only evidence; that package is a
+different Paint version, recorded as such). Windows/PowerPoint clipboard glyphs
+come from the sibling rebuilds with owner permission. All are re-rendered at
+the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
+`make_qat_icons.py`, eliminating GDI downscaling blur.
+
 **Workflow contract evidence (2026-11-29):** focused `inspect_managed_members`
 (`ev_376dbe9e5e80331476f1c0a1bbaed1fce799cf9e9c1f63dcc2d62c0f62a7f1be`,
 retained parent `ev_452b2641cc7dc8c6eb4cf40158c6da68471e6f86e269053cb8da87f4b53046ab`)

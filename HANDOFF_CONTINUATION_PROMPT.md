@@ -20,7 +20,10 @@ push).
   clipboard icons from the sibling rebuilds were reused in Session 41 with
   owner permission). Custom rotate accepts
   an arbitrary angle (Session 38) and shape outline/fill brush styles are
-  implemented (Session 39). Sessions 49–56 added the Paint-style title bar,
+  implemented (Session 39). Session 73 re-rendered all source SVGs at the exact
+  UI sizes (no GDI stretch blur), replaced QAT undo/redo with a genuine Paint
+  glyph, added selection resize handles, and fixed text zoom scaling/status
+  file size. Sessions 49–56 added the Paint-style title bar,
    canvas scrollbars, transparent-selection toggle, contextual Text tab with
    font/style/opaque controls, command enablement, drag-to-move selection and
    in-place text editor colors. Sessions 58–60 re-declared measured Windows-app

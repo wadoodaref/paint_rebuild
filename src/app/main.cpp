@@ -140,11 +140,14 @@ ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate);
+bool HasActiveSelection();
+void SetSelectionRect(const Rect& rect);
 
 HWND g_textEdit = nullptr;
 HFONT g_textFont = nullptr;
 constexpr UINT kTextRevertMessage = WM_APP + 1;
 WNDPROC g_originalTextEditProc = nullptr;
+std::wstring g_fileSizeText;
 
 // The Edit child owns keyboard focus while typing, so the parent WndProc never
 // sees VK_ESCAPE. Forward it explicitly so Esc really reverts the text edit.
@@ -176,10 +179,21 @@ struct SelectionDragState {
 };
 SelectionDragState g_selDrag;
 
+// Paint-style selection handles (8: 4 corners + 4 edges).
+struct SelectionHandleDrag {
+    bool active = false;
+    int handle = 0;
+    Rect original{};
+    int startX = 0, startY = 0;
+};
+SelectionHandleDrag g_selHandle;
+
 pr::TextFormat CurrentTextFormat() {
     pr::TextFormat f;
     f.fontFamily = g_textFontFamily;
-    f.heightPx = std::max(8, g_textFontSizePx * g.zoom);
+    // The on-screen editor scales with zoom; the committed image pixels must
+    // keep the chosen font size regardless of the current view scale.
+    f.heightPx = std::max(8, g_textFontSizePx);
     f.bold = g_textBold;
     f.italic = g_textItalic;
     f.underline = g_textUnderline;
@@ -274,6 +288,29 @@ void SetTitle() {
     std::wstring title = name + L" - PaintRebuild";
     if (g.stock.IsDirty()) title = L"* " + title;
     SetWindowTextW(g.hwnd, title.c_str());
+
+    // REA: StatusBarViewModel exposes FileSize/SetFileSize.
+    g_fileSizeText.clear();
+    if (!g.filePath.empty()) {
+        HANDLE file = CreateFileW(g.filePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size{};
+            if (GetFileSizeEx(file, &size)) {
+                const ULONGLONG bytes = static_cast<ULONGLONG>(size.QuadPart);
+                if (bytes < 1024) {
+                    g_fileSizeText = std::to_wstring(bytes) + L" B";
+                } else if (bytes < 1024 * 1024) {
+                    const int kb = static_cast<int>((bytes + 512) / 1024);
+                    g_fileSizeText = std::to_wstring(kb) + L" KB";
+                } else {
+                    const int mb = static_cast<int>((bytes + 512 * 1024) / (1024 * 1024));
+                    g_fileSizeText = std::to_wstring(mb) + L" MB";
+                }
+            }
+            CloseHandle(file);
+        }
+    }
 }
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
@@ -386,6 +423,71 @@ void DrawCanvasResizeHandles(HDC hdc, const RECT& canvas) {
     }
 }
 
+POINT SelectionHandlePoint(const RECT& canvas, const Rect& r, int handle) {
+    const int left = canvas.left + r.x * g.zoom;
+    const int top = canvas.top + r.y * g.zoom;
+    const int right = left + r.w * g.zoom;
+    const int bottom = top + r.h * g.zoom;
+    const int cx = (left + right) / 2;
+    const int cy = (top + bottom) / 2;
+    switch (handle) {
+        case 1: return POINT{left, cy};
+        case 2: return POINT{right, cy};
+        case 3: return POINT{cx, top};
+        case 4: return POINT{cx, bottom};
+        case 5: return POINT{left, top};
+        case 6: return POINT{right, top};
+        case 7: return POINT{left, bottom};
+        default: return POINT{right, bottom};
+    }
+}
+
+int HitSelectionHandle(int x, int y) {
+    if (!g.tool || !HasActiveSelection()) return 0;
+    if (g.toolKind != PaintToolKind::Selection &&
+        g.toolKind != PaintToolKind::FreeFormSelection) return 0;
+    const RECT canvas = CanvasRect();
+    const Rect r = g.tool->SelectionRect();
+    for (int handle = 1; handle <= 8; ++handle) {
+        const POINT p = SelectionHandlePoint(canvas, r, handle);
+        if (std::abs(p.x - x) <= 5 && std::abs(p.y - y) <= 5) return handle;
+    }
+    return 0;
+}
+
+void DrawSelectionHandles(HDC hdc, const RECT& canvas, const Rect& r) {
+    for (int handle = 1; handle <= 8; ++handle) {
+        const POINT p = SelectionHandlePoint(canvas, r, handle);
+        RECT box{p.x - 3, p.y - 3, p.x + 3, p.y + 3};
+        HBRUSH br = CreateSolidBrush(RGB(255, 255, 255));
+        HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+        HGDIOBJ ob = SelectObject(hdc, br);
+        HGDIOBJ op = SelectObject(hdc, pen);
+        Rectangle(hdc, box.left, box.top, box.right, box.bottom);
+        SelectObject(hdc, op);
+        SelectObject(hdc, ob);
+        DeleteObject(pen);
+        DeleteObject(br);
+    }
+}
+
+void ApplySelectionHandleDrag(int x, int y) {
+    if (!g.image) return;
+    const int dx = (x - g_selHandle.startX) / std::max(1, g.zoom);
+    const int dy = (y - g_selHandle.startY) / std::max(1, g.zoom);
+    Rect r = g_selHandle.original;
+    const int h = g_selHandle.handle;
+    if (h == 1 || h == 5 || h == 7) { r.x += dx; r.w -= dx; }
+    if (h == 2 || h == 6 || h == 8) { r.w += dx; }
+    if (h == 3 || h == 5 || h == 6) { r.y += dy; r.h -= dy; }
+    if (h == 4 || h == 7 || h == 8) { r.h += dy; }
+    r.x = std::max(0, std::min(r.x, g.image->width() - 1));
+    r.y = std::max(0, std::min(r.y, g.image->height() - 1));
+    r.w = std::max(1, std::min(r.w, g.image->width() - r.x));
+    r.h = std::max(1, std::min(r.h, g.image->height() - r.y));
+    SetSelectionRect(r);
+}
+
 void DrawCanvas(HDC hdc, const RECT& canvas) {
     const int w = g.image->width();
     const int h = g.image->height();
@@ -479,6 +581,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             SelectObject(hdc, oldBr);
             DeleteObject(wpen);
             DeleteObject(dash);
+            DrawSelectionHandles(hdc, canvas, r);
         }
     }
 }
@@ -524,16 +627,14 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     const bool compactHoriz = (!iconOnly && bh <= 40);
 
     if (icon) {
-        if (Image* img = GetIcon(icon)) {
-            if (compactHoriz) {
-                const int isz = 16;
-                DrawToolIcon(hdc, *img, r.left + 5, r.top + (bh - isz) / 2, isz);
-            } else {
-                const int isz = iconOnly ? 20 : 24;
-                const int ix = r.left + (bw - isz) / 2;
-                const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 10);
-                DrawToolIcon(hdc, *img, ix, iy, isz);
-            }
+        if (compactHoriz) {
+            const int isz = 16;
+            DrawIconAtSize(hdc, icon, r.left + 5, r.top + (bh - isz) / 2, isz);
+        } else {
+            const int isz = iconOnly ? 20 : 24;
+            const int ix = r.left + (bw - isz) / 2;
+            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 10);
+            DrawIconAtSize(hdc, icon, ix, iy, isz);
         }
     }
     if (label && !iconOnly) {
@@ -617,10 +718,10 @@ CommandLayout BuildCommandLayout() {
     const int qatLeft = x;
     addBtn(x + 4, top + 4, 28, 34, 102, nullptr, "save.png", false, false, true);
     addBtn(x + 34, top + 4, 28, 34, 200, nullptr,
-           g.stock.CanUndo() ? "office_undo.png" : "office_undo_disabled.png",
+           g.stock.CanUndo() ? "ms_undo.png" : "ms_undo_disabled.png",
            false, false, g.stock.CanUndo());
     addBtn(x + 64, top + 4, 28, 34, 201, nullptr,
-           g.stock.CanRedo() ? "office_redo.png" : "office_redo_disabled.png",
+           g.stock.CanRedo() ? "ms_redo.png" : "ms_redo_disabled.png",
            false, false, g.stock.CanRedo());
     addBtn(x + 4, top + 42, 28, 34, 202, nullptr, "office_cut.png", false, false, hasSel);
     addBtn(x + 34, top + 42, 28, 34, 203, nullptr, "office_copy.png", false, false, hasSel);
@@ -918,8 +1019,7 @@ void DrawCommandBar(HDC hdc) {
         SelectObject(hdc, op);
         DeleteObject(p);
         DeleteObject(br);
-        if (Image* img = GetIcon(sb.icon))
-            DrawToolIcon(hdc, *img, sb.rect.left + 3, sb.rect.top + 2, 18);
+        DrawIconAtSize(hdc, sb.icon, sb.rect.left + 3, sb.rect.top + 2, 18);
     }
 
     // Color 1 / Color 2 selectable swatch buttons (Paint 11 style)
@@ -1150,8 +1250,11 @@ void DrawStatus(HDC hdc) {
                             std::to_wstring(g.image->height()) + L"px";
         TextOutW(hdc, 240, top + 8, size.c_str(), static_cast<int>(size.size()));
     }
+    if (!g_fileSizeText.empty())
+        TextOutW(hdc, 350, top + 8, g_fileSizeText.c_str(), static_cast<int>(g_fileSizeText.size()));
     DrawVSeparator(hdc, 114, top - 2, client.bottom + 2);
     DrawVSeparator(hdc, 230, top - 2, client.bottom + 2);
+    DrawVSeparator(hdc, 344, top - 2, client.bottom + 2);
 
     const StatusGeom S = GetStatusGeom(client);
     auto drawSBtn = [&](const RECT& r, const char* icon, const wchar_t* fallback, bool hov) {
@@ -1166,7 +1269,7 @@ void DrawStatus(HDC hdc) {
             DeleteObject(hp);
             DeleteObject(hb);
         }
-        if (Image* img = icon ? GetIcon(icon) : nullptr) {
+        if (Image* img = icon ? GetIconAtSize(icon, 16) : nullptr) {
             DrawToolIcon(hdc, *img, r.left + 6, r.top + 4, 16);
         } else if (fallback) {
             DrawTextW(hdc, fallback, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -2088,7 +2191,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                                       : ui_theme::kSurface);
                 FillRect(item->hDC, &rc, br);
                 DeleteObject(br);
-                if (Image* icon = GetIcon(menuItem->icon))
+                if (Image* icon = GetIconAtSize(menuItem->icon, 16))
                     DrawToolIcon(item->hDC, *icon, rc.left + 4, rc.top + 2, 16);
                 SetBkMode(item->hDC, TRANSPARENT);
                 SetTextColor(item->hDC, ui_theme::kTextPrimary);
@@ -2252,6 +2355,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if ((g.toolKind == PaintToolKind::Selection ||
                  g.toolKind == PaintToolKind::FreeFormSelection) && HasActiveSelection()) {
                 const Rect sel = g.tool->SelectionRect();
+                const int handle = HitSelectionHandle(x, y);
+                if (handle != 0) {
+                    g_selHandle.active = true;
+                    g_selHandle.handle = handle;
+                    g_selHandle.original = sel;
+                    g_selHandle.startX = x;
+                    g_selHandle.startY = y;
+                    SetCapture(hwnd);
+                    return 0;
+                }
                 if (Contains(sel, p)) {
                     g_selDrag.active = true;
                     g_selDrag.src = sel;
@@ -2318,6 +2431,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_dragControl == 1) { ApplySizeSliderY(y); return 0; }
             if (g_dragControl == 2) { ApplyOpacitySliderY(y); return 0; }
             if (g_dragControl == 3) { ApplyZoomSliderX(x); return 0; }
+            if (g_selHandle.active) {
+                ApplySelectionHandleDrag(x, y);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (g_selDrag.active) {
                 const pr::Point p = ToImagePoint(x, y);
                 ApplySelectionDragPreview(p.x - g_selDrag.start.x, p.y - g_selDrag.start.y);
@@ -2392,6 +2510,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_dragControl != 0) {
                 g_dragControl = 0;
                 ReleaseCapture();
+                return 0;
+            }
+            if (g_selHandle.active) {
+                g_selHandle.active = false;
+                ReleaseCapture();
+                InvalidateRect(hwnd, nullptr, TRUE);
                 return 0;
             }
             if (g_selDrag.active) {
@@ -2516,6 +2640,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             } else if (wParam == VK_ESCAPE && IsFullScreen()) {
                 ToggleFullScreen(hwnd);
             } else if (wParam == VK_ESCAPE && g.tool) {
+                g_selHandle.active = false;
                 g.tool->OnCancel();
                 g.drawing = false;
                 InvalidateRect(hwnd, nullptr, TRUE);
