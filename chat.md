@@ -1298,3 +1298,22 @@ checks, 0 FAIL; `PrintWindow` screenshot confirms inverted-region rendering.
 
 **Commit:** 6bbec50
 
+## 2026-11-29 - Session 78 - Flood tolerance control and status resolution
+
+**Request:** "proceed to finish all modules faithful to source workflow".
+
+**Evidence:** REA `ev_2771fce7…` / `ev_376dbe9e…` — `CPaintTool` exposes
+`GetToleranceAttributeId` and `FloodTool` uses tolerance; `StatusBarViewModel`
+exposes `SetPrintResolution`/`SetDisplayUnits`.
+
+**Change:** the left panel now shows a third, draggable Tolerance slider when
+the Fill tool is active (attribute id 2, 0-255), alongside Size and Opacity;
+the layout compresses the three sliders to fit. The status bar shows print
+resolution (`N DPI`) next to the file size/canvas size fields.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 137
+checks, 0 FAIL; `PrintWindow` screenshot confirms the Tolerance slider and DPI
+field.
+
+**Commit:** (pending)
+

@@ -1138,7 +1138,9 @@ struct LeftSliderGeom {
     int sx = 0;
     int sy1 = 0, sy2 = 0;
     int oy1 = 0, oy2 = 0;
+    int ty1 = 0, ty2 = 0;
     int sliderH = 0;
+    bool tolerance = false;
 };
 
 LeftSliderGeom GetLeftSliderGeom() {
@@ -1147,14 +1149,25 @@ LeftSliderGeom GetLeftSliderGeom() {
     const int top = CommandBarHeight();
     const int bottom = std::max<LONG>(top + 120, client.bottom - kStatusHeight);
     const int avail = bottom - top;
-    const int sliderH = std::max(50, std::min(150, (avail - 116) / 2));
     LeftSliderGeom G;
     G.sx = kLeftPanelWidth / 2;
-    G.sliderH = sliderH;
-    G.sy1 = top + 28;
-    G.sy2 = G.sy1 + sliderH;
-    G.oy1 = G.sy2 + 52;
-    G.oy2 = G.oy1 + sliderH;
+    G.tolerance = g.toolKind == PaintToolKind::FloodFill;
+    if (G.tolerance) {
+        // REA: FloodTool exposes a tolerance attribute (GetToleranceAttributeId).
+        G.sliderH = std::max(40, std::min(120, (avail - 174) / 3));
+        G.sy1 = top + 22;
+        G.sy2 = G.sy1 + G.sliderH;
+        G.oy1 = G.sy2 + 38;
+        G.oy2 = G.oy1 + G.sliderH;
+        G.ty1 = G.oy2 + 38;
+        G.ty2 = G.ty1 + G.sliderH;
+    } else {
+        G.sliderH = std::max(50, std::min(150, (avail - 116) / 2));
+        G.sy1 = top + 28;
+        G.sy2 = G.sy1 + G.sliderH;
+        G.oy1 = G.sy2 + 52;
+        G.oy2 = G.oy1 + G.sliderH;
+    }
     return G;
 }
 
@@ -1240,6 +1253,17 @@ void DrawLeftPanel(HDC hdc) {
     RECT ov{2, G.oy2 + 4, kLeftPanelWidth - 2, G.oy2 + 20};
     DrawTextW(hdc, opVal.c_str(), -1, &ov, DT_CENTER | DT_SINGLELINE);
 
+    if (G.tolerance) {
+        double tolerance = 0.0;
+        g.attributes.GetValue(2, tolerance);
+        RECT tl{2, G.ty1 - 20, kLeftPanelWidth - 2, G.ty1 - 4};
+        DrawTextW(hdc, L"Tolerance", -1, &tl, DT_CENTER | DT_SINGLELINE);
+        DrawVerticalSlider(hdc, G.sx, G.ty1, G.ty2, tolerance / 255.0);
+        std::wstring tv = std::to_wstring(static_cast<int>(tolerance));
+        RECT tval{2, G.ty2 + 4, kLeftPanelWidth - 2, G.ty2 + 20};
+        DrawTextW(hdc, tv.c_str(), -1, &tval, DT_CENTER | DT_SINGLELINE);
+    }
+
     SelectObject(hdc, oldFont);
 }
 
@@ -1307,6 +1331,10 @@ void DrawStatus(HDC hdc) {
     }
     if (!g_fileSizeText.empty())
         TextOutW(hdc, 350, top + 8, g_fileSizeText.c_str(), static_cast<int>(g_fileSizeText.size()));
+    // REA: StatusBarViewModel.SetPrintResolution / SetDisplayUnits.
+    wchar_t dpiText[48] = {};
+    swprintf(dpiText, 48, L"%d DPI", std::max(g_dpiX, g_dpiY));
+    TextOutW(hdc, 450, top + 8, dpiText, static_cast<int>(wcslen(dpiText)));
     DrawVSeparator(hdc, 114, top - 2, client.bottom + 2);
     DrawVSeparator(hdc, 230, top - 2, client.bottom + 2);
     DrawVSeparator(hdc, 344, top - 2, client.bottom + 2);
@@ -1577,6 +1605,15 @@ void ApplyOpacitySliderY(int y) {
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
 
+void ApplyToleranceSliderY(int y) {
+    const LeftSliderGeom G = GetLeftSliderGeom();
+    const double frac = 1.0 - static_cast<double>(y - G.ty1) / std::max(1, G.sliderH);
+    const int value = std::max(0, std::min(255, static_cast<int>(frac * 255.0 + 0.5)));
+    g.attributes.SetValue(2, static_cast<double>(value));
+    if (g.tool) g.tool->SetTolerance(static_cast<double>(value));
+    InvalidateRect(g.hwnd, nullptr, FALSE);
+}
+
 bool HandleLeftPanelClick(int x, int y) {
     if (x >= kLeftPanelWidth) return false;
     RECT client;
@@ -1594,6 +1631,12 @@ bool HandleLeftPanelClick(int x, int y) {
         g_dragControl = 2;
         SetCapture(g.hwnd);
         ApplyOpacitySliderY(y);
+        return true;
+    }
+    if (G.tolerance && y >= G.ty1 - 6 && y <= G.ty2 + 6) {
+        g_dragControl = 4;
+        SetCapture(g.hwnd);
+        ApplyToleranceSliderY(y);
         return true;
     }
     return true;
@@ -2500,6 +2543,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             TrackMouseEvent(&tme);
             if (g_dragControl == 1) { ApplySizeSliderY(y); return 0; }
             if (g_dragControl == 2) { ApplyOpacitySliderY(y); return 0; }
+            if (g_dragControl == 4) { ApplyToleranceSliderY(y); return 0; }
             if (g_dragControl == 3) { ApplyZoomSliderX(x); return 0; }
             if (g_selHandle.active) {
                 ApplySelectionHandleDrag(x, y);

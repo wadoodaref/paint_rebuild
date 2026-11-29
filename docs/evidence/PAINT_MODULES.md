@@ -189,6 +189,11 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Tolerance and resolution (2026-11-29):** the source `GetToleranceAttributeId`
+and `StatusBarViewModel.SetPrintResolution` are now represented by a Fill-tool
+tolerance slider (attribute 2, 0-255) in the left panel and a `N DPI` status-bar
+field. Exact source slider ranges/positions remain an evidence unknown.
+
 **Mask-style selection (2026-11-29):** the last REA-named workflow command,
 `InvertSelection`, is now implemented as a four-region "image minus rectangle"
 mask on `SelectionTool` with `SelectionRects()`/`InvertSelection()` virtuals on
