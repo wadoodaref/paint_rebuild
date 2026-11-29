@@ -1259,3 +1259,19 @@ checks, 0 FAIL; screenshot confirmed the new Image Properties controls.
 
 **Commit:** 461ac01
 
+## 2026-11-29 - Session 76 - Command bar scales to narrow windows
+
+**Request:** "proceed to finish all modules faithful to source workflow".
+
+**Change:** `BuildCommandLayout()` now measures the widest control and, when
+the client is narrower, scales all x positions/widths (groups, buttons, palette,
+swatches, shape grid) to fit. The same layout drives painting and hit-testing,
+so they stay aligned. Icon sizes and compact labels scale with it and use
+ellipsis instead of overflowing. Verified at 900 px width: Edit Colors, Size,
+Outline/Fill and the full palette remain reachable instead of being clipped.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
+checks, 0 FAIL; `PrintWindow` screenshot at 900×700 shows all controls.
+
+**Commit:** (pending)
+

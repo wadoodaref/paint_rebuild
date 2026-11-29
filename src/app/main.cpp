@@ -52,6 +52,11 @@ HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
 HWND g_hwndTip = nullptr;   // ribbon command tooltip
 bool g_rulerVisible = false;
+double g_commandBarScale = 1.0;
+
+int ScaledIconSize(int px) {
+    return std::max(10, static_cast<int>(std::lround(px * g_commandBarScale)));
+}
 
 bool HitRect(const RECT& r, int x, int y) {
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
@@ -630,10 +635,10 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
 
     if (icon) {
         if (compactHoriz) {
-            const int isz = 16;
+            const int isz = ScaledIconSize(16);
             DrawIconAtSize(hdc, icon, r.left + 5, r.top + (bh - isz) / 2, isz);
         } else {
-            const int isz = iconOnly ? 20 : 24;
+            const int isz = ScaledIconSize(iconOnly ? 20 : 24);
             const int ix = r.left + (bw - isz) / 2;
             const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 10);
             DrawIconAtSize(hdc, icon, ix, iy, isz);
@@ -644,7 +649,8 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
         if (compactHoriz) {
             RECT tr{r.left + 24, r.top, r.right - (dropdown ? 11 : 4), r.bottom};
-            DrawTextW(hdc, label, -1, &tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+            DrawTextW(hdc, label, -1, &tr,
+                      DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
             RECT tr{r.left + 2, r.top + 38, r.right - 2, r.bottom - 4};
             DrawTextW(hdc, label, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
@@ -885,6 +891,37 @@ CommandLayout BuildCommandLayout() {
     x += 386;
     L.groups.push_back({L"Colors", colorsLeft, x});
 
+    // Fit the fixed-width groups into a narrower client area. The same layout
+    // is used for painting and hit-testing, so scaling here keeps them aligned.
+    RECT client{};
+    GetClientRect(g.hwnd, &client);
+    LONG maxRight = x + 8;
+    for (const auto& b : L.buttons) maxRight = std::max(maxRight, b.rect.right);
+    for (const auto& sb : L.shapeButtons) maxRight = std::max(maxRight, sb.rect.right);
+    for (const auto& r : L.palette) maxRight = std::max(maxRight, r.right);
+    maxRight = std::max({maxRight, L.editColors.right, L.color2.right, L.shapeGrid.right});
+    const int available = client.right - 16;
+    g_commandBarScale = 1.0;
+    if (maxRight > 8 && available > 8 && maxRight > available) {
+        const double scale = static_cast<double>(available - 8) / (maxRight - 8);
+        g_commandBarScale = scale;
+        auto shrink = [scale](RECT& r) {
+            r.left = 8 + static_cast<int>(std::lround((r.left - 8) * scale));
+            r.right = 8 + static_cast<int>(std::lround((r.right - 8) * scale));
+        };
+        for (auto& grp : L.groups) {
+            grp.left = 8 + static_cast<int>(std::lround((grp.left - 8) * scale));
+            grp.right = 8 + static_cast<int>(std::lround((grp.right - 8) * scale));
+        }
+        for (auto& b : L.buttons) shrink(b.rect);
+        for (auto& sb : L.shapeButtons) shrink(sb.rect);
+        for (auto& r : L.palette) shrink(r);
+        shrink(L.color1);
+        shrink(L.color2);
+        shrink(L.editColors);
+        shrink(L.shapeGrid);
+    }
+
     return L;
 }
 
@@ -1021,7 +1058,7 @@ void DrawCommandBar(HDC hdc) {
         SelectObject(hdc, op);
         DeleteObject(p);
         DeleteObject(br);
-        DrawIconAtSize(hdc, sb.icon, sb.rect.left + 3, sb.rect.top + 2, 18);
+        DrawIconAtSize(hdc, sb.icon, sb.rect.left + 2, sb.rect.top + 2, ScaledIconSize(18));
     }
 
     // Color 1 / Color 2 selectable swatch buttons (Paint 11 style)
