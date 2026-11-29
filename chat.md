@@ -1234,5 +1234,5 @@ or foreign ones; `build.ps1` stages them beside the executable.
 **Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
 checks, 0 FAIL; `PrintWindow` screenshot confirms the new glyphs render.
 
-**Commit:** (pending)
+**Commit:** 552e528
 
