@@ -1351,3 +1351,19 @@ all source icons and the full command bar. No installer or PATH setup needed.
 
 **Commit:** c3e754e
 
+
+
+## 2026-11-29 - Session 81 - Fix MSVC page-setup build break from pull
+
+**Context:** after pulling Sessions 72–80, `build.ps1` failed under MSVC 14.44
+with `PAGESETUPDLGW::rcMargin` not found (the MinGW/MSVC portability guard was
+inverted). `rtMargin` is the correct `RECT` member in both SDKs.
+
+**Change:** replaced the inverted macro with an unconditional `PR_MARGIN_RECT
+rtMargin` in `src/app/print_win.cpp`.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+137 checks, 0 FAIL.
+
+**Commit:** 050663bdf1edc37c8652ce98ceb14627d2ca070a
+

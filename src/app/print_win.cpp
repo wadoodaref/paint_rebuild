@@ -68,11 +68,9 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
 PageSetup g_pageSetup;
 
 // MinGW names the margin rectangle rtMargin; the Windows SDK calls it rcMargin.
-#if defined(__MINGW32__)
+// PAGESETUPDLGW exposes RECT rtMargin in both the Windows SDK and MinGW-w64.
+// (The earlier MinGW/MSVC branches were inverted and broke the MSVC build.)
 #define PR_MARGIN_RECT rtMargin
-#else
-#define PR_MARGIN_RECT rcMargin
-#endif
 
 bool ShowPageSetupDialog(HWND owner, PageSetup& setup) {
     PAGESETUPDLGW dlg{};
