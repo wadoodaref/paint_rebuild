@@ -95,3 +95,10 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
   #CDE4FF, card border #E1E1E1, status/ruler ink, workspace #E8E8E8, two-step
   shadow, shared Segoe UI/ClearType fonts). Build clean, selftest 117/117,
   GUI smoke OK; pushed in Sessions 58–60.
+- 2026-11-29 (UI completion): REA pass on native Word/PowerPoint/MSO.DLL,
+  polished sibling Word glyphs, Win11 DWM rounded corners + Mica, Fluent
+  gradients, Home/View ribbon tabs, custom menu bar with accented File tab,
+  polished undo/redo icons, rounded tabs, larger captions, command tooltips and
+  per-monitor DPI awareness were added in Sessions 62–70. Build clean
+  (0 warnings/0 errors), selftest 117/117, GUI smoke OK on every stage. All
+  achievable native Win32/GDI UI fidelity work is complete.

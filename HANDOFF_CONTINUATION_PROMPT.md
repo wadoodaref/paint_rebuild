@@ -25,7 +25,11 @@ push).
    font/style/opaque controls, command enablement, drag-to-move selection and
    in-place text editor colors. Sessions 58–60 re-declared measured Windows-app
    tokens and the Segoe UI/ClearType font manager from sibling WordRebuild v2
-   (`word_theme.h`) in our own `ui_theme.h` — no sibling code/assets linked.
+   (`word_theme.h`) in our own `ui_theme.h` — no sibling code/assets linked. Sessions 62–70 added REA evidence for
+    Word/PowerPoint/MSO, more polished sibling glyphs, rounded window corners +
+    Mica, Fluent gradients, a Home/View ribbon, custom menu bar with accented
+    File tab, tooltips and DPI awareness. UI work is complete within the native
+    Win32/GDI scope.
 - Stages 0–8 DONE and verified, plus UI & module fidelity passes: scaffold,
   rules v7, REA evidence map, core `Image`/attributes/geometry, 20 auto-shapes
   (including `RightTriangle`), operation stock with undo/redo, full
