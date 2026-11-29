@@ -1440,3 +1440,15 @@ gitignored by design.
 
 **Commit:** 23d0e5be37a6c1a7fa6f6d84a80e066788eb8a20
 
+
+
+## 2026-11-30 - Session 87 - Final README count sync
+
+**Change:** updated `README.md` from the stale 117-check figure to the current
+142 checks / 0 FAIL. Historical `chat.md` verification lines are append-only
+and intentionally left unchanged.
+
+**Verification:** `pr_selftest.exe` 142 checks, 0 FAIL; `git diff --check` clean.
+
+**Commit:** 77f013796e6fd1c6c809578b1970024edaf21788
+
