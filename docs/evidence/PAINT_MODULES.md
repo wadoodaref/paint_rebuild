@@ -189,6 +189,14 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Mask-style selection (2026-11-29):** the last REA-named workflow command,
+`InvertSelection`, is now implemented as a four-region "image minus rectangle"
+mask on `SelectionTool` with `SelectionRects()`/`InvertSelection()` virtuals on
+`CPaintTool`. Copy/Cut/Crop/move are disabled for the non-rectangular result,
+matching the source's enabled-state contract. Exact lasso polygon masking
+(source `MaskBasedSelectionTool`) remains a clean-room rectangle+bands
+approximation; no CIL body was available to copy its algorithm.
+
 **Image Properties / status units (2026-11-29):** `ev_376dbe9e…` confirms
 source `Units`/`SelectedUnitIndex`/resolution state. Our Image Properties
 dialog now exposes Pixels/Inches/Centimetres plus DPI X/Y with conversion; the

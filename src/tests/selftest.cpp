@@ -408,6 +408,39 @@ static void TestDirtyTracking() {
     CHECK(!stock.IsDirty());              // a fresh document is clean
 }
 
+static void TestInvertSelection() {
+    auto img = Image::Create(Size{20, 20});
+    COperationStock stock;
+    CAttributeStore attrs;
+    ToolContext ctx(*img, stock, attrs, palette::Red(), palette::White());
+    auto tool = CreatePaintTool(ctx, PaintToolKind::Selection);
+    tool->OnStylusDown(Point{5, 5});
+    tool->OnStylusMove(Point{15, 15});
+    tool->OnStylusUp(Point{15, 15});
+    CHECK(tool->SelectionRects().size() == 1);
+
+    tool->InvertSelection();
+    CHECK(tool->SelectionInverted());
+    const auto regions = tool->SelectionRects();
+    CHECK(regions.size() == 4);
+    int covered = 0;
+    for (int y = 0; y < 20; ++y) {
+        for (int x = 0; x < 20; ++x) {
+            for (const Rect& r : regions) {
+                if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+                    ++covered;
+                    break;
+                }
+            }
+        }
+    }
+    CHECK(covered == 400 - 100);  // everything except the 10x10 hole
+
+    tool->InvertSelection();
+    CHECK(!tool->SelectionInverted());
+    CHECK(tool->SelectionRects().size() == 1);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -416,6 +449,7 @@ int main() {
     TestImage();
     TestOperations();
     TestDirtyTracking();
+    TestInvertSelection();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();

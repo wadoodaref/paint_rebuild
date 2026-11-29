@@ -283,6 +283,7 @@ void CRectTool::OnStylusUp(const Point& p) {
 }
 
 void SelectionTool::OnStylusDown(const Point& p) {
+    inverted_ = false;
     start_ = last_ = p;
     selection_ = Rect{p.x, p.y, 0, 0};
 }
@@ -295,6 +296,30 @@ void SelectionTool::OnStylusMove(const Point& p) {
 void SelectionTool::OnStylusUp(const Point& p) {
     OnStylusMove(p);
     modified_ = !Empty(selection_);
+}
+
+std::vector<Rect> SelectionTool::SelectionRects() const {
+    if (!inverted_ || Empty(selection_)) return {selection_};
+    const int w = context_.image.width();
+    const int h = context_.image.height();
+    std::vector<Rect> regions;
+    auto add = [&](Rect r) { if (!Empty(r)) regions.push_back(r); };
+    add(Rect{0, 0, w, selection_.y});
+    add(Rect{0, selection_.y + selection_.h, w, h - (selection_.y + selection_.h)});
+    add(Rect{0, selection_.y, selection_.x, selection_.h});
+    add(Rect{selection_.x + selection_.w, selection_.y,
+             w - (selection_.x + selection_.w), selection_.h});
+    return regions;
+}
+
+void SelectionTool::InvertSelection() {
+    if (Empty(selection_)) {
+        selection_ = Rect{0, 0, context_.image.width(), context_.image.height()};
+        inverted_ = false;
+    } else {
+        inverted_ = !inverted_;
+    }
+    modified_ = true;
 }
 
 void FreeFormSelectionTool::OnStylusDown(const Point& p) {

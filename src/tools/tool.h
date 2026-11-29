@@ -75,6 +75,11 @@ public:
     bool IsDrawing() const { return drawing_; }
     bool HasBeenModified() const { return modified_; }
     const Rect& SelectionRect() const { return selection_; }
+    // Mask-style selection: an inverted selection is the image minus the
+    // rectangle, represented as up to four regions (REA InvertSelection).
+    virtual std::vector<Rect> SelectionRects() const { return {selection_}; }
+    virtual void InvertSelection() {}
+    virtual bool SelectionInverted() const { return false; }
 
     virtual void OnStylusDown(const Point& p) = 0;
     virtual void OnStylusMove(const Point& p) = 0;
@@ -210,6 +215,12 @@ public:
     void OnStylusDown(const Point& p) override;
     void OnStylusMove(const Point& p) override;
     void OnStylusUp(const Point& p) override;
+    std::vector<Rect> SelectionRects() const override;
+    void InvertSelection() override;
+    bool SelectionInverted() const override { return inverted_; }
+
+private:
+    bool inverted_ = false;
 };
 
 class FreeFormSelectionTool : public CPaintTool {

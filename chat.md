@@ -1275,3 +1275,26 @@ checks, 0 FAIL; `PrintWindow` screenshot at 900×700 shows all controls.
 
 **Commit:** 3bcf1c6
 
+## 2026-11-29 - Session 77 - Mask-style selection and Invert selection
+
+**Request:** "proceed to finish all modules faithful to source workflow".
+
+**Evidence:** REA `ev_376dbe9e…` — `CanvasContextMenuViewModel` and
+`CPaintTool` expose `InvertSelection`; `PAINT_MODULES.md` lists `MaskBasedSelectionTool`
+and `MaskBasedSelectionOperation` in the source module map.
+
+**Change:** `CPaintTool` gained `SelectionRects()`, `InvertSelection()` and
+`SelectionInverted()` virtuals. `SelectionTool` now represents an inverted
+selection as the image minus its rectangle (up to four non-overlapping bands),
+with a `bool inverted_` flag reset on a new marquee. The shell draws all
+selection regions, exposes Invert selection in Edit and the canvas context
+menu, applies Delete across every region, and disables Copy/Cut/Crop/move/
+handles for inverted (non-rectangular) selections, matching the source's
+enabled-state contract. `TestInvertSelection()` verifies four regions cover
+exactly the image minus the hole and that toggling restores the rectangle.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 137
+checks, 0 FAIL; `PrintWindow` screenshot confirms inverted-region rendering.
+
+**Commit:** (pending)
+

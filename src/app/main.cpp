@@ -148,6 +148,7 @@ int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate);
 bool HasActiveSelection();
+bool SelectionIsInverted();
 void SetSelectionRect(const Rect& rect);
 
 HWND g_textEdit = nullptr;
@@ -571,8 +572,9 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
                 DeleteObject(lpen);
             }
         }
-        const Rect r = g.tool->SelectionRect();
-        if (r.w > 0 && r.h > 0) {
+        const auto regions = g.tool->SelectionRects();
+        for (const Rect& r : regions) {
+            if (r.w <= 0 || r.h <= 0) continue;
             const int left = canvas.left + r.x * g.zoom;
             const int top = canvas.top + r.y * g.zoom;
             const int right = left + r.w * g.zoom;
@@ -588,7 +590,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             SelectObject(hdc, oldBr);
             DeleteObject(wpen);
             DeleteObject(dash);
-            DrawSelectionHandles(hdc, canvas, r);
+            if (regions.size() == 1) DrawSelectionHandles(hdc, canvas, r);
         }
     }
 }
@@ -675,8 +677,13 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
 
 bool HasActiveSelection() {
     if (!g.tool) return false;
-    const Rect r = g.tool->SelectionRect();
-    return r.w > 0 && r.h > 0;
+    for (const Rect& r : g.tool->SelectionRects())
+        if (r.w > 0 && r.h > 0) return true;
+    return false;
+}
+
+bool SelectionIsInverted() {
+    return g.tool && g.tool->SelectionInverted();
 }
 
 void SetSelectionRect(const Rect& rect) {
@@ -2058,6 +2065,7 @@ void DoCommand(WORD id) {
         case 203: {
             // Like the source, Cut/Copy require an active selection; Copy
             // merged (207) is the command for the whole flattened image.
+            if (SelectionIsInverted()) break;  // non-rectangular selection
             const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w <= 0 || r.h <= 0) break;
             const bool copied = CopyImageToClipboard(g.hwnd, *g.image, r);
@@ -2132,6 +2140,16 @@ void DoCommand(WORD id) {
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
         }
+        case 208: {
+            // REA: InvertSelection selects the image minus the current region.
+            if (g.toolKind != PaintToolKind::Selection) {
+                g.toolKind = PaintToolKind::Selection;
+                RebuildTool();
+            }
+            if (g.tool) g.tool->InvertSelection();
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+            break;
+        }
         case 300: g.zoom = 1; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 301: g.zoom = 2; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 302: g.zoom = 4; InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -2168,6 +2186,7 @@ void DoCommand(WORD id) {
             break;
         }
         case 407: {
+            if (SelectionIsInverted()) break;
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0) {
                 WholeImageOperation(OperationKind::Crop, [&](Image& image) { image.Crop(r); });
@@ -2301,6 +2320,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(edit, MF_STRING, 204, L"&Paste\tCtrl+V");
             AppendMenuW(edit, MF_STRING, 205, L"Clear &Image");
             AppendMenuW(edit, MF_STRING, 206, L"Select &All\tCtrl+A");
+            AppendMenuW(edit, MF_STRING, 208, L"Invert &selection");
             HMENU view = CreatePopupMenu();
             AppendMenuW(view, MF_STRING, 300, L"Zoom &100%");
             AppendMenuW(view, MF_STRING, 301, L"Zoom &200%");
@@ -2402,7 +2422,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (p.x < 0 || p.y < 0 || p.x >= g.image->width() || p.y >= g.image->height())
                 return 0;
             if ((g.toolKind == PaintToolKind::Selection ||
-                 g.toolKind == PaintToolKind::FreeFormSelection) && HasActiveSelection()) {
+                 g.toolKind == PaintToolKind::FreeFormSelection) && HasActiveSelection() &&
+                !SelectionIsInverted()) {
                 const Rect sel = g.tool->SelectionRect();
                 const int handle = HitSelectionHandle(x, y);
                 if (handle != 0) {
@@ -2512,7 +2533,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 SetCursor(LoadCursor(nullptr, hovEdge == ResizeEdge::Right ? IDC_SIZEWE : hovEdge == ResizeEdge::Bottom ? IDC_SIZENS : IDC_SIZENWSE));
             } else if ((g.toolKind == PaintToolKind::Selection ||
                         g.toolKind == PaintToolKind::FreeFormSelection) &&
-                       HasActiveSelection() && Contains(g.tool->SelectionRect(), p)) {
+                       HasActiveSelection() && !SelectionIsInverted() &&
+                       Contains(g.tool->SelectionRect(), p)) {
                 SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
             } else if (HitRect(canvas, x, y)) {
                 SetCursor(LoadCursor(nullptr, g.toolKind == PaintToolKind::Text ? IDC_IBEAM : IDC_CROSS));
@@ -2640,21 +2662,25 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     g.background = g.image->GetPixel(p); RebuildTool(); InvalidateRect(hwnd, nullptr, TRUE); return 0;
                 }
                 HMENU menu = CreatePopupMenu();
-                const Rect activeSel = g.tool ? g.tool->SelectionRect() : Rect{};
-                const bool hasSelection = activeSel.w > 0 && activeSel.h > 0;
+                const bool hasSelection = HasActiveSelection();
                 // REA: CanvasContextMenuViewModel exposes enabled/visible state
                 // for Cut/Copy/Crop/CopyMerged/etc. (ev_376dbe9e...).
-                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 202, L"Cut");
-                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 203, L"Copy");
+                AppendMenuW(menu, MF_STRING | (hasSelection && !SelectionIsInverted() ? 0 : MF_GRAYED),
+                            202, L"Cut");
+                AppendMenuW(menu, MF_STRING | (hasSelection && !SelectionIsInverted() ? 0 : MF_GRAYED),
+                            203, L"Copy");
                 AppendMenuW(menu, MF_STRING, 204, L"Paste");
                 AppendMenuW(menu, MF_STRING, 207, L"Copy merged");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(menu, MF_STRING | (g.stock.CanUndo() ? 0 : MF_GRAYED), 200, L"Undo");
                 AppendMenuW(menu, MF_STRING | (g.stock.CanRedo() ? 0 : MF_GRAYED), 201, L"Redo");
                 AppendMenuW(menu, MF_STRING, 206, L"Select All");
+                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 208,
+                            L"Invert selection");
                 AppendMenuW(menu, MF_STRING, 205, L"Clear Image");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 407, L"Crop");
+                AppendMenuW(menu, MF_STRING | (hasSelection && !SelectionIsInverted() ? 0 : MF_GRAYED),
+                            407, L"Crop");
                 AppendMenuW(menu, MF_STRING, 400, L"Invert colors");
                 AppendMenuW(menu, MF_STRING, 405, L"Stretch / Skew...");
                 AppendMenuW(menu, MF_STRING, 406, L"Flip / Rotate...");
@@ -2694,10 +2720,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 g.drawing = false;
                 InvalidateRect(hwnd, nullptr, TRUE);
             } else if (wParam == VK_DELETE) {
-                const Rect sel = g.tool ? g.tool->SelectionRect() : Rect{};
-                if (sel.w > 0 && sel.h > 0) {
-                    WholeImageOperation(OperationKind::Erase, [&](Image& image) {
-                        image.FillRect(sel, g.background);
+                const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
+                const bool any = std::any_of(regions.begin(), regions.end(),
+                                             [](const Rect& r) { return r.w > 0 && r.h > 0; });
+                if (any) {
+                    WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
+                        for (const Rect& r : regions)
+                            if (r.w > 0 && r.h > 0) image.FillRect(r, g.background);
                     });
                 } else {
                     DoCommand(205);
