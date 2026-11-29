@@ -381,6 +381,33 @@ static void TestShapeBrushStyles() {
     CHECK(fillSolid->GetPixel(Point{16, 16}).argb != fillMarker->GetPixel(Point{16, 16}).argb);
 }
 
+static void TestDirtyTracking() {
+    auto img = Image::Create(Size{6, 4});
+    COperationStock stock;
+    for (int x = 0; x < 3; ++x)
+        stock.Commit(MakeSetPixelOperation(*img, Point{x, 0}, palette::Red()));
+    stock.MarkSaved();
+    CHECK(!stock.IsDirty());
+
+    CHECK(stock.Undo(*img));              // back to 2 ops
+    CHECK(stock.IsDirty());
+    CHECK(stock.Redo(*img));              // exactly the saved state again
+    CHECK(!stock.IsDirty());
+
+    CHECK(stock.Undo(*img));
+    CHECK(stock.Undo(*img));              // back to 1 op
+    CHECK(stock.IsDirty());
+    stock.Commit(MakeSetPixelOperation(*img, Point{3, 0}, palette::Blue()));
+    CHECK(stock.IsDirty());               // stack depth matches saved depth
+    CHECK(stock.Undo(*img));              // saved op was discarded by Commit
+    CHECK(stock.IsDirty());
+    CHECK(stock.Undo(*img));
+    CHECK(stock.IsDirty());               // empty stack is not the saved state
+
+    stock.Clear();
+    CHECK(!stock.IsDirty());              // a fresh document is clean
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -388,6 +415,7 @@ int main() {
     TestAttributes();
     TestImage();
     TestOperations();
+    TestDirtyTracking();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();

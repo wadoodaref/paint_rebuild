@@ -71,6 +71,15 @@ void SnapshotOperation::Revert(Image& image) {
 
 void COperationStock::Commit(std::unique_ptr<Operation> operation) {
     if (!operation) return;
+    // Dropping the redo branch can destroy the saved-state operation; clear
+    // the non-owning marker so it can never be compared as a dangling value.
+    for (const auto& op : redo_) {
+        if (op.get() == savedOperation_) {
+            savedOperation_ = nullptr;
+            savedValid_ = false;
+            break;
+        }
+    }
     undo_.push_back(std::move(operation));
     redo_.clear();
 }
@@ -96,7 +105,8 @@ bool COperationStock::Redo(Image& image) {
 void COperationStock::Clear() {
     undo_.clear();
     redo_.clear();
-    savedAt_ = 0;
+    savedOperation_ = nullptr;
+    savedValid_ = true;
 }
 
 std::unique_ptr<Operation> MakeSetPixelOperation(Image& image, const Point& p, Color c) {

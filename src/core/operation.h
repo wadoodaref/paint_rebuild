@@ -94,14 +94,25 @@ public:
     bool Redo(Image& image);
     bool CanUndo() const { return !undo_.empty(); }
     bool CanRedo() const { return !redo_.empty(); }
-    bool IsDirty() const { return undo_.size() != savedAt_; }
-    void MarkSaved() { savedAt_ = undo_.size(); }
+    // Identity-based dirty tracking: the document is clean exactly when the
+    // top of the undo stack is the operation that was present at the last
+    // save. Undo/Redo back to that state is clean; a new edit after undo is
+    // dirty even if the stack depth happens to match the saved depth.
+    bool IsDirty() const {
+        return !savedValid_ ||
+               (undo_.empty() ? nullptr : undo_.back().get()) != savedOperation_;
+    }
+    void MarkSaved() {
+        savedOperation_ = undo_.empty() ? nullptr : undo_.back().get();
+        savedValid_ = true;
+    }
     void Clear();
 
 private:
     std::deque<std::unique_ptr<Operation>> undo_;
     std::deque<std::unique_ptr<Operation>> redo_;
-    std::size_t savedAt_ = 0;
+    Operation* savedOperation_ = nullptr;  // non-owning; points into undo_
+    bool savedValid_ = true;               // false once that op is discarded
 };
 
 // Convenience factories: capture "before" from the live image, then mutate.

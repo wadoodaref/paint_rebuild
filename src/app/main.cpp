@@ -143,6 +143,18 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
 
 HWND g_textEdit = nullptr;
 HFONT g_textFont = nullptr;
+constexpr UINT kTextRevertMessage = WM_APP + 1;
+WNDPROC g_originalTextEditProc = nullptr;
+
+// The Edit child owns keyboard focus while typing, so the parent WndProc never
+// sees VK_ESCAPE. Forward it explicitly so Esc really reverts the text edit.
+LRESULT CALLBACK TextEditProc(HWND editor, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_KEYDOWN && wParam == VK_ESCAPE) {
+        PostMessageW(GetParent(editor), kTextRevertMessage, 0, 0);
+        return 0;
+    }
+    return CallWindowProcW(g_originalTextEditProc, editor, message, wParam, lParam);
+}
 pr::Point g_textPos{};
 
 // Text command-bar state (font family, size, B/I/U/S, opaque background).
@@ -1595,17 +1607,20 @@ bool OpenDocumentPath(const std::wstring& p) {
 }
 
 bool PromptSaveIfDirty() {
-    FinishTextEditor(true);
-    if (!g.stock.IsDirty()) return true;
+    // Never mutate the document before the user answers: Cancel must leave
+    // both the image and the undo stack exactly as they were.
+    if (!g.stock.IsDirty() && !g_textEdit) return true;
     const std::wstring name = g.filePath.empty() ? L"Untitled" : g.filePath;
     const std::wstring msg = L"Do you want to save changes to " + name + L"?";
     const int ans = MessageBoxW(g.hwnd, msg.c_str(), L"PaintRebuild",
                                 MB_YESNOCANCEL | MB_ICONQUESTION);
     if (ans == IDCANCEL) return false;
     if (ans == IDYES) {
+        FinishTextEditor(true);   // commit pending text into the saved image
         DoCommand(102);
         return !g.stock.IsDirty();
     }
+    FinishTextEditor(false);      // "Don't save": discard pending text too
     return true;
 }
 
@@ -1629,7 +1644,7 @@ void SelectFile(bool save) {
         if (written) {
             g.filePath = p;
             g.stock.MarkSaved();
-            ClearRecovery(FindLatestRecovery());
+            ClearAllRecovery();
             SetTitle();
         } else {
             MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
@@ -1865,7 +1880,7 @@ void DoCommand(WORD id) {
                                          : SaveImageWic(*g.image, g.filePath);
                 if (written) {
                     g.stock.MarkSaved();
-                    ClearRecovery(FindLatestRecovery());
+                    ClearAllRecovery();
                     SetTitle();
                 } else {
                     MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
@@ -1890,8 +1905,10 @@ void DoCommand(WORD id) {
             break;
         case 202:
         case 203: {
-            Rect r = g.tool ? g.tool->SelectionRect() : Rect{0, 0, g.image->width(), g.image->height()};
-            if (r.w <= 0 || r.h <= 0) r = Rect{0, 0, g.image->width(), g.image->height()};
+            // Like the source, Cut/Copy require an active selection; Copy
+            // merged (207) is the command for the whole flattened image.
+            const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
+            if (r.w <= 0 || r.h <= 0) break;
             const bool copied = CopyImageToClipboard(g.hwnd, *g.image, r);
             if (!copied) g.clipboard.Copy(*g.image, r);  // headless fallback
             if (id == 202 && (copied || g.clipboard.HasContent())) {
@@ -2058,6 +2075,9 @@ void DoCommand(WORD id) {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+        case kTextRevertMessage:
+            FinishTextEditor(false);
+            return 0;
         case WM_DRAWITEM: {
             auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
             if (item && item->CtlType == ODT_MENU && item->itemData) {
@@ -2176,7 +2196,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         InvalidateRect(hwnd, nullptr, TRUE);
                     }
                 }
-                ClearRecovery(recovery);
+                ClearAllRecovery();
             }
             DragAcceptFiles(hwnd, TRUE);
             SetTimer(hwnd, 7001, 60000, nullptr);  // autorecovery heartbeat
@@ -2272,6 +2292,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                          DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
                                          ANTIALIASED_QUALITY, FF_DONTCARE, g_textFontFamily.c_str());
                 SendMessageW(g_textEdit, WM_SETFONT, reinterpret_cast<WPARAM>(g_textFont), TRUE);
+                g_originalTextEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+                    g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
                 SetFocus(g_textEdit);
                 return 0;
             }
@@ -2445,15 +2467,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     g.background = g.image->GetPixel(p); RebuildTool(); InvalidateRect(hwnd, nullptr, TRUE); return 0;
                 }
                 HMENU menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, 202, L"Cut");
-                AppendMenuW(menu, MF_STRING, 203, L"Copy");
+                const Rect activeSel = g.tool ? g.tool->SelectionRect() : Rect{};
+                const bool hasSelection = activeSel.w > 0 && activeSel.h > 0;
+                // REA: CanvasContextMenuViewModel exposes enabled/visible state
+                // for Cut/Copy/Crop/CopyMerged/etc. (ev_376dbe9e...).
+                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 202, L"Cut");
+                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 203, L"Copy");
                 AppendMenuW(menu, MF_STRING, 204, L"Paste");
+                AppendMenuW(menu, MF_STRING, 207, L"Copy merged");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu, MF_STRING, 200, L"Undo");
-                AppendMenuW(menu, MF_STRING, 201, L"Redo");
+                AppendMenuW(menu, MF_STRING | (g.stock.CanUndo() ? 0 : MF_GRAYED), 200, L"Undo");
+                AppendMenuW(menu, MF_STRING | (g.stock.CanRedo() ? 0 : MF_GRAYED), 201, L"Redo");
                 AppendMenuW(menu, MF_STRING, 206, L"Select All");
                 AppendMenuW(menu, MF_STRING, 205, L"Clear Image");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 407, L"Crop");
+                AppendMenuW(menu, MF_STRING, 400, L"Invert colors");
                 AppendMenuW(menu, MF_STRING, 405, L"Stretch / Skew...");
                 AppendMenuW(menu, MF_STRING, 406, L"Flip / Rotate...");
                 POINT screen{x, y};
@@ -2538,7 +2567,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_CLOSE:
             if (!PromptSaveIfDirty()) return 0;
-            ClearRecovery(FindLatestRecovery());
+            ClearAllRecovery();
             KillTimer(hwnd, 7001);
             DestroyWindow(hwnd);
             return 0;

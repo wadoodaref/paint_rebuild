@@ -93,3 +93,23 @@ void ClearRecovery(const std::wstring& bmpPath) {
     DeleteFileW(bmpPath.c_str());
     DeleteFileW((bmpPath + L".info").c_str());
 }
+
+void ClearAllRecovery() {
+    const std::wstring directory = RecoveryDirectory();
+    if (directory.empty()) return;
+    const std::wstring pattern = directory + L"\\AutoRecovery *";
+    WIN32_FIND_DATAW data{};
+    HANDLE handle = FindFirstFileW(pattern.c_str(), &data);
+    if (handle == INVALID_HANDLE_VALUE) return;
+    do {
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+        const std::wstring path = directory + L"\\" + data.cFileName;
+        if (path.size() >= 5 && path.compare(path.size() - 5, 5, L".info") == 0) {
+            DeleteFileW(path.c_str());
+        } else if (path.size() >= 4 &&
+                   path.compare(path.size() - 4, 4, L".bmp") == 0) {
+            DeleteFileW(path.c_str());
+        }
+    } while (FindNextFileW(handle, &data));
+    FindClose(handle);
+}

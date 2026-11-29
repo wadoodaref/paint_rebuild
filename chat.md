@@ -1152,3 +1152,35 @@ changed. Native Win32/GDI UI fidelity work is complete.
 
 **Commit:** 79468eed7e81cf13eba5d83507d5c3485f10e9cd
 
+## 2026-11-29 - Session 72 - Workflow fidelity: dirty state, save prompt, recovery, text Esc
+
+**Request:** "revise paint project, ui and workflow faithful to source".
+
+**Evidence:** REA `ev_376dbe9e5e80331476f1c0a1bbaed1fce799cf9e9c1f63dcc2d62c0f62a7f1be`
+(retained parent `ev_452b2641cc7dc8c6eb4cf40158c6da68471e6f86e269053cb8da87f4b53046ab`):
+`CanvasContextMenuViewModel` exposes enabled/visible state plus Cut/Copy/
+Paste/CopyMerged/Crop/InvertColors; `TextToolbarViewModel` exposes text-format
+commands; `ImagePropertiesDialogViewModel` and `StatusBarViewModel` expose
+units/resolution/file-size state. Recorded in `docs/evidence/PAINT_MODULES.md`.
+
+**Change (workflow correctness, not visual chrome):**
+- `src/core/operation.h/.cpp`: dirty tracking now compares the current undo
+  stack top with the operation present at the last save (plus a validity flag
+  for a discarded saved op), replacing the broken `undo_.size() != savedAt_`
+  check that could report clean after undo + new edit.
+- `PromptSaveIfDirty()` no longer commits the open text editor before asking:
+  Cancel changes nothing, "Don't save" reverts pending text, Save commits it.
+- `src/app/recovery.cpp/.h`: added `ClearAllRecovery()`; save, close, new, open
+  and startup recovery now remove every `.bmp`/`.info` pair, not just the newest.
+- Cut/Copy require an active selection (whole-image copy remains as Copy
+  merged), matching the source enabled-state contract. The canvas context menu
+  now uses enabled state and exposes Copy merged, Crop and Invert colors.
+- The in-place text `Edit` control is subclassed so Esc is forwarded to the
+  parent and actually reverts the edit while typing.
+- `TestDirtyTracking()` adds identity-based dirty/undo/redo/clear coverage.
+
+**Verification:** MinGW-w64 build 0 warnings/0 errors; `pr_selftest.exe` 131
+checks, 0 FAIL; GUI smoke launched `Untitled - PaintRebuild` (`alive=True`).
+
+**Commit:** (pending)
+

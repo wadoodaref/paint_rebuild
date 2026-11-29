@@ -13,3 +13,4 @@ bool SaveRecoverySnapshot(const pr::Image& image, const std::wstring& originalPa
 std::wstring FindLatestRecovery();
 std::unique_ptr<pr::Image> LoadRecovery(const std::wstring& bmpPath);
 void ClearRecovery(const std::wstring& bmpPath);
+void ClearAllRecovery();

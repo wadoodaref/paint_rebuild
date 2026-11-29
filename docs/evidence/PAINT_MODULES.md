@@ -174,6 +174,24 @@ a pixel-exact copy are **not provable** from local evidence.
   commands (None/Color/Crayon/Marker/Oil/NaturalPencil/Watercolour) and
   `RotateCustomDialogViewModel.RotationAngle`.
 
+**Workflow contract evidence (2026-11-29):** focused `inspect_managed_members`
+(`ev_376dbe9e5e80331476f1c0a1bbaed1fce799cf9e9c1f63dcc2d62c0f62a7f1be`,
+retained parent `ev_452b2641cc7dc8c6eb4cf40158c6da68471e6f86e269053cb8da87f4b53046ab`)
+confirms the source UI command/state surface:
+- `CanvasContextMenuViewModel` exposes enabled/visible state and commands for
+  Cut/Copy/Paste/CopyMerged/SelectAll/InvertSelection/ClearSelection/Crop/
+  Resize/Rotate/Flip/InvertColors and outline/fill brush styles.
+- `TextToolbarViewModel` exposes `TextSize`, bold/italic/strikethrough/
+  underline, left/center/right alignment, background-fill toggle and
+  font selection (`FontItems`/`SelectedFontItem`).
+- `ImagePropertiesDialogViewModel` exposes units, resolution, width/height
+  validation and size-on-disk; `StatusBarViewModel` exposes file size, print
+  resolution, display units and zoom controls.
+- `RotateCustomDialogViewModel` exposes only `RotationAngle`/`HasError`
+  (no orientation property in this build — earlier note corrected).
+These are metadata observations only; no CIL body, numeric resource ID or
+runtime behaviour was inspected.
+
 **Observed defects in our UI (screenshot + gdb, 2026-11-28):** icons were blank
 because `GetIcon()` looked only in `<exe dir>\assets\icons` while the PNGs are
 at the repo root; compact labels were truncated; enabling icons exposed a
