@@ -1349,5 +1349,5 @@ excludes `portable/` so generated binaries stay local.
 directly from its own folder, stayed alive, and a `PrintWindow` capture showed
 all source icons and the full command bar. No installer or PATH setup needed.
 
-**Commit:** (pending)
+**Commit:** c3e754e
 
