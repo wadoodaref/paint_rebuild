@@ -185,6 +185,9 @@ HFONT g_textFont = nullptr;
 constexpr UINT kTextRevertMessage = WM_APP + 1;
 WNDPROC g_originalTextEditProc = nullptr;
 std::wstring g_fileSizeText;
+std::vector<std::wstring> g_recentFiles;
+constexpr int kMaxRecentFiles = 8;
+constexpr int kRecentFileCmdBase = 120;
 
 // The Edit child owns keyboard focus while typing, so the parent WndProc never
 // sees VK_ESCAPE. Forward it explicitly so Esc really reverts the text edit.
@@ -2193,6 +2196,7 @@ static void RebuildFolderFileList(const std::wstring& currentPath) {
 }
 
 bool PromptSaveIfDirty();
+static void AddRecentFile(const std::wstring& path);
 bool OpenDocumentPath(const std::wstring& p);
 
 bool OpenAdjacentFile(int delta) {
@@ -2242,6 +2246,7 @@ bool OpenDocumentPath(const std::wstring& p) {
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
     StartPrefetchAdjacent(1);
+    AddRecentFile(p);
     return true;
 }
 
@@ -2264,6 +2269,104 @@ bool PromptSaveIfDirty() {
     if (floatingDirty) CancelFloatingSelection();
     FinishTextEditor(false);      // "Don't save": discard pending text too
     return true;
+}
+
+static std::wstring RecentFilesPath() {
+    wchar_t localAppData[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) == 0) return {};
+    std::wstring dir = std::wstring(localAppData) + L"\\PaintRebuild";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\recent_files.txt";
+}
+
+static void LoadRecentFiles() {
+    g_recentFiles.clear();
+    const std::wstring path = RecentFilesPath();
+    if (path.empty()) return;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER sz{}; GetFileSizeEx(f, &sz);
+    if (sz.QuadPart <= 0 || sz.QuadPart > 1024 * 64) { CloseHandle(f); return; }
+    std::string buf(static_cast<size_t>(sz.QuadPart), '\0');
+    DWORD read = 0; ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &read, nullptr);
+    CloseHandle(f);
+    buf.resize(read);
+    // UTF-8 or ANSI simple; convert assuming UTF-8
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, buf.data(), static_cast<int>(buf.size()), nullptr, 0);
+    if (wlen <= 0) return;
+    std::wstring wbuf(wlen, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, buf.data(), static_cast<int>(buf.size()), wbuf.data(), wlen);
+    size_t start = 0;
+    while (start < wbuf.size()) {
+        size_t end = wbuf.find_first_of(L"\r\n", start);
+        std::wstring line = wbuf.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+        if (!line.empty() && GetFileAttributesW(line.c_str()) != INVALID_FILE_ATTRIBUTES)
+            g_recentFiles.push_back(line);
+        if (end == std::wstring::npos) break;
+        start = wbuf.find_first_not_of(L"\r\n", end);
+        if (start == std::wstring::npos) break;
+    }
+    if (g_recentFiles.size() > kMaxRecentFiles) g_recentFiles.resize(kMaxRecentFiles);
+}
+
+static void SaveRecentFiles() {
+    const std::wstring path = RecentFilesPath();
+    if (path.empty()) return;
+    std::wstring wbuf;
+    for (const auto& p : g_recentFiles) { wbuf += p; wbuf += L"\r\n"; }
+    int len = WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), static_cast<int>(wbuf.size()), nullptr, 0, nullptr, nullptr);
+    std::string buf(len, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), static_cast<int>(wbuf.size()), buf.data(), len, nullptr, nullptr);
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0; WriteFile(f, buf.data(), static_cast<DWORD>(buf.size()), &written, nullptr);
+    CloseHandle(f);
+}
+
+static HMENU BuildFileMenu() {
+    HMENU file = CreatePopupMenu();
+    AppendMenuW(file, MF_STRING, 100, L"&New");
+    AppendMenuW(file, MF_STRING, 101, L"&Open...");
+    AppendMenuW(file, MF_STRING, 110, L"Next &file\tPgDn");
+    AppendMenuW(file, MF_STRING, 111, L"Pre&vious file\tPgUp");
+    AppendMenuW(file, MF_STRING, 102, L"&Save");
+    AppendMenuW(file, MF_STRING, 103, L"Save &As...");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
+    AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(file, MF_STRING, 107, L"&Print...");
+    AppendMenuW(file, MF_STRING, 108, L"Print &Preview");
+    AppendMenuW(file, MF_STRING, 109, L"Page set&up...");
+    if (!g_recentFiles.empty()) {
+        AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+        for (int i = 0; i < static_cast<int>(g_recentFiles.size()) && i < kMaxRecentFiles; ++i) {
+            const std::wstring label = L"&" + std::to_wstring(i + 1) + L" " + g_recentFiles[i];
+            AppendMenuW(file, MF_STRING, kRecentFileCmdBase + i, label.c_str());
+        }
+    }
+    AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(file, MF_STRING, 104, L"E&xit");
+    return file;
+}
+
+static void UpdateRecentFilesMenu() {
+    if (!g_mainMenu) return;
+    HMENU oldFile = GetSubMenu(g_mainMenu, 0);
+    HMENU file = BuildFileMenu();
+    ModifyMenuW(g_mainMenu, 0, MF_BYPOSITION | MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"&File");
+    if (oldFile) DestroyMenu(oldFile);
+    DrawMenuBar(g.hwnd);
+}
+
+static void AddRecentFile(const std::wstring& path) {
+    if (path.empty()) return;
+    auto it = std::remove_if(g_recentFiles.begin(), g_recentFiles.end(), [&](const std::wstring& p){ return _wcsicmp(p.c_str(), path.c_str()) == 0; });
+    g_recentFiles.erase(it, g_recentFiles.end());
+    g_recentFiles.insert(g_recentFiles.begin(), path);
+    if (g_recentFiles.size() > kMaxRecentFiles) g_recentFiles.resize(kMaxRecentFiles);
+    SaveRecentFiles();
+    UpdateRecentFilesMenu();
 }
 
 void SelectFile(bool save) {
@@ -2302,6 +2405,7 @@ void SelectFile(bool save) {
             g.stock.MarkSaved();
             ClearAllRecovery();
             SetTitle();
+            AddRecentFile(p);
         } else {
             MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
         }
@@ -2338,6 +2442,13 @@ static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, Opera
 }
 
 void DoCommand(WORD id) {
+    if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) {
+        const int idx = static_cast<int>(id) - kRecentFileCmdBase;
+        if (idx >= 0 && idx < static_cast<int>(g_recentFiles.size())) {
+            if (PromptSaveIfDirty()) OpenDocumentPath(g_recentFiles[idx]);
+        }
+        return;
+    }
     if (id >= 600 && id <= 619) {
         g_shapeKind = static_cast<ShapeKind>(id - 600);
         g.toolKind = PaintToolKind::AutoShape;
@@ -2620,6 +2731,7 @@ void DoCommand(WORD id) {
                     g.stock.MarkSaved();
                     ClearAllRecovery();
                     SetTitle();
+                    AddRecentFile(g.filePath);
                 } else {
                     MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
                 }
@@ -2951,6 +3063,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         case WM_CREATE: {
             g.hwnd = hwnd;
+            LoadRecentFiles();
             INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
             InitCommonControlsEx(&icc);
             g_hwndTip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
@@ -2974,22 +3087,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 FreeLibrary(dwm);
             }
             HMENU menu = CreateMenu();
-            HMENU file = CreatePopupMenu();
-            AppendMenuW(file, MF_STRING, 100, L"&New");
-            AppendMenuW(file, MF_STRING, 101, L"&Open...");
-            AppendMenuW(file, MF_STRING, 110, L"Next &file\tPgDn");
-            AppendMenuW(file, MF_STRING, 111, L"Pre&vious file\tPgUp");
-            AppendMenuW(file, MF_STRING, 102, L"&Save");
-            AppendMenuW(file, MF_STRING, 103, L"Save &As...");
-            AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
-            AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
-            AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(file, MF_STRING, 107, L"&Print...");
-            AppendMenuW(file, MF_STRING, 108, L"Print &Preview");
-            AppendMenuW(file, MF_STRING, 109, L"Page set&up...");
-            AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(file, MF_STRING, 104, L"E&xit");
+            HMENU file = BuildFileMenu();
             HMENU edit = CreatePopupMenu();
             const int undoFlags = g.stock.CanUndo() ? MF_STRING : (MF_STRING | MF_DISABLED | MF_GRAYED);
             const int redoFlags = g.stock.CanRedo() ? MF_STRING : (MF_STRING | MF_DISABLED | MF_GRAYED);

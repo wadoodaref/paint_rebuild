@@ -1754,3 +1754,8 @@ loseless crop and near exact quality on conversion either source or use better a
 - Shortcut: Ctrl+Shift+X crops selection.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 112 - Recent files (MRU)
+
+**Change:** `src/app/main.cpp` - added recent files MRU (LOCALAPPDATA\PaintRebuild\recent_files.txt, max 8), File menu entries (120-127), load on startup, add on open/save, dynamic File submenu rebuild.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
