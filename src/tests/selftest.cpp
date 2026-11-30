@@ -543,6 +543,22 @@ static void TestImageFilters() {
     CHECK(pix->GetPixel(Point{0, 0}).argb == pix->GetPixel(Point{3, 3}).argb);
 }
 
+static void TestMoreImageEffects() {
+    auto ac = Image::Create(Size{2, 1}, MakeColor(50, 50, 50, 255));
+    ac->SetPixel(Point{1, 0}, MakeColor(150, 150, 150, 255));
+    ac->AutoContrast();
+    CHECK(Red(ac->GetPixel(Point{0, 0})) == 0 && Red(ac->GetPixel(Point{1, 0})) == 255);
+
+    auto post = Image::Create(Size{2, 1}, MakeColor(100, 100, 100, 255));
+    post->Posterize(2);
+    CHECK(Red(post->GetPixel(Point{0, 0})) == 0);
+
+    auto edge = Image::Create(Size{3, 3}, palette::Black());
+    edge->SetPixel(Point{1, 1}, palette::White());
+    edge->EdgeDetect();
+    CHECK(Red(edge->GetPixel(Point{1, 1})) == 255);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -564,6 +580,7 @@ int main() {
     TestShapeBrushStyles();
     TestColorEffects();
     TestImageFilters();
+    TestMoreImageEffects();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

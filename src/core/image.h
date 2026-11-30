@@ -57,6 +57,9 @@ public:
     void BoxBlur(int radius = 1);
     void Sharpen();
     void Pixelate(int blockSize = 8);
+    void AutoContrast();
+    void Posterize(int levels = 4);
+    void EdgeDetect();
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan
     void RefreshTransparency() { RecomputeAlphaFlag(); }
 

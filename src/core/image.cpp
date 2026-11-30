@@ -375,6 +375,76 @@ void Image::Pixelate(int blockSize) {
     }
 }
 
+void Image::AutoContrast() {
+    if (pixels_.empty()) return;
+    std::uint8_t minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0;
+    bool any = false;
+    for (const auto pixel : pixels_) {
+        const Color c{pixel};
+        if (Alpha(c) == 0) continue;
+        any = true;
+        minR = std::min(minR, Red(c)); maxR = std::max(maxR, Red(c));
+        minG = std::min(minG, Green(c)); maxG = std::max(maxG, Green(c));
+        minB = std::min(minB, Blue(c)); maxB = std::max(maxB, Blue(c));
+    }
+    if (!any) return;
+    touch();
+    auto stretch = [](std::uint8_t v, std::uint8_t lo, std::uint8_t hi) -> std::uint8_t {
+        if (hi <= lo) return v;
+        return static_cast<std::uint8_t>((static_cast<int>(v - lo) * 255) / (hi - lo));
+    };
+    for (auto& pixel : pixels_) {
+        const Color c{pixel};
+        if (Alpha(c) == 0) continue;
+        pixel = MakeColor(stretch(Red(c), minR, maxR), stretch(Green(c), minG, maxG),
+                          stretch(Blue(c), minB, maxB), Alpha(c)).argb;
+    }
+}
+
+void Image::Posterize(int levels) {
+    if (levels < 2) levels = 2;
+    if (levels > 16) levels = 16;
+    touch();
+    const int step = 255 / (levels - 1);
+    auto quant = [levels, step](std::uint8_t v) -> std::uint8_t {
+        const int idx = (static_cast<int>(v) * (levels - 1) + 127) / 255;
+        return static_cast<std::uint8_t>(std::min(255, idx * step));
+    };
+    for (auto& pixel : pixels_) {
+        const Color c{pixel};
+        pixel = MakeColor(quant(Red(c)), quant(Green(c)), quant(Blue(c)), Alpha(c)).argb;
+    }
+}
+
+void Image::EdgeDetect() {
+    if (size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    auto at = [&](int x, int y) {
+        x = std::max(0, std::min(size_.w - 1, x));
+        y = std::max(0, std::min(size_.h - 1, y));
+        return Color{src[static_cast<std::size_t>(y) * size_.w + x]};
+    };
+    auto clamp8 = [](int v) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::max(0, std::min(255, v)));
+    };
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            const Color c = at(x, y);
+            int sr = 8 * Red(c), sg = 8 * Green(c), sb = 8 * Blue(c);
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
+                    const Color n = at(x + dx, y + dy);
+                    sr -= Red(n); sg -= Green(n); sb -= Blue(n);
+                }
+            }
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] =
+                MakeColor(clamp8(sr), clamp8(sg), clamp8(sb), Alpha(c)).argb;
+        }
+    }
+}
+
 void Image::RecomputeAlphaFlag() {
     hasAlpha_ = false;
     for (const auto pixel : pixels_) {

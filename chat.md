@@ -1797,3 +1797,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: added `TestImageFilters()` (`160 checks, 0 FAIL`).
 
 **Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 160 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).
+
+## 2026-12-01 - Session 118 - Auto Contrast, Posterize, and Edge Detect
+
+**Request:** "proceed"
+
+**Change:**
+- `src/core/image.h/.cpp`: added `AutoContrast()` (per-channel min/max stretch skipping transparent pixels), `Posterize(levels = 4)`, and `EdgeDetect()` (3×3 Laplacian kernel) preserving alpha and updating revision.
+- `src/app/main.cpp`: wired `Image > Auto Contrast` (`414`), `Image > Posterize` (`415`), and `Image > Edge Detect` (`416`) with tooltips and undoable `WholeImageOperation`s.
+- `src/tests/selftest.cpp`: added `TestMoreImageEffects()` (`163 checks, 0 FAIL`).
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 163 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).
