@@ -1478,3 +1478,19 @@ portable executable directly from its folder; it stayed alive as
 
 **Commit:** 7a518ce9d8982edd0ec7b13ae18339b64e0ffc41
 
+
+
+## 2026-11-30 - Session 90 - Portable output fixed to E:\projects\1output
+
+**Change:** `tools/build_portable.ps1` now always writes the portable folder
+`E:\projects\1output\PAINT_REBUILD_PORTABLE` and zip
+`E:\projects\1output\PAINT_REBUILD_PORTABLE.zip`. The script only removes its own
+output folder (never the whole shared `1output` directory) and no longer writes
+a `portable\` folder inside the repo. README records the fixed location.
+
+**Verification:** ran the script (470,523-byte zip, 340 icons), launched
+`E:\projects\1output\PAINT_REBUILD_PORTABLE\PaintRebuild.exe` directly; it stayed
+alive as `Untitled - PaintRebuild`.
+
+**Commit:** 68fd12b300c950ea429d4501c958d1c1074441fd
+

@@ -6,8 +6,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $build = Join-Path $root 'build'
 $exe = Join-Path $build 'paintrebuild.exe'
-$portable = Join-Path $root 'portable'
-$app = Join-Path $portable 'PaintRebuild'
+# All portable artifacts go to the shared output folder, never beside the repo.
+$outputRoot = 'E:\projects\1output'
+$app = Join-Path $outputRoot 'PAINT_REBUILD_PORTABLE'
 
 if (-not (Test-Path -LiteralPath $exe)) {
     Write-Host 'build output missing; running build.ps1 ...'
@@ -26,7 +27,8 @@ if (-not $ToolchainBin) {
     }
 }
 
-if (Test-Path -LiteralPath $portable) { Remove-Item -LiteralPath $portable -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
+if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $app 'assets\icons') | Out-Null
 
 Copy-Item -LiteralPath $exe -Destination (Join-Path $app 'PaintRebuild.exe')
@@ -54,7 +56,7 @@ Autorecovery snapshots and settings are stored per user under
 '@
 Set-Content -LiteralPath (Join-Path $app 'README.txt') -Value $readme -Encoding UTF8
 
-$zip = Join-Path $portable 'PaintRebuild-portable.zip'
+$zip = Join-Path $outputRoot 'PAINT_REBUILD_PORTABLE.zip'
 Compress-Archive -Path $app -DestinationPath $zip -Force
 
 $iconCount = (Get-ChildItem -LiteralPath (Join-Path $app 'assets\icons') -Filter *.png | Measure-Object).Count
