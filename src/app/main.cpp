@@ -100,6 +100,19 @@ struct MenuIconItem {
 static const MenuIconItem kMenuCut{"office_cut.png", L"Cut\tCtrl+X"};
 static const MenuIconItem kMenuCopy{"office_copy.png", L"Copy\tCtrl+C"};
 static const MenuIconItem kMenuPaste{"office_paste.png", L"Paste\tCtrl+V"};
+static const MenuIconItem kMenuFlipH{"ms_flip_h.png", L"Flip horizontal"};
+static const MenuIconItem kMenuFlipV{"ms_flip_v.png", L"Flip vertical"};
+static const MenuIconItem kMenuRotRight{"ms_rotate.png", L"Rotate right 90\u00B0"};
+static const MenuIconItem kMenuRotLeft{"ms_rotate_x.png", L"Rotate left 90\u00B0"};
+static const MenuIconItem kMenuRot180{"ms_rotate_y.png", L"Rotate 180\u00B0"};
+static const MenuIconItem kMenuRotCustom{"resize.png", L"Custom rotate..."};
+static const MenuIconItem kMenuOutline{"shape_stroke.png", L"Solid color outline"};
+static const MenuIconItem kMenuFill{"shape_fill.png", L"Solid color fill"};
+static const MenuIconItem kMenuSize{"size.png", L"Brush size"};
+static const MenuIconItem kMenuSize1{"size.png", L"1px"};
+static const MenuIconItem kMenuSize3{"size.png", L"3px"};
+static const MenuIconItem kMenuSize5{"size.png", L"5px"};
+static const MenuIconItem kMenuSize8{"size.png", L"8px"};
 
 int CommandBarTop() { return kRibbonChromeHeight; }  // below custom menu + tabs
 
@@ -815,10 +828,11 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 124, top + 4, 64, 34, 304, L"Grid", "ppt_show_hide.png", g.showGrid);
         addBtn(x + 124, top + 42, 64, 34, 307, L"Rulers", "ppt_find.png", g_rulerVisible);
         addBtn(x + 192, top + 4, 72, 34, 308, L"Ribbon", "ppt_show.png", g_commandBarVisible);
-        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "ppt_read_mode.png", IsFullScreen());
+        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "ppt_focus.png", IsFullScreen());
         addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "ppt_pages.png", IsThumbnailVisible());
         addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "ppt_screenshot.png");
-        x += 348;
+        addBtn(x + 344, top + 4, 72, 34, 100, L"New", "ppt_new_window.png");
+        x += 420;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
     }
@@ -841,7 +855,8 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 64, top + 32, 28, 24, 9322, nullptr, "office_underline.png", g_textUnderline);
         addBtn(x + 94, top + 32, 28, 24, 9323, nullptr, "office_strikethrough.png", g_textStrikeOut);
         addBtn(x + 126, top + 32, 80, 24, 9324,
-               g_textOpaqueBackground ? L"Opaque" : L"Clear", nullptr, g_textOpaqueBackground);
+               g_textOpaqueBackground ? L"Opaque" : L"Clear", "office_font_color.png",
+               g_textOpaqueBackground);
         addBtn(x + 210, top + 32, 84, 24, 9325, L"Done", nullptr);
         // TextToolbarViewModel alignment commands (left/center/right).
         addBtn(x + 4, top + 60, 40, 24, 9330, L"Left", nullptr, g_textAlign == 0);
@@ -1302,7 +1317,8 @@ void DrawLeftPanel(HDC hdc) {
     RECT sv{2, G.sy2 + 4, kLeftPanelWidth - 2, G.sy2 + 20};
     DrawTextW(hdc, sizeVal.c_str(), -1, &sv, DT_CENTER | DT_SINGLELINE);
 
-    RECT ol{2, G.oy1 - 20, kLeftPanelWidth - 2, G.oy1 - 4};
+    DrawIconAtSize(hdc, "ms_opacity.png", 2, G.oy1 - 17, 10);
+    RECT ol{14, G.oy1 - 20, kLeftPanelWidth - 2, G.oy1 - 4};
     DrawTextW(hdc, L"Opacity", -1, &ol, DT_CENTER | DT_SINGLELINE);
     DrawVerticalSlider(hdc, G.sx, G.oy1, G.oy2, g_opacityPercent / 100.0);
     std::wstring opVal = std::to_wstring(g_opacityPercent) + L"%";
@@ -1312,7 +1328,8 @@ void DrawLeftPanel(HDC hdc) {
     if (G.tolerance) {
         double tolerance = 0.0;
         g.attributes.GetValue(2, tolerance);
-        RECT tl{2, G.ty1 - 20, kLeftPanelWidth - 2, G.ty1 - 4};
+        DrawIconAtSize(hdc, "ms_tolerance.png", 2, G.ty1 - 17, 10);
+        RECT tl{14, G.ty1 - 20, kLeftPanelWidth - 2, G.ty1 - 4};
         DrawTextW(hdc, L"Tolerance", -1, &tl, DT_CENTER | DT_SINGLELINE);
         DrawVerticalSlider(hdc, G.sx, G.ty1, G.ty2, tolerance / 255.0);
         std::wstring tv = std::to_wstring(static_cast<int>(tolerance));
@@ -1950,8 +1967,8 @@ void DoCommand(WORD id) {
         int curT = 1; g.attributes.GetValue(1, curT);
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING | (curT == 0 ? MF_CHECKED : 0), 9201, L"No outline");
-        AppendMenuW(m, MF_STRING | (curT > 0 && g_outlineStyle == ShapeBrushStyle::Color ? MF_CHECKED : 0),
-                    9202, L"Solid color");
+        AppendMenuW(m, MF_OWNERDRAW | (curT > 0 && g_outlineStyle == ShapeBrushStyle::Color ? MF_CHECKED : 0),
+                    9202, reinterpret_cast<LPCWSTR>(&kMenuOutline));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (curT == 1 ? MF_CHECKED : 0), 9203, L"1px");
         AppendMenuW(m, MF_STRING | (curT == 3 ? MF_CHECKED : 0), 9204, L"3px");
@@ -1983,8 +2000,8 @@ void DoCommand(WORD id) {
     if (id == 9002) {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING | (!g_shapeFilled ? MF_CHECKED : 0), 9211, L"No fill");
-        AppendMenuW(m, MF_STRING | (g_shapeFilled && g_fillStyle == ShapeBrushStyle::Color ? MF_CHECKED : 0),
-                    9212, L"Solid color");
+        AppendMenuW(m, MF_OWNERDRAW | (g_shapeFilled && g_fillStyle == ShapeBrushStyle::Color ? MF_CHECKED : 0),
+                    9212, reinterpret_cast<LPCWSTR>(&kMenuFill));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         static const wchar_t* fillStyles[] = {L"Crayon", L"Marker", L"Oil brush",
                                               L"Natural pencil", L"Watercolour"};
@@ -2067,8 +2084,8 @@ void DoCommand(WORD id) {
     }
     if (id == 9005) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, 401, L"Flip horizontal");
-        AppendMenuW(m, MF_STRING, 402, L"Flip vertical");
+        AppendMenuW(m, MF_OWNERDRAW, 401, reinterpret_cast<LPCWSTR>(&kMenuFlipH));
+        AppendMenuW(m, MF_OWNERDRAW, 402, reinterpret_cast<LPCWSTR>(&kMenuFlipV));
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
@@ -2077,11 +2094,11 @@ void DoCommand(WORD id) {
     }
     if (id == 9006) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, 403, L"Rotate right 90\u00B0");
-        AppendMenuW(m, MF_STRING, 9221, L"Rotate left 90\u00B0");
-        AppendMenuW(m, MF_STRING, 9222, L"Rotate 180\u00B0");
+        AppendMenuW(m, MF_OWNERDRAW, 403, reinterpret_cast<LPCWSTR>(&kMenuRotRight));
+        AppendMenuW(m, MF_OWNERDRAW, 9221, reinterpret_cast<LPCWSTR>(&kMenuRotLeft));
+        AppendMenuW(m, MF_OWNERDRAW, 9222, reinterpret_cast<LPCWSTR>(&kMenuRot180));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, 406, L"Custom rotate...");
+        AppendMenuW(m, MF_OWNERDRAW, 406, reinterpret_cast<LPCWSTR>(&kMenuRotCustom));
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
@@ -2093,10 +2110,12 @@ void DoCommand(WORD id) {
     if (id == 9003) {
         int curT = 1; g.attributes.GetValue(1, curT);
         HMENU m = CreatePopupMenu();
-        const int sizes[] = {1,3,5,8};
+        static const MenuIconItem* sizeItems[] = {&kMenuSize1, &kMenuSize3,
+                                                  &kMenuSize5, &kMenuSize8};
+        const int sizes[] = {1, 3, 5, 8};
         for (int i = 0; i < 4; ++i)
-            AppendMenuW(m, MF_STRING | (curT == sizes[i] ? MF_CHECKED : 0),
-                        9100 + sizes[i], (std::to_wstring(sizes[i]) + L"px").c_str());
+            AppendMenuW(m, MF_OWNERDRAW | (curT == sizes[i] ? MF_CHECKED : 0),
+                        9100 + sizes[i], reinterpret_cast<LPCWSTR>(sizeItems[i]));
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);

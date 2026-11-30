@@ -1538,3 +1538,23 @@ executable directly; it stayed alive as `Untitled - PaintRebuild`.
 
 **Commit:** 1b337a7b43d562cd31831dfaee9e39924337cd89
 
+## 2026-11-30 - Session 94 - Wire remaining sibling/source assets
+
+**Request:** "make ui faithful to source, copy assets and wire all".
+
+**Change:** generated exact-size 16/18/20/24 variants for every `ppt_*.png`
+glyph (`tools/rea/make_sibling_icons.py`) so the shell no longer stretches the
+copied ribbon assets. Wired previously unused assets: `office_font_color.png`
+on the Text tab background toggle; `ms_opacity.png` and `ms_tolerance.png` on
+the left-panel slider labels (with 10 px variants); owner-drawn Flip/Rotate,
+Outline/Fill and Size dropdowns now show `ms_flip_h`, `ms_flip_v`,
+`ms_rotate`, `ms_rotate_x/y`, `shape_stroke`, `shape_fill` and `size` glyphs;
+View tab Full screen uses `ppt_focus` and gains a New button with
+`ppt_new_window`. Remaining PowerPoint-only glyphs (comment/compare/
+accessibility/read-mode) have no Paint command and stay staged as evidence.
+
+**Verification:** MinGW build clean, `pr_selftest.exe` 142 checks 0 FAIL;
+`PrintWindow` capture confirms the wired glyphs render.
+
+**Commit:** (pending)
+

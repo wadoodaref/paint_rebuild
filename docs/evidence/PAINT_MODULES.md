@@ -189,6 +189,13 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Sibling asset wiring (2026-11-30):** all applicable `ppt_*.png` and
+`office_*`/`ms_*` glyphs are now rendered at the exact sizes the shell draws
+and wired to commands (Text colour, opacity/tolerance sliders, Flip/Rotate,
+Outline/Fill/Size dropdowns, View New/Full screen). PowerPoint-only glyphs with
+no Paint counterpart (comment, compare, accessibility, read-mode) remain staged
+as owner-permitted evidence, not wired to invented commands.
+
 **Print setup (2026-11-29):** source `TracePrintSetup` now has a counterpart:
 File > Page setup uses the native `PageSetupDlgW` and stores margins and
 orientation; printing lays out inside the configured printable area.
