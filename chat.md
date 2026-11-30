@@ -1818,3 +1818,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - `HANDOFF_CONTINUATION_PROMPT.md`: updated verified selftest count to `163 checks, 0 FAIL` and documented Sessions 72–119 additions.
 
 **Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 163 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).
+
+## 2026-12-01 - Session 120 - Emboss and Black & White (threshold) effects
+
+**Request:** "paint rebuild is main project, read .md files and proceed"
+
+**Change:**
+- `src/core/image.h/.cpp`: added `Emboss()` (diagonal luminance difference on mid grey, alpha preserved) and `Threshold(level)` (luminance cut to black/white, alpha preserved).
+- `src/app/main.cpp`: wired `Image > Emboss` (`417`) and `Image > Black and White` (`418`) with tooltips and undoable `WholeImageOperation`s.
+- `src/tests/selftest.cpp`: extended `TestMoreImageEffects()` (`166 checks, 0 FAIL`).
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 166 checks, 0 FAIL; GUI smoke `alive=True`; portable rebuilt to `1output\paint_rebuild` + zip.

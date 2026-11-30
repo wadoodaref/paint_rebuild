@@ -60,6 +60,8 @@ public:
     void AutoContrast();
     void Posterize(int levels = 4);
     void EdgeDetect();
+    void Emboss();
+    void Threshold(int level = 128);
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan
     void RefreshTransparency() { RecomputeAlphaFlag(); }
 

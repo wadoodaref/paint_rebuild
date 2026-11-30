@@ -445,6 +445,38 @@ void Image::EdgeDetect() {
     }
 }
 
+void Image::Emboss() {
+    if (size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    auto lum = [&](int x, int y) {
+        x = std::max(0, std::min(size_.w - 1, x));
+        y = std::max(0, std::min(size_.h - 1, y));
+        const Color c{src[static_cast<std::size_t>(y) * size_.w + x]};
+        return (299 * Red(c) + 587 * Green(c) + 114 * Blue(c)) / 1000;
+    };
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            // Diagonal difference (top-left minus bottom-right) lifted to mid grey.
+            const int v = std::max(0, std::min(255, 128 + lum(x - 1, y - 1) - lum(x + 1, y + 1)));
+            const std::uint8_t g = static_cast<std::uint8_t>(v);
+            const Color c{src[static_cast<std::size_t>(y) * size_.w + x]};
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] = MakeColor(g, g, g, Alpha(c)).argb;
+        }
+    }
+}
+
+void Image::Threshold(int level) {
+    level = std::max(0, std::min(255, level));
+    touch();
+    for (auto& pixel : pixels_) {
+        const Color c{pixel};
+        const int l = (299 * Red(c) + 587 * Green(c) + 114 * Blue(c)) / 1000;
+        const std::uint8_t v = l >= level ? 255 : 0;
+        pixel = MakeColor(v, v, v, Alpha(c)).argb;
+    }
+}
+
 void Image::RecomputeAlphaFlag() {
     hasAlpha_ = false;
     for (const auto pixel : pixels_) {

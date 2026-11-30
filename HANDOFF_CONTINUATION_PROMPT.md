@@ -42,7 +42,7 @@ push).
   clipboard, Paint 11 Win32 shell (dynamic command bar, 8×3 shape gallery,
   selectable Color 1/2, responsive draggable Size/Opacity/Zoom sliders,
   margin rulers, centered/pannable canvas), modal `Segoe UI` dialogs, and
-  autorecovery. `pr_selftest.exe`: 163 checks, 0 FAIL. Sessions 72-119 added
+  autorecovery. `pr_selftest.exe`: 166 checks, 0 FAIL. Sessions 72-119 added
   REA-backed workflow fidelity, exact-size source icons, narrow-window layout
   scaling, portable builds, modern tabbed ribbon, fast canvas DIB cache
   (revision-keyed, premultiplied alpha, 1:1 BitBlt/HALFTONE zoom), file
@@ -50,7 +50,7 @@ push).
   DCT-domain JPEG lossless crop/transform with WIC save fixes, MRU recent files,
   aspect-ratio selection presets, canvas-only resize, and image effects/filters
   (Grayscale, Sepia, Brightness/Contrast, Blur, Sharpen, Pixelate, Auto Contrast,
-  Posterize, Edge Detect).
+  Posterize, Edge Detect, Emboss, Black & White).
 - Explicitly out of scope by user instruction: copied licence/NOTICE files and
   cloud/AI/provenance/telemetry modules (observed in REA, never implemented).
 - MSVC 14.44 auto-detected from
@@ -71,7 +71,7 @@ push).
 ## Build & verify
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1   # builds selftest + app
-build\pr_selftest.exe                                # 163 checks, 0 FAIL
+build\pr_selftest.exe                                # 166 checks, 0 FAIL
 build\paintrebuild.exe                              # GUI smoke verified
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```

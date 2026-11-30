@@ -557,6 +557,16 @@ static void TestMoreImageEffects() {
     edge->SetPixel(Point{1, 1}, palette::White());
     edge->EdgeDetect();
     CHECK(Red(edge->GetPixel(Point{1, 1})) == 255);
+
+    auto emb = Image::Create(Size{3, 3}, MakeColor(90, 90, 90, 255));
+    emb->Emboss();
+    CHECK(Red(emb->GetPixel(Point{1, 1})) == 128);
+
+    auto thr = Image::Create(Size{2, 1}, MakeColor(200, 200, 200, 255));
+    thr->SetPixel(Point{1, 0}, MakeColor(50, 50, 50, 255));
+    thr->Threshold(128);
+    CHECK(Red(thr->GetPixel(Point{0, 0})) == 255 && Red(thr->GetPixel(Point{1, 0})) == 0);
+    CHECK(Alpha(thr->GetPixel(Point{1, 0})) == 255);
 }
 
 int main() {

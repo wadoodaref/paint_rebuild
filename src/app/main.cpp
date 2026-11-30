@@ -2005,6 +2005,8 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 414: return L"Auto Contrast";
         case 415: return L"Posterize";
         case 416: return L"Edge Detect";
+        case 417: return L"Emboss";
+        case 418: return L"Black and white (threshold)";
         case 404: return L"Image properties";
         case 319: return L"Canvas size";
         default: break;
@@ -3062,6 +3064,12 @@ void DoCommand(WORD id) {
         case 416:
             WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.EdgeDetect(); });
             break;
+        case 417:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Emboss(); });
+            break;
+        case 418:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Threshold(128); });
+            break;
         case 402:
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
@@ -3276,6 +3284,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(imageMenu, MF_STRING, 414, L"Auto &Contrast");
             AppendMenuW(imageMenu, MF_STRING, 415, L"P&osterize");
             AppendMenuW(imageMenu, MF_STRING, 416, L"&Edge Detect");
+            AppendMenuW(imageMenu, MF_STRING, 417, L"E&mboss");
+            AppendMenuW(imageMenu, MF_STRING, 418, L"&Black and White");
             AppendMenuW(imageMenu, MF_STRING, 401, L"Flip &Horizontal");
             AppendMenuW(imageMenu, MF_STRING, 402, L"Flip &Vertical");
             AppendMenuW(imageMenu, MF_STRING, 403, L"Rotate &90°");
