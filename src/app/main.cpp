@@ -209,12 +209,74 @@ int g_textAlign = 0;  // 0 = left, 1 = center, 2 = right (TextToolbarViewModel)
 // Drag-inside-selection move state (Paint's move selection workflow).
 struct SelectionDragState {
     bool active = false;
+    bool floatingPending = false;  // pasted/floating content placed but not committed
     Rect src{};
     Point start{};
-    std::unique_ptr<Image> original;
-    std::unique_ptr<Image> content;
+    std::unique_ptr<Image> original;  // image before lift/paste
+    std::unique_ptr<Image> content;   // lifted/pasted pixels
 };
 SelectionDragState g_selDrag;
+
+void SetTitle();
+void RebuildTool();
+
+void ClearFloatingSelectionState() {
+    g_selDrag.floatingPending = false;
+    if (!g_selDrag.active) {
+        g_selDrag.original.reset();
+        g_selDrag.content.reset();
+    }
+}
+
+void CommitFloatingSelection() {
+    if (!g_selDrag.floatingPending || !g_selDrag.original) return;
+    auto before = std::make_unique<Image>(*g_selDrag.original);
+    auto after = std::make_unique<Image>(*g.image);
+    g.stock.Commit(std::make_unique<SnapshotOperation>(OperationKind::FillRectangle, std::move(before), std::move(after)));
+    g_selDrag.floatingPending = false;
+    g_selDrag.active = false;
+    g_selDrag.original.reset();
+    g_selDrag.content.reset();
+    SetTitle();
+}
+
+void CancelFloatingSelection() {
+    if (!g_selDrag.floatingPending || !g_selDrag.original) return;
+    *g.image = *g_selDrag.original;
+    g_selDrag.floatingPending = false;
+    g_selDrag.active = false;
+    g_selDrag.original.reset();
+    g_selDrag.content.reset();
+    if (g.tool) g.tool->OnCancel();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+bool StartFloatingPaste(std::unique_ptr<Image> pasted) {
+    if (!pasted) return false;
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    auto original = std::make_unique<Image>(*g.image);
+    const int nw = std::max(g.image->width(), pasted->width());
+    const int nh = std::max(g.image->height(), pasted->height());
+    if (nw != g.image->width() || nh != g.image->height())
+        g.image->Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
+    g.image->Blit(*pasted, Point{0, 0}, g_transparentSelection, g.background);
+    g_selDrag.src = Rect{0, 0, pasted->width(), pasted->height()};
+    g_selDrag.content = std::move(pasted);
+    g_selDrag.original = std::move(original);
+    g_selDrag.active = false;
+    g_selDrag.floatingPending = false; // prevent RebuildTool from committing
+    g.toolKind = PaintToolKind::Selection;
+    RebuildTool();
+    g_selDrag.floatingPending = true;
+    if (g.tool) {
+        g.tool->OnStylusDown(Point{0, 0});
+        g.tool->OnStylusMove(Point{g_selDrag.src.w - 1, g_selDrag.src.h - 1});
+        g.tool->OnStylusUp(Point{g_selDrag.src.w - 1, g_selDrag.src.h - 1});
+    }
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+    return true;
+}
 
 // Paint-style selection handles (8: 4 corners + 4 edges).
 struct SelectionHandleDrag {
@@ -299,6 +361,7 @@ const std::array<PaintToolKind, 18> kTools = {
     PaintToolKind::RoundedRectangle, PaintToolKind::Inactive};
 
 void RebuildTool() {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
                                               g.foreground, g.background);
     g.tool = g.toolKind == PaintToolKind::AutoShape
@@ -365,6 +428,7 @@ void SetTitle() {
 }
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     auto before = std::make_unique<Image>(*g.image);
     mutate(*g.image);
     auto after = std::make_unique<Image>(*g.image);
@@ -2180,17 +2244,20 @@ bool OpenDocumentPath(const std::wstring& p) {
 bool PromptSaveIfDirty() {
     // Never mutate the document before the user answers: Cancel must leave
     // both the image and the undo stack exactly as they were.
-    if (!g.stock.IsDirty() && !g_textEdit) return true;
+    const bool floatingDirty = g_selDrag.floatingPending && !g_selDrag.active;
+    if (!g.stock.IsDirty() && !g_textEdit && !floatingDirty) return true;
     const std::wstring name = g.filePath.empty() ? L"Untitled" : g.filePath;
     const std::wstring msg = L"Do you want to save changes to " + name + L"?";
     const int ans = MessageBoxW(g.hwnd, msg.c_str(), L"PaintRebuild",
                                 MB_YESNOCANCEL | MB_ICONQUESTION);
     if (ans == IDCANCEL) return false;
     if (ans == IDYES) {
+        if (floatingDirty) CommitFloatingSelection();
         FinishTextEditor(true);   // commit pending text into the saved image
         DoCommand(102);
         return !g.stock.IsDirty();
     }
+    if (floatingDirty) CancelFloatingSelection();
     FinishTextEditor(false);      // "Don't save": discard pending text too
     return true;
 }
@@ -2241,6 +2308,7 @@ void SelectFile(bool save) {
 }
 
 static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, OperationKind kind) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     if (g.stock.IsDirty() || !IsJpegFile(g.filePath)) return false;
     wchar_t tmpPath[MAX_PATH]{};
     GetTempPathW(MAX_PATH, tmpPath);
@@ -2514,6 +2582,7 @@ void DoCommand(WORD id) {
             if (PromptSaveIfDirty()) SelectFile(false);
             break;
         case 102:
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             if (!g.filePath.empty()) {
                 if (!g.stock.IsDirty()) {
                     SetTitle();
@@ -2546,17 +2615,8 @@ void DoCommand(WORD id) {
             ofn.Flags = OFN_FILEMUSTEXIST;
             if (GetOpenFileNameW(&ofn)) {
                 auto pasted = LoadImageFile(path);
-                if (pasted) {
-                    WholeImageOperation(OperationKind::FillRectangle, [&](Image& image) {
-                        const int nw = std::max(image.width(), pasted->width());
-                        const int nh = std::max(image.height(), pasted->height());
-                        if (nw != image.width() || nh != image.height())
-                            image.Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
-                        image.Blit(*pasted, Point{0, 0}, g_transparentSelection, g.background);
-                    });
-                } else {
-                    MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK);
-                }
+                if (pasted) StartFloatingPaste(std::move(pasted));
+                else MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK);
             }
             break;
         }
@@ -2570,9 +2630,11 @@ void DoCommand(WORD id) {
         case 309: ToggleFullScreen(g.hwnd); break;
         case 310: ToggleThumbnail(g.hwnd, g.image.get()); break;
         case 200:
+            if (g_selDrag.floatingPending && !g_selDrag.active) { CancelFloatingSelection(); break; }
             if (g.stock.Undo(*g.image)) { SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
             break;
         case 201:
+            if (g_selDrag.floatingPending && !g_selDrag.active) { CommitFloatingSelection(); }
             if (g.stock.Redo(*g.image)) { SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
             break;
         case 202:
@@ -2625,19 +2687,9 @@ void DoCommand(WORD id) {
         }
         case 204: {
             auto pasted = PasteImageFromClipboard();
-            if (pasted) {
-                WholeImageOperation(OperationKind::FillRectangle, [&](Image& image) {
-                    const int nw = std::max(image.width(), pasted->width());
-                    const int nh = std::max(image.height(), pasted->height());
-                    if (nw != image.width() || nh != image.height())
-                        image.Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
-                    image.Blit(*pasted, Point{0, 0}, g_transparentSelection, g.background);
-                });
-            } else if (g.clipboard.HasContent()) {
-                WholeImageOperation(OperationKind::FillRectangle, [&](Image& image) {
-                    g.clipboard.Paste(image, Point{0, 0}, g_transparentSelection, g.background);
-                });
-            }
+            if (!pasted && g.clipboard.HasContent())
+                pasted = std::make_unique<Image>(g.clipboard.Content());
+            if (pasted) StartFloatingPaste(std::move(pasted));
             break;
         }
         case 209:
@@ -2763,6 +2815,7 @@ void DoCommand(WORD id) {
             if (SelectionIsInverted()) break;
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0) {
+                if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
                 bool didLossless = false;
                 if (!g.stock.IsDirty() && IsJpegFile(g.filePath)) {
                     wchar_t tmpPath[MAX_PATH]{};
@@ -3044,15 +3097,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     return 0;
                 }
                 if (Contains(sel, p)) {
-                    g_selDrag.active = true;
-                    g_selDrag.src = sel;
-                    g_selDrag.start = p;
-                    g_selDrag.original = std::make_unique<Image>(*g.image);
-                    g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h});
-                    for (int sy = 0; sy < sel.h; ++sy) {
-                        for (int sx = 0; sx < sel.w; ++sx) {
-                            g_selDrag.content->SetPixel(
-                                Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
+                    if (g_selDrag.floatingPending && g_selDrag.original && g_selDrag.content) {
+                        g_selDrag.active = true;
+                        g_selDrag.src = sel;
+                        g_selDrag.start = p;
+                        // keep floatingPending/original/content for commit on mouse up
+                    } else {
+                        g_selDrag.active = true;
+                        g_selDrag.src = sel;
+                        g_selDrag.start = p;
+                        g_selDrag.original = std::make_unique<Image>(*g.image);
+                        g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h});
+                        for (int sy = 0; sy < sel.h; ++sy) {
+                            for (int sx = 0; sx < sel.w; ++sx) {
+                                g_selDrag.content->SetPixel(
+                                    Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
+                            }
                         }
                     }
                     g.drawing = true;
@@ -3061,6 +3121,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     return 0;
                 }
             }
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             if (g.toolKind == PaintToolKind::Text) {
                 FinishTextEditor(true);
                 const RECT canvas = CanvasRect();
@@ -3211,7 +3272,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         OperationKind::Selection, std::move(before), std::move(after)));
                     if (g.tool) g.tool->OnStylusUp(Point{g_selDrag.src.x + dx + g_selDrag.src.w - 1,
                                                         g_selDrag.src.y + dy + g_selDrag.src.h - 1});
+                } else if (g_selDrag.floatingPending) {
+                    auto before = std::make_unique<Image>(*g_selDrag.original);
+                    auto after = std::make_unique<Image>(*g.image);
+                    g.stock.Commit(std::make_unique<SnapshotOperation>(
+                        OperationKind::FillRectangle, std::move(before), std::move(after)));
                 }
+                g_selDrag.floatingPending = false;
                 g_selDrag.active = false;
                 g_selDrag.original.reset();
                 g_selDrag.content.reset();
@@ -3340,9 +3407,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 ToggleFullScreen(hwnd);
             } else if (wParam == VK_ESCAPE && g.tool) {
                 g_selHandle.active = false;
-                g.tool->OnCancel();
-                g.drawing = false;
-                InvalidateRect(hwnd, nullptr, TRUE);
+                if (g_selDrag.floatingPending) {
+                    CancelFloatingSelection();
+                } else {
+                    g.tool->OnCancel();
+                    g.drawing = false;
+                    InvalidateRect(hwnd, nullptr, TRUE);
+                }
             } else if (wParam == VK_DELETE) {
                 const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
                 const bool any = std::any_of(regions.begin(), regions.end(),

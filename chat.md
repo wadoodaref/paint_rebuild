@@ -1734,3 +1734,8 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp` - added "Paste from..." (112) in Edit menu with file dialog + image blit; auto-fit large images to window on open; NewDocument resets zoom/scroll to 1/0.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 109 - Floating paste/selection for Paste and Paste from
+
+**Change:** `src/app/main.cpp` - added floating (moveable) paste workflow: Paste/Paste from create a SelectionTool over pasted content, commit on outside click/tool change/save/undo flow, cancel on Esc; WholeImageOperation/undo/save/transform paths commit pending floating safely.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
