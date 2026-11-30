@@ -291,7 +291,23 @@ void SelectionTool::OnStylusDown(const Point& p) {
 
 void SelectionTool::OnStylusMove(const Point& p) {
     last_ = p;
-    selection_ = NormalizeRect(Rect{start_.x, start_.y, p.x - start_.x, p.y - start_.y});
+    int dx = p.x - start_.x;
+    int dy = p.y - start_.y;
+    if (aspectW_ > 0 && aspectH_ > 0 && (dx != 0 || dy != 0)) {
+        const int adx = std::abs(dx);
+        const int ady = std::abs(dy);
+        if (adx * aspectH_ > ady * aspectW_) {
+            dy = (dx == 0 ? 0 : (dx < 0 ? -1 : 1)) * (adx * aspectH_ / aspectW_);
+            if (dy == 0) dy = (p.y >= start_.y ? 1 : -1);
+        } else {
+            dx = (dy == 0 ? 0 : (dy < 0 ? -1 : 1)) * (ady * aspectW_ / aspectH_);
+            if (dx == 0) dx = (p.x >= start_.x ? 1 : -1);
+        }
+        // keep sign
+        if (p.x < start_.x) dx = -std::abs(dx); else dx = std::abs(dx);
+        if (p.y < start_.y) dy = -std::abs(dy); else dy = std::abs(dy);
+    }
+    selection_ = NormalizeRect(Rect{start_.x, start_.y, dx, dy});
 }
 
 void SelectionTool::OnStylusUp(const Point& p) {

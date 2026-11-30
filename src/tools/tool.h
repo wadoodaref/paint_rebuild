@@ -219,9 +219,12 @@ public:
     std::vector<Rect> SelectionRects() const override;
     void InvertSelection() override;
     bool SelectionInverted() const override { return inverted_; }
+    void SetAspectRatio(int w, int h) { aspectW_ = w; aspectH_ = h; }
 
 private:
     bool inverted_ = false;
+    int aspectW_ = 0;
+    int aspectH_ = 0;
 };
 
 class FreeFormSelectionTool : public CPaintTool {

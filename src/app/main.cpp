@@ -171,6 +171,7 @@ ShapeKind g_shapeKind = ShapeKind::Rectangle;
 bool g_shapeFilled = false;
 bool g_transparentSelection = false;
 bool g_transparentCanvas = false;
+int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
 ShapeBrushStyle g_outlineStyle = ShapeBrushStyle::Color;
 ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
@@ -378,6 +379,8 @@ void RebuildTool() {
         if (g.attributes.GetValue(2, tolerance)) g.tool->SetTolerance(tolerance);
         g.tool->SetOpacity(g_opacityPercent / 100.0);
         g.tool->SetShapeStyles(g_outlineStyle, g_fillStyle);
+        if (auto* sel = dynamic_cast<SelectionTool*>(g.tool.get()))
+            sel->SetAspectRatio(g_selAspectW, g_selAspectH);
     }
     if (g.toolKind == PaintToolKind::Text) g_activeRibbonTab = 3;
     else if (g_activeRibbonTab == 3) g_activeRibbonTab = 0;
@@ -2498,6 +2501,19 @@ void DoCommand(WORD id) {
         });
         return;
     }
+    if (id >= 314 && id <= 318) {
+        switch (id) {
+            case 314: g_selAspectW = 0; g_selAspectH = 0; break;
+            case 315: g_selAspectW = 1; g_selAspectH = 1; break;
+            case 316: g_selAspectW = 4; g_selAspectH = 3; break;
+            case 317: g_selAspectW = 16; g_selAspectH = 9; break;
+            case 318: g_selAspectW = 3; g_selAspectH = 2; break;
+        }
+        if (auto* sel = dynamic_cast<SelectionTool*>(g.tool.get()))
+            sel->SetAspectRatio(g_selAspectW, g_selAspectH);
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
     if (id == 9001) {
         int curT = 1; g.attributes.GetValue(1, curT);
         HMENU m = CreatePopupMenu();
@@ -2560,6 +2576,13 @@ void DoCommand(WORD id) {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Selection ? MF_CHECKED : 0), 800, L"Rectangular selection");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::FreeFormSelection ? MF_CHECKED : 0), 801, L"Free-form selection");
+        HMENU aspect = CreatePopupMenu();
+        AppendMenuW(aspect, MF_STRING | (g_selAspectW == 0 ? MF_CHECKED : 0), 314, L"Free form");
+        AppendMenuW(aspect, MF_STRING | (g_selAspectW == 1 && g_selAspectH == 1 ? MF_CHECKED : 0), 315, L"1:1 (Square)");
+        AppendMenuW(aspect, MF_STRING | (g_selAspectW == 4 && g_selAspectH == 3 ? MF_CHECKED : 0), 316, L"4:3");
+        AppendMenuW(aspect, MF_STRING | (g_selAspectW == 16 && g_selAspectH == 9 ? MF_CHECKED : 0), 317, L"16:9");
+        AppendMenuW(aspect, MF_STRING | (g_selAspectW == 3 && g_selAspectH == 2 ? MF_CHECKED : 0), 318, L"3:2");
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(aspect), L"Aspect ratio");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING | (g_transparentSelection ? MF_CHECKED : 0), 209, L"Transparent selection");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -2578,6 +2601,7 @@ void DoCommand(WORD id) {
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
+        DestroyMenu(aspect);
         if (sel) DoCommand(static_cast<WORD>(sel));
         return;
     }
