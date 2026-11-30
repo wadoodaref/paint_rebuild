@@ -911,7 +911,8 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "ppt_focus.png", IsFullScreen());
         addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "ppt_pages.png", IsThumbnailVisible());
         addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "ppt_screenshot.png");
-        addBtn(x + 344, top + 4, 72, 34, 100, L"New", "ppt_new_window.png");
+        addBtn(x + 344, top + 4, 72, 34, 311, L"Fit to window", "fit_window.png");
+        addBtn(x + 344, top + 42, 72, 34, 100, L"New", "ppt_new_window.png");
         x += 420;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
@@ -1859,6 +1860,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 311: return L"Fit to window";
         case 200: return L"Undo (Ctrl+Z)";
         case 201: return L"Redo (Ctrl+Y)";
         case 202: return L"Cut (Ctrl+X)";
@@ -2835,6 +2837,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING, 301, L"Zoom &200%");
             AppendMenuW(view, MF_STRING, 302, L"Zoom &400%");
             AppendMenuW(view, MF_STRING, 303, L"Zoom &800%");
+            AppendMenuW(view, MF_STRING, 311, L"&Fit to window");
             AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(view, MF_STRING, 304, L"Show &Grid");
             AppendMenuW(view, MF_STRING, 307, L"Show &Ruler");
@@ -3215,6 +3218,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'A': DoCommand(206); return 0;
                     case 'N': DoCommand(100); return 0;
                     case 'O': DoCommand(101); return 0;
+                    case 'E': DoCommand(404); return 0;
+                    case 'W': DoCommand(405); return 0;
                     case 'S':
                         DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 103 : 102);
                         return 0;
