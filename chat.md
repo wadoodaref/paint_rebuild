@@ -1638,3 +1638,23 @@ render correctly with no clipped labels.
 
 **Commit:** 422c2facf1fee3f44c68eeb971deaf8cf1bb9b57
 
+
+
+## 2026-11-30 - Session 99 - Faster WIC load, max JPEG quality, lossless crop test
+
+**Request:** "copy/recreate modules faithful to source... fastest view of pics,
+loseless crop and near exact quality on conversion either source or use better and report".
+
+**Change (smallest high-yield target first):**
+- `src/app/codec_wic.cpp`: WIC loads now `memcpy` the 32bppBGRA buffer straight
+  into `Image::Bitmap()` (same ARGB uint32 layout), removing a per-pixel
+  `SetPixel` loop on every file open.
+- JPEG saves set the WIC `ImageQuality` property to 1.0 for near-exact output.
+- `src/tests/selftest.cpp`: added `TestCropLossless()` proving crop is a pure
+  pixel copy; selftest count 142 -> 145.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 145 checks,
+0 FAIL.
+
+**Commit:** 8028081b8328b109b4861baa494ce61b641a5ac3
+

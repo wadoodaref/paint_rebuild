@@ -6,6 +6,7 @@
 #include <wincodec.h>
 
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -58,11 +59,9 @@ std::unique_ptr<Image> LoadImageWic(const std::wstring& path) {
                                          reinterpret_cast<BYTE*>(pixels.data()))))
             goto cleanup;
         result = Image::Create(Size{static_cast<int>(width), static_cast<int>(height)});
-        for (UINT y = 0; y < height; ++y) {
-            for (UINT x = 0; x < width; ++x)
-                result->SetPixel(Point{static_cast<int>(x), static_cast<int>(y)},
-                                 Color{pixels[static_cast<std::size_t>(y) * width + x]});
-        }
+        // WIC 32bppBGRA little-endian pixels are exactly our ARGB uint32 layout;
+        // one bulk copy replaces the previous per-pixel SetPixel loop.
+        std::memcpy(result->Bitmap(), pixels.data(), pixels.size() * sizeof(std::uint32_t));
     }
 
 cleanup:
@@ -91,6 +90,16 @@ bool SaveImageWic(const Image& image, const std::wstring& path) {
     if (FAILED(encoder->Initialize(stream, WICBitmapEncoderNoCache))) goto cleanup;
     if (FAILED(encoder->CreateNewFrame(&frame, &properties))) goto cleanup;
     if (FAILED(frame->Initialize(properties))) goto cleanup;
+    // Encode JPEG at maximum quality so conversion stays visually near-exact.
+    if (DetectFormat(path) == ImageFormat::Jpeg) {
+        PROPBAG2 prop{};
+        static wchar_t qualityName[] = L"ImageQuality";
+        prop.pstrName = qualityName;
+        VARIANT value{};
+        value.vt = VT_R4;
+        value.fltVal = 1.0f;
+        properties->Write(1, &prop, &value);
+    }
     if (FAILED(frame->SetSize(static_cast<UINT>(image.width()), static_cast<UINT>(image.height()))))
         goto cleanup;
     {

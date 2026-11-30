@@ -441,6 +441,30 @@ static void TestInvertSelection() {
     CHECK(tool->SelectionRects().size() == 1);
 }
 
+static void TestCropLossless() {
+    auto img = Image::Create(Size{32, 24});
+    for (int y = 0; y < 24; ++y)
+        for (int x = 0; x < 32; ++x)
+            img->SetPixel(Point{x, y}, MakeColor((x * 7) & 255, (y * 11) & 255,
+                                                 ((x + y) * 13) & 255, 255));
+    const Rect crop{7, 5, 13, 9};
+    std::vector<Color> expected;
+    for (int y = crop.y; y < crop.y + crop.h; ++y)
+        for (int x = crop.x; x < crop.x + crop.w; ++x)
+            expected.push_back(img->GetPixel(Point{x, y}));
+    CHECK(img->Crop(crop));
+    CHECK(img->width() == crop.w && img->height() == crop.h);
+    bool exact = true;
+    for (int y = 0; y < crop.h && exact; ++y)
+        for (int x = 0; x < crop.w; ++x)
+            if (img->GetPixel(Point{x, y}).argb !=
+                expected[static_cast<std::size_t>(y) * crop.w + x].argb) {
+                exact = false;
+                break;
+            }
+    CHECK(exact);  // crop must be a lossless pixel copy, not a re-encode
+}
+
 static void TestPointInPolygon() {
     const std::vector<Point> diamond = {
         Point{10, 0}, Point{20, 10}, Point{10, 20}, Point{0, 10}};
@@ -461,6 +485,7 @@ int main() {
     TestDirtyTracking();
     TestInvertSelection();
     TestPointInPolygon();
+    TestCropLossless();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();
