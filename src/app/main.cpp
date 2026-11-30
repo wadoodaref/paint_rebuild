@@ -28,6 +28,7 @@
 #include "../core/codec.h"
 #include "../core/jpeg_lossless.h"
 #include "../core/edit_recipe.h"
+#include "aa_draw.h"
 #include "../core/feature_registry.h"
 #include "clipboard_win.h"
 #include "dialogs_win.h"
@@ -48,13 +49,14 @@ namespace {
 // Paint 11 layout (from UIA observation, 2026-11-27): top command bar with
 // grouped sections, left vertical sliders, bottom status bar.  Excluded from
 // the reference layout: Copilot, Layers, BG removal, Share, sign-in (cloud/AI).
-constexpr int kCommandBarHeight = 108;
-constexpr int kMenuBarHeight = 0;  // no separate menu row; tabs start at client top
-constexpr int kRibbonTabHeight = 30;
-constexpr int kRibbonChromeHeight = kMenuBarHeight + kRibbonTabHeight;
-constexpr int kStatusHeight = 32;
+// Sizes scale with ui_theme::Px() (DPI-derived); macros keep every use site unchanged.
+#define kCommandBarHeight (ui_theme::Px(108))
+#define kMenuBarHeight 0  // no separate menu row; tabs start at client top
+#define kRibbonTabHeight (ui_theme::Px(30))
+#define kRibbonChromeHeight (kMenuBarHeight + kRibbonTabHeight)
+#define kStatusHeight (ui_theme::Px(32))
 constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/tolerance in ribbon
-constexpr int kRulerSize = 20;
+#define kRulerSize (ui_theme::Px(20))
 
 bool g_commandBarVisible = true;
 bool g_statusBarVisible = true;
@@ -66,7 +68,7 @@ bool g_rulerVisible = false;
 double g_commandBarScale = 1.0;
 
 int ScaledIconSize(int px) {
-    return std::max(10, static_cast<int>(std::lround(px * g_commandBarScale)));
+    return std::max(10, static_cast<int>(std::lround(px * ui_theme::g_scale * g_commandBarScale)));
 }
 
 bool HitRect(const RECT& r, int x, int y) {
@@ -817,7 +819,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     HPEN pen = CreatePen(PS_SOLID, 1, border);
     HGDIOBJ oldPen = SelectObject(hdc, pen);
     HGDIOBJ oldBr = SelectObject(hdc, br);
-    RoundRect(hdc, r.left, r.top, r.right, r.bottom, 6, 6);
+    RoundRect(hdc, r.left, r.top, r.right, r.bottom, ui_theme::Px(6), ui_theme::Px(6));
     SelectObject(hdc, oldBr);
     SelectObject(hdc, oldPen);
     DeleteObject(br);
@@ -835,16 +837,16 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
 
     const int bw = r.right - r.left;
     const int bh = r.bottom - r.top;
-    const bool compactHoriz = (!iconOnly && bh <= 40);
+    const bool compactHoriz = (!iconOnly && bh <= ui_theme::Px(40));
 
     if (icon) {
         if (compactHoriz) {
             const int isz = ScaledIconSize(20);
-            DrawIconAtSize(hdc, icon, r.left + 5, r.top + (bh - isz) / 2, isz);
+            DrawIconAtSize(hdc, icon, r.left + ui_theme::Px(5), r.top + (bh - isz) / 2, isz);
         } else {
             const int isz = ScaledIconSize(iconOnly ? 24 : 28);
             const int ix = r.left + (bw - isz) / 2;
-            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 12);
+            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : ui_theme::Px(12));
             DrawIconAtSize(hdc, icon, ix, iy, isz);
         }
     }
@@ -852,11 +854,11 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
         if (compactHoriz) {
-            RECT tr{r.left + 30, r.top, r.right - (dropdown ? 11 : 4), r.bottom};
+            RECT tr{r.left + ui_theme::Px(30), r.top, r.right - ui_theme::Px(dropdown ? 11 : 4), r.bottom};
             DrawTextW(hdc, label, -1, &tr,
                       DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
-            RECT tr{r.left + 2, r.top + 44, r.right - 2, r.bottom - 4};
+            RECT tr{r.left + 2, r.top + ui_theme::Px(44), r.right - 2, r.bottom - ui_theme::Px(4)};
             DrawTextW(hdc, label, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         }
     }
@@ -963,10 +965,10 @@ CommandLayout BuildCommandLayout() {
     // Image group
     const int imgLeft = x;
     addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "select.png", false, false, hasSel);
-    addBtn(x + 56, top + 4, 72, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
-    addBtn(x + 56, top + 42, 72, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
-    addBtn(x + 134, top + 4, 52, 72, 405, L"Resize", "resize.png", false, false);
-    x += 192;
+    addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
+    addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
+    addBtn(x + 152, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
+    x += 214;
     L.groups.push_back({L"Image", imgLeft, x});
     x += 6;
 
@@ -988,13 +990,13 @@ CommandLayout BuildCommandLayout() {
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
         addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "select.png", false, false, hasSel);
-        addBtn(x + 72, top + 4, 72, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
-        addBtn(x + 72, top + 42, 72, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
-        addBtn(x + 148, top + 4, 64, 72, 405, L"Resize", "resize.png");
-        addBtn(x + 216, top + 4, 64, 72, 400, L"Invert", "ms_palette.png");
-        addBtn(x + 284, top + 4, 76, 72, 404, L"Properties", "ppt_show.png");
-        addBtn(x + 364, top + 4, 88, 72, 313, L"Transparent", "ppt_show_hide.png", g_transparentCanvas);
-        x += 460;
+        addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
+        addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
+        addBtn(x + 166, top + 4, 68, 72, 405, L"Resize", "resize.png");
+        addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "ms_palette.png");
+        addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "ppt_show.png");
+        addBtn(x + 402, top + 4, 104, 72, 313, L"Transparent", "ppt_show_hide.png", g_transparentCanvas);
+        x += 514;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
     }
@@ -1111,13 +1113,13 @@ CommandLayout BuildCommandLayout() {
         x += 192;
         int outlineThickness = 1;
         g.attributes.GetValue(1, outlineThickness);
-        addBtn(x + 2, top + 4, 72, 34, 9001, L"Outline",
+        addBtn(x + 2, top + 4, 94, 34, 9001, L"Outline",
                outlineThickness > 0 ? "shape_outline.png" : "shape_nofill.png",
                outlineThickness > 0, true);
-        addBtn(x + 2, top + 42, 72, 34, 9002, L"Fill",
+        addBtn(x + 2, top + 42, 94, 34, 9002, L"Fill",
                g_shapeFilled ? "shape_fill.png" : "shape_nofill.png",
                g_shapeFilled, true);
-        x += 78;
+        x += 100;
         L.groups.push_back({L"Shapes", shapesLeft, x});
         x += 6;
 
@@ -1146,6 +1148,29 @@ CommandLayout BuildCommandLayout() {
     L.editColors = RECT{x + 326, top + 4, x + 380, top + 76};
     x += 386;
     L.groups.push_back({L"Colors", colorsLeft, x});
+
+    // UI size scale: grow every rect around the layout origin (x=8, y=top).
+    {
+        const double S = ui_theme::g_scale;
+        auto up = [&](RECT& r) {
+            r.left = 8 + static_cast<int>(std::lround((r.left - 8) * S));
+            r.right = 8 + static_cast<int>(std::lround((r.right - 8) * S));
+            r.top = top + static_cast<int>(std::lround((r.top - top) * S));
+            r.bottom = top + static_cast<int>(std::lround((r.bottom - top) * S));
+        };
+        for (auto& grp : L.groups) {
+            grp.left = 8 + static_cast<int>(std::lround((grp.left - 8) * S));
+            grp.right = 8 + static_cast<int>(std::lround((grp.right - 8) * S));
+        }
+        for (auto& b : L.buttons) up(b.rect);
+        for (auto& sb : L.shapeButtons) up(sb.rect);
+        for (auto& r : L.palette) up(r);
+        up(L.color1);
+        up(L.color2);
+        up(L.editColors);
+        up(L.shapeGrid);
+        x = 8 + static_cast<int>(std::lround((x - 8) * S));
+    }
 
     // Fit the fixed-width groups into a narrower client area. The same layout
     // is used for painting and hit-testing, so scaling here keeps them aligned.
@@ -1181,23 +1206,21 @@ CommandLayout BuildCommandLayout() {
     return L;
 }
 
-RECT FileTabRect() {
-    return RECT{8, kMenuBarHeight, 72, kMenuBarHeight + kRibbonTabHeight};
+// Tab row geometry (scaled). Word-style: plain text tabs, no filled pill.
+static int TabLeft(int index) {      // 0 File, 1 Home, 2 Image, 3 View, 4 Text
+    return ui_theme::Px(8) + index * ui_theme::Px(72);
 }
-RECT HomeTabRect() {
-    return RECT{76, kMenuBarHeight, 148, kMenuBarHeight + kRibbonTabHeight};
+static RECT TabRect(int index) {
+    return RECT{TabLeft(index), kMenuBarHeight, TabLeft(index) + ui_theme::Px(68),
+                kMenuBarHeight + kRibbonTabHeight};
 }
-RECT ImageTabRect() {
-    return RECT{152, kMenuBarHeight, 224, kMenuBarHeight + kRibbonTabHeight};
-}
-RECT ViewTabRect() {
-    return RECT{228, kMenuBarHeight, 300, kMenuBarHeight + kRibbonTabHeight};
-}
-RECT TextTabRect() {
-    return RECT{304, kMenuBarHeight, 376, kMenuBarHeight + kRibbonTabHeight};
-}
+RECT FileTabRect() { return TabRect(0); }
+RECT HomeTabRect() { return TabRect(1); }
+RECT ImageTabRect() { return TabRect(2); }
+RECT ViewTabRect() { return TabRect(3); }
+RECT TextTabRect() { return TabRect(4); }
 RECT MenuButtonRect(const RECT& client) {
-    return RECT{client.right - 76, kMenuBarHeight, client.right - 8,
+    return RECT{client.right - ui_theme::Px(84), kMenuBarHeight, client.right - ui_theme::Px(8),
                 kMenuBarHeight + kRibbonTabHeight};
 }
 
@@ -1209,46 +1232,30 @@ void DrawRibbonTabs(HDC hdc) {
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
 
-    auto drawTab = [&](const RECT& r, const wchar_t* label, bool active) {
-        COLORREF fill = active ? ui_theme::kSurface : ui_theme::kSurfaceTop;
-        HBRUSH br = CreateSolidBrush(fill);
-        HRGN rounded = CreateRoundRectRgn(r.left, r.top, r.right, r.bottom + 8, 6, 6);
-        HRGN strip = CreateRectRgn(0, kMenuBarHeight, client.right, kRibbonChromeHeight);
-        IntersectRgn(rounded, rounded, strip);
-        FillRgn(hdc, rounded, br);
-        DeleteObject(strip);
-        DeleteObject(rounded);
-        DeleteObject(br);
+    // Word-style tab: dark label, hover fill, and a thick accent underline on
+    // the active tab (inset from the tab edges), File included.
+    auto drawTab = [&](const RECT& r, const wchar_t* label, bool active, bool hover) {
+        if (hover && !active) {
+            HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
+            RECT hr{r.left + 2, r.top + 3, r.right - 2, r.bottom - 3};
+            FillRect(hdc, &hr, hb);
+            DeleteObject(hb);
+        }
         if (active) {
             HBRUSH acc = CreateSolidBrush(ui_theme::kSliderFill);
-            RECT line{r.left, kMenuBarHeight + kRibbonTabHeight - 3, r.right,
-                      kMenuBarHeight + kRibbonTabHeight};
+            const int inset = ui_theme::Px(12);
+            RECT line{r.left + inset, r.bottom - ui_theme::Px(3), r.right - inset, r.bottom};
             FillRect(hdc, &line, acc);
             DeleteObject(acc);
         }
-        SetTextColor(hdc, active ? ui_theme::kTextPrimary : ui_theme::kGroupText);
+        SetTextColor(hdc, ui_theme::kTitleText);
         DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     };
-    // Word-style File tab and a Menu button live in the same tab row; the
-    // separate menu strip above the ribbon is gone.
-    const RECT fileRect = FileTabRect();
-    HBRUSH fbr = CreateSolidBrush(ui_theme::kSliderFill);
-    HRGN frnd = CreateRoundRectRgn(fileRect.left, fileRect.top, fileRect.right,
-                                   fileRect.bottom + 8, 6, 6);
-    HRGN fstrip = CreateRectRgn(0, kMenuBarHeight, client.right, kRibbonChromeHeight);
-    IntersectRgn(frnd, frnd, fstrip);
-    FillRgn(hdc, frnd, fbr);
-    DeleteObject(fstrip);
-    DeleteObject(frnd);
-    DeleteObject(fbr);
-    SetTextColor(hdc, RGB(255, 255, 255));
-    DrawTextW(hdc, L"File", -1, const_cast<RECT*>(&fileRect),
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-
-    drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0);
-    drawTab(ImageTabRect(), L"Image", g_activeRibbonTab == 1);
-    drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 2);
-    drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3);
+    drawTab(FileTabRect(), L"File", false, g_hoverMenu == 0);
+    drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0, g_hoverMenu == 1);
+    drawTab(ImageTabRect(), L"Image", g_activeRibbonTab == 1, g_hoverMenu == 2);
+    drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 2, g_hoverMenu == 3);
+    drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3, g_hoverMenu == 4);
 
     const RECT menuRect = MenuButtonRect(client);
     HBRUSH mbr = CreateSolidBrush(g_hoverMenu == 9 ? ui_theme::kBtnHover : ui_theme::kSurfaceTop);
@@ -1291,7 +1298,7 @@ void DrawCommandBar(HDC hdc) {
         const auto& grp = L.groups[i];
         if (i + 1 < L.groups.size())
             DrawVSeparator(hdc, grp.right + 2, top, top + h);
-        RECT lr{grp.left, top + h - 22, grp.right, top + h - 4};
+        RECT lr{grp.left, top + h - ui_theme::Px(22), grp.right, top + h - ui_theme::Px(4)};
         SetTextColor(hdc, ui_theme::kGroupText);
         DrawTextW(hdc, grp.name, -1, &lr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     }
@@ -1349,18 +1356,12 @@ void DrawCommandBar(HDC hdc) {
         DeleteObject(br);
 
         const int cx = (r.left + r.right) / 2;
-        const int cy = r.top + 24;
-        HBRUSH cb = CreateSolidBrush(RGB(Red(c), Green(c), Blue(c)));
-        HPEN cp = CreatePen(PS_SOLID, 1, ui_theme::kDisabledText);
-        op = SelectObject(hdc, cp);
-        ob = SelectObject(hdc, cb);
-        Ellipse(hdc, cx - 13, cy - 13, cx + 13, cy + 13);
-        SelectObject(hdc, ob);
-        SelectObject(hdc, op);
-        DeleteObject(cp);
-        DeleteObject(cb);
+        const int cy = r.top + ui_theme::Px(24);
+        const int rad = ui_theme::Px(13);
+        AaEllipse(hdc, cx - rad, cy - rad, cx + rad, cy + rad, RGB(Red(c), Green(c), Blue(c)),
+                  ui_theme::kDisabledText, 1.0f);
 
-        RECT lr{r.left, r.top + 44, r.right, r.bottom - 4};
+        RECT lr{r.left, r.top + ui_theme::Px(44), r.right, r.bottom - ui_theme::Px(4)};
         SetTextColor(hdc, ui_theme::kTextPrimary);
         DrawTextW(hdc, lbl, -1, &lr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     };
@@ -1382,24 +1383,13 @@ void DrawCommandBar(HDC hdc) {
                             Blue(c) == Blue(activeCol));
         const bool hov = (g_hoverPaletteIdx == i);
         if (match || hov) {
-            HPEN ring = CreatePen(PS_SOLID, match ? 2 : 1,
-                                  match ? ui_theme::kSliderFill : ui_theme::kDisabledText);
-            HGDIOBJ op = SelectObject(hdc, ring);
-            HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Ellipse(hdc, circle.left - 2, circle.top - 2, circle.right + 2, circle.bottom + 2);
-            SelectObject(hdc, ob);
-            SelectObject(hdc, op);
-            DeleteObject(ring);
+            const int g2 = ui_theme::Px(2);
+            AaEllipse(hdc, circle.left - g2, circle.top - g2, circle.right + g2, circle.bottom + g2,
+                      CLR_NONE, match ? ui_theme::kSliderFill : ui_theme::kDisabledText,
+                      match ? 2.0f : 1.0f);
         }
-        HBRUSH cb = CreateSolidBrush(RGB(Red(c), Green(c), Blue(c)));
-        HGDIOBJ oldB = SelectObject(hdc, cb);
-        HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSwatchOutline);
-        HGDIOBJ oldP = SelectObject(hdc, pen);
-        Ellipse(hdc, circle.left, circle.top, circle.right, circle.bottom);
-        SelectObject(hdc, oldP);
-        SelectObject(hdc, oldB);
-        DeleteObject(pen);
-        DeleteObject(cb);
+        AaEllipse(hdc, circle.left, circle.top, circle.right, circle.bottom,
+                  RGB(Red(c), Green(c), Blue(c)), ui_theme::kSwatchOutline, 1.0f);
     }
     DrawCmdBtn(hdc, L.editColors, "ms_palette.png", L"Edit", false, g_hoverEditColors, false);
     SelectObject(hdc, oldFont);
@@ -1468,25 +1458,10 @@ void DrawVerticalSlider(HDC hdc, int cx, int y1, int y2, double frac) {
         DeleteObject(fill);
     }
 
-    HBRUSH outer = CreateSolidBrush(RGB(255, 255, 255));
-    HPEN op2 = CreatePen(PS_SOLID, 1, ui_theme::kSwatchOutline);
-    op = SelectObject(hdc, op2);
-    ob = SelectObject(hdc, outer);
-    Ellipse(hdc, cx - 7, thumbY - 7, cx + 7, thumbY + 7);
-    SelectObject(hdc, ob);
-    SelectObject(hdc, op);
-    DeleteObject(op2);
-    DeleteObject(outer);
-
-    HBRUSH inner = CreateSolidBrush(ui_theme::kSliderFill);
-    HPEN ip = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
-    op = SelectObject(hdc, ip);
-    ob = SelectObject(hdc, inner);
-    Ellipse(hdc, cx - 4, thumbY - 4, cx + 4, thumbY + 4);
-    SelectObject(hdc, ob);
-    SelectObject(hdc, op);
-    DeleteObject(ip);
-    DeleteObject(inner);
+    AaEllipse(hdc, cx - ui_theme::Px(7), thumbY - ui_theme::Px(7), cx + ui_theme::Px(7),
+              thumbY + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::kSwatchOutline, 1.0f);
+    AaEllipse(hdc, cx - ui_theme::Px(4), thumbY - ui_theme::Px(4), cx + ui_theme::Px(4),
+              thumbY + ui_theme::Px(4), ui_theme::kSliderFill, CLR_NONE);
 }
 
 void DrawLeftPanel(HDC hdc) {
@@ -1664,24 +1639,10 @@ void DrawStatus(HDC hdc) {
         DeleteObject(flp);
         DeleteObject(fl);
     }
-    HBRUSH tho = CreateSolidBrush(RGB(255, 255, 255));
-    HPEN thop = CreatePen(PS_SOLID, 1, ui_theme::kSwatchOutline);
-    HGDIOBJ op1 = SelectObject(hdc, thop);
-    HGDIOBJ ob1 = SelectObject(hdc, tho);
-    Ellipse(hdc, zx - 7, cy - 7, zx + 7, cy + 7);
-    SelectObject(hdc, ob1);
-    SelectObject(hdc, op1);
-    DeleteObject(thop);
-    DeleteObject(tho);
-    HBRUSH thi = CreateSolidBrush(ui_theme::kSliderFill);
-    HPEN thip = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
-    op1 = SelectObject(hdc, thip);
-    ob1 = SelectObject(hdc, thi);
-    Ellipse(hdc, zx - 4, cy - 4, zx + 4, cy + 4);
-    SelectObject(hdc, ob1);
-    SelectObject(hdc, op1);
-    DeleteObject(thip);
-    DeleteObject(thi);
+    AaEllipse(hdc, zx - ui_theme::Px(7), cy - ui_theme::Px(7), zx + ui_theme::Px(7),
+              cy + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::kSwatchOutline, 1.0f);
+    AaEllipse(hdc, zx - ui_theme::Px(4), cy - ui_theme::Px(4), zx + ui_theme::Px(4),
+              cy + ui_theme::Px(4), ui_theme::kSliderFill, CLR_NONE);
 
     drawSBtn(S.zoomIn, "zoom_in.png", L"+", g_hoverStatusPart == 3);
     SelectObject(hdc, oldFont);
@@ -3972,8 +3933,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             int newHoverMenu = -1;
             RECT menuClient{};
             GetClientRect(hwnd, &menuClient);
-            if (y < kRibbonChromeHeight && HitRect(MenuButtonRect(menuClient), x, y))
-                newHoverMenu = 9;
+            if (y < kRibbonChromeHeight) {
+                if (HitRect(MenuButtonRect(menuClient), x, y)) newHoverMenu = 9;
+                for (int ti = 0; ti < 5; ++ti)
+                    if (HitRect(TabRect(ti), x, y)) newHoverMenu = ti;
+            }
             if (newHoverMenu != g_hoverMenu) {
                 g_hoverMenu = newHoverMenu;
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -4325,6 +4289,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
         FreeLibrary(user32);
     }
     CoInitialize(nullptr);
+    ui_theme::InitScale();
+    AaStartup();
     ui_theme::g_fonts.init();
     g.attributes.Add(1, 1);    // thickness
     g.attributes.Add(2, 0.0);  // tolerance (REA attribute IDs are GAP values)
@@ -4336,9 +4302,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     RegisterClassW(&wc);
+    // Open at ~90% of the work area so the (scaled) ribbon is not squeezed.
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int kInitialWindowW = std::max(1100, std::min(1900, static_cast<int>((work.right - work.left) * 0.92)));
+    const int kInitialWindowH = std::max(700, std::min(1100, static_cast<int>((work.bottom - work.top) * 0.92)));
     HWND hwnd = CreateWindowExW(0, L"PaintRebuildWindow", L"Untitled - PaintRebuild",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_HSCROLL | WS_VSCROLL,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 1340, 820,
+                                CW_USEDEFAULT, CW_USEDEFAULT, kInitialWindowW, kInitialWindowH,
                                 nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
         ui_theme::g_fonts.cleanup();

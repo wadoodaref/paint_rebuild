@@ -1865,3 +1865,16 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: `TestMagicSelect` (replace/add/subtract/invert/tolerance/cancel) -> 190 checks, 0 FAIL.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL. GUI test on the real app (window-only capture): Magic select on the red region + Delete + Save -> region erased to white, the enclosed blue square and the green region untouched. (One earlier run of the test script mis-located the image while the machine was busy and reported all white; rerun passed - script timing, not app.) Portable rebuilt.
+
+## 2026-12-01 - Session 124 - Bigger UI sizes, Word-style tabs, anti-aliased circles
+
+**Request:** "font and icon sizes are small, make almost like word rebuild and ppt rebuild, make tabs also more like sibling projects, use 2d instead of qt if needed" then "fonts and colors are ok, only sizes small and tabs appearance and icons sharpness of circles".
+
+**Change:**
+- `src/app/ui_theme.h`: `g_scale` / `Px()` / `InitScale()` - size scale derived from the system DPI (floor 1.15, cap 1.6; 125% display -> 1.25). Font families and colours unchanged; only the font sizes scale.
+- `src/app/main.cpp`: ribbon / tab / status / ruler heights scale (`Px`); the command layout is post-scaled on both axes before the existing narrow-window fit; button internals (icon offsets, label rect, radii, group captions, colour-swatch circle) scale; Rotate / Flip / Outline / Fill / Image-tab buttons widened so the larger labels are not truncated; default window opens at ~92% of the work area so the scaled ribbon is not squeezed.
+- **Tabs like the siblings:** plain text tabs (File included, no blue pill), hover fill, thick accent underline on the active tab, scaled tab rectangles, hover tracking for all tabs.
+- **Sharp circles:** new `src/app/aa_draw.h/.cpp` (GDI+ anti-aliased `AaEllipse` / `AaRoundRect`; 2D, no Qt, gdiplus ships with Windows; `gdiplus.lib` / `-lgdiplus` added to `build.ps1`). Palette swatches, Color 1/2 circles, selection ring and both slider thumbs use it.
+- Not available for comparison: ppt_rebuild is not on this machine, so Word rebuild was the reference.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL; window-only captures at the default size compared against Word rebuild; GUI regressions on the real app all pass (Magic Select delete/save, view-mode enter/browse/exit, lossless JPEG save). Portable rebuilt.

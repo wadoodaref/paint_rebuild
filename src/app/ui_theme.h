@@ -9,6 +9,8 @@
 #pragma once
 
 #include <windows.h>
+#include <algorithm>
+#include <cmath>
 #include <initializer_list>
 
 namespace pr {
@@ -50,6 +52,19 @@ constexpr COLORREF kRulerText        = RGB(90, 90, 90);     // sibling ruler num
 constexpr COLORREF kShadowDark       = RGB(180, 180, 180);  // #B4B4B4
 constexpr COLORREF kShadowLight      = RGB(210, 210, 210);  // #D2D2D2
 
+// UI size scale. Fonts / colours are unchanged; only SIZES grow. Derived from
+// the system DPI (125% -> 1.25) with a floor so the chrome never looks tiny.
+inline double g_scale = 1.0;
+inline int Px(int v) { return static_cast<int>(std::lround(v * g_scale)); }
+inline void InitScale() {
+    UINT dpi = 96;
+    if (HMODULE u = GetModuleHandleW(L"user32.dll")) {
+        using Fn = UINT(WINAPI*)();
+        if (auto fn = reinterpret_cast<Fn>(GetProcAddress(u, "GetDpiForSystem"))) dpi = fn();
+    }
+    g_scale = std::max(1.15, std::min(1.6, dpi / 96.0));
+}
+
 // Segoe UI / ClearType font set for a Windows-app ribbon. Re-declared from the
 // sibling WordRebuild v2 font manager (no code copied); fonts are initialized
 // once in wWinMain and released at process exit.
@@ -68,12 +83,12 @@ struct UiFonts {
                                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
         };
-        hTitleFont  = make(-13, FW_SEMIBOLD);
-        hBoldFont   = make(-12, FW_BOLD);
-        hRibbonFont = make(-12, FW_NORMAL);
-        hGroupFont  = make(-11, FW_NORMAL);
-        hStatusFont = make(-12, FW_NORMAL);
-        hRulerFont  = make(-10, FW_NORMAL);
+        hTitleFont  = make(-Px(13), FW_SEMIBOLD);
+        hBoldFont   = make(-Px(12), FW_BOLD);
+        hRibbonFont = make(-Px(12), FW_NORMAL);
+        hGroupFont  = make(-Px(11), FW_NORMAL);
+        hStatusFont = make(-Px(12), FW_NORMAL);
+        hRulerFont  = make(-Px(10), FW_NORMAL);
     }
 
     void cleanup() {
