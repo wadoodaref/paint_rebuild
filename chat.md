@@ -1577,5 +1577,5 @@ HANDOFF now reference v8 (v7 kept as history); the v8 rules file is committed.
 `PaintRebuild.exe` directly from there; it stayed alive as
 `Untitled - PaintRebuild`.
 
-**Commit:** (pending)
+**Commit:** 8642bde
 
