@@ -322,6 +322,8 @@ void NewDocument(int width, int height) {
     g.stock.Clear();
     g.filePath.clear();
     g.cursorX = g.cursorY = -1;
+    g_scrollX = g_scrollY = 0;
+    g.zoom = 1;
     RebuildTool();
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());
@@ -2152,6 +2154,18 @@ bool OpenDocumentPath(const std::wstring& p) {
     g.stock.Clear();
     g.filePath = p;
     g_scrollX = g_scrollY = 0;
+    // Fit large images to window on open for a Paint-like initial view.
+    {
+        const RECT c = CanvasRect();
+        const int cw = std::max(1, static_cast<int>(c.right - c.left));
+        const int ch = std::max(1, static_cast<int>(c.bottom - c.top));
+        if (g.image->width() > cw || g.image->height() > ch) {
+            int z = std::min(cw / std::max(1, g.image->width()), ch / std::max(1, g.image->height()));
+            g.zoom = std::max(1, std::min(16, z));
+        } else {
+            g.zoom = 1;
+        }
+    }
     RebuildFolderFileList(p);
     PutCachedImage(p, std::make_unique<Image>(*g.image));
     RebuildTool();
@@ -2521,6 +2535,31 @@ void DoCommand(WORD id) {
             break;
         case 110: OpenAdjacentFile(1); break;
         case 111: OpenAdjacentFile(-1); break;
+        case 112: {
+            wchar_t path[MAX_PATH] = {};
+            OPENFILENAMEW ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = g.hwnd;
+            ofn.lpstrFile = path;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif\0All files\0*.*\0\0";
+            ofn.Flags = OFN_FILEMUSTEXIST;
+            if (GetOpenFileNameW(&ofn)) {
+                auto pasted = LoadImageFile(path);
+                if (pasted) {
+                    WholeImageOperation(OperationKind::FillRectangle, [&](Image& image) {
+                        const int nw = std::max(image.width(), pasted->width());
+                        const int nh = std::max(image.height(), pasted->height());
+                        if (nw != image.width() || nh != image.height())
+                            image.Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
+                        image.Blit(*pasted, Point{0, 0}, g_transparentSelection, g.background);
+                    });
+                } else {
+                    MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK);
+                }
+            }
+            break;
+        }
         case 103: SelectFile(true); break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
         case 105: SetAsWallpaper(g.image.get(), false); break;
@@ -2884,6 +2923,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(edit, selFlags, 203, L"&Copy\tCtrl+C");
             AppendMenuW(edit, MF_STRING, 207, L"Copy &merged");
             AppendMenuW(edit, MF_STRING, 204, L"&Paste\tCtrl+V");
+            AppendMenuW(edit, MF_STRING, 112, L"Paste &from...");
             AppendMenuW(edit, MF_STRING, 205, L"Clear &Image");
             AppendMenuW(edit, MF_STRING, 206, L"Select &All\tCtrl+A");
             AppendMenuW(edit, MF_STRING, 208, L"Invert &selection");

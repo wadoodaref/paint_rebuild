@@ -1729,3 +1729,8 @@ loseless crop and near exact quality on conversion either source or use better a
 - Status bar/file-size/zoom layout already present; workspace rect now respects status bar visibility.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 108 - Paste from, auto-fit on open, NewDocument reset
+
+**Change:** `src/app/main.cpp` - added "Paste from..." (112) in Edit menu with file dialog + image blit; auto-fit large images to window on open; NewDocument resets zoom/scroll to 1/0.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
