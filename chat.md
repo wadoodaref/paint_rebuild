@@ -1494,3 +1494,18 @@ alive as `Untitled - PaintRebuild`.
 
 **Commit:** 68fd12b300c950ea429d4501c958d1c1074441fd
 
+
+
+## 2026-11-30 - Session 91 - REA sibling ribbons and icon capture
+
+**Change:** used REA `inspect_pe_resources` on the sibling PowerPoint and Word
+rebuild executables (evidence IDs recorded in `docs/evidence/PAINT_MODULES.md`).
+Both embed **no** PE icon resources, confirming their ribbon glyphs are the
+external PNG assets in `assets\icons`. Vendored 12 `ppt_*.png` glyphs from the
+PowerPoint rebuild for the new tabbed ribbon, under the established owner
+permission; re-declared its measured ribbon metrics in our own theme.
+
+**Verification:** REA evidence IDs recorded; PNGs staged in `assets\icons`.
+
+**Commit:** df8485b7f7a861e99ba5af952eca2e02f14f2563
+

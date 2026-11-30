@@ -391,3 +391,16 @@ Copy/Cut and Delete so only pixels inside the lasso are copied or erased,
 instead of operating on the whole bounding rectangle. The dotted polygon
 outline and rectangular resize handles remain as before. Selftest coverage
 added for containment; 142 checks, 0 FAIL.
+
+**Sibling ribbon evidence (2026-11-30, Session 91):** REA
+`inspect_pe_resources` on `I:\reverse-projects\ppt_rebuild\build\pptrebuild.exe`
+(SHA-256 `3e7bc4ef717e6f90be7b616eae244229588a7002241affca333e9b4d5fe4d0b7`,
+evidence `ev_b65cc046808e881e8fd71e6e4bb20523d2ef8d812f3d6bf42bc580b2b6f1a64f`)
+and `E:\projects\word_rebuild_v2\build\wordrebuild.exe`
+(SHA-256 `44a5529a221b6c440195acb069b17c63eaab76be252843f1fabfac78665f3fe6`,
+evidence `ev_fee68bde64b3dbdb251c85b550267d1b1b5344e033421c2d80d45070cf7fdf61`)
+found **zero embedded PE icon resources** in either sibling: their ribbon glyphs
+are external PNG assets in `assets\icons`, copied here under owner permission.
+Twelve PowerPoint-side glyphs (`ppt_*.png`) were vendored for the new tabbed
+ribbon. Style metrics (`#F3F2F1` ribbon, `#605E5C` group text, Segoe UI 11/10pt)
+were re-declared in our own theme; no sibling code/LICENCE was copied.
