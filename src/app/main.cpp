@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -518,49 +520,107 @@ void ApplySelectionHandleDrag(int x, int y) {
     SetSelectionRect(r);
 }
 
-void DrawCanvas(HDC hdc, const RECT& canvas) {
-    const int w = g.image->width();
-    const int h = g.image->height();
-    // Checkerboard behind transparent pixels
-    const int dw = w * g.zoom, dh = h * g.zoom;
-    const int tile = 8;
-    for (int ty = 0; ty < dh; ty += tile) {
-        for (int tx = 0; tx < dw; tx += tile) {
-            const bool light = ((tx / tile) + (ty / tile)) % 2 == 0;
-            HBRUSH cb = CreateSolidBrush(light ? RGB(255,255,255) : RGB(204,204,204));
-            RECT tr{canvas.left + tx, canvas.top + ty, canvas.left + std::min(tx + tile, dw), canvas.top + std::min(ty + tile, dh)};
-            FillRectValue(hdc, tr, cb); DeleteObject(cb);
-        }
-    }
-    // Alpha-blend image (premultiply temp)
+// Cached source-resolution bitmap. Rebuilt only when the image data changes,
+// never on scroll/zoom repaints — this is the main canvas view fast path.
+struct CanvasBitmapCache {
+    const pr::Image* image = nullptr;
+    std::uint64_t revision = 0;
+    int w = 0, h = 0;
+    bool hasAlpha = false;
+    HBITMAP dib = nullptr;
+    void* bits = nullptr;
+};
+static CanvasBitmapCache g_canvasCache;
+
+static void EnsureCanvasBitmap(HDC hdc) {
+    pr::Image* img = g.image.get();
+    if (!img) return;
+    if (g_canvasCache.image == img && g_canvasCache.revision == img->revision() &&
+        g_canvasCache.w == img->width() && g_canvasCache.h == img->height() && g_canvasCache.dib)
+        return;
+    if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
+    g_canvasCache = CanvasBitmapCache{};
+    g_canvasCache.image = img;
+    g_canvasCache.revision = img->revision();
+    g_canvasCache.w = img->width();
+    g_canvasCache.h = img->height();
+    g_canvasCache.hasAlpha = img->HasTransparentPixels();
+
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = w;
-    info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biWidth = img->width();
+    info.bmiHeader.biHeight = -img->height();
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     info.bmiHeader.biCompression = BI_RGB;
-    std::vector<uint8_t> prem(static_cast<size_t>(w) * h * 4);
-    const uint8_t* src = reinterpret_cast<const uint8_t*>(g.image->Bitmap());
-    for (size_t i = 0, n = prem.size() / 4; i < n; ++i) {
-        const uint8_t a = src[i*4+3];
-        prem[i*4+0] = static_cast<uint8_t>((src[i*4+0] * a + 127) / 255);
-        prem[i*4+1] = static_cast<uint8_t>((src[i*4+1] * a + 127) / 255);
-        prem[i*4+2] = static_cast<uint8_t>((src[i*4+2] * a + 127) / 255);
-        prem[i*4+3] = a;
-    }
     HDC mem = CreateCompatibleDC(hdc);
-    void* bits = nullptr;
-    HBITMAP dib = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (dib && bits) {
-        memcpy(bits, prem.data(), prem.size());
-        HGDIOBJ old = SelectObject(mem, dib);
-        BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        AlphaBlend(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, bf);
-        SelectObject(mem, old);
-    }
-    if (dib) DeleteObject(dib);
+    g_canvasCache.dib = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &g_canvasCache.bits,
+                                         nullptr, 0);
     DeleteDC(mem);
+    if (!g_canvasCache.dib || !g_canvasCache.bits) return;
+
+    const std::size_t count = static_cast<std::size_t>(img->width()) * img->height() * 4u;
+    if (!g_canvasCache.hasAlpha) {
+        // Opaque image: one bulk copy, no per-pixel premultiply.
+        std::memcpy(g_canvasCache.bits, img->Bitmap(), count);
+        return;
+    }
+    const std::uint8_t* src = reinterpret_cast<const std::uint8_t*>(img->Bitmap());
+    std::uint8_t* dst = static_cast<std::uint8_t*>(g_canvasCache.bits);
+    for (std::size_t i = 0; i < count; i += 4) {
+        const std::uint8_t a = src[i + 3];
+        dst[i] = static_cast<std::uint8_t>((src[i] * a + 127) / 255);
+        dst[i + 1] = static_cast<std::uint8_t>((src[i + 1] * a + 127) / 255);
+        dst[i + 2] = static_cast<std::uint8_t>((src[i + 2] * a + 127) / 255);
+        dst[i + 3] = a;
+    }
+}
+
+void DrawCanvas(HDC hdc, const RECT& canvas) {
+    const int w = g.image->width();
+    const int h = g.image->height();
+    const int dw = w * g.zoom, dh = h * g.zoom;
+    EnsureCanvasBitmap(hdc);
+
+    if (g_canvasCache.hasAlpha) {
+        // One pattern fill replaces the previous thousands of tile brushes.
+        static HBRUSH checker = nullptr;
+        if (!checker) {
+            BITMAPINFO ci{};
+            ci.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            ci.bmiHeader.biWidth = 16; ci.bmiHeader.biHeight = -16;
+            ci.bmiHeader.biPlanes = 1; ci.bmiHeader.biBitCount = 32;
+            ci.bmiHeader.biCompression = BI_RGB;
+            HDC tmp = CreateCompatibleDC(hdc);
+            void* tileBits = nullptr;
+            HBITMAP tile = CreateDIBSection(tmp, &ci, DIB_RGB_COLORS, &tileBits, nullptr, 0);
+            if (tile && tileBits) {
+                auto* px = static_cast<std::uint32_t*>(tileBits);
+                for (int y = 0; y < 16; ++y)
+                    for (int x = 0; x < 16; ++x)
+                        px[y * 16 + x] = ((x / 8 + y / 8) % 2 == 0)
+                                             ? RGB(255, 255, 255) : RGB(204, 204, 204);
+                checker = CreatePatternBrush(tile);
+            }
+            if (tile) DeleteObject(tile);
+            DeleteDC(tmp);
+        }
+        RECT full{canvas.left, canvas.top, canvas.left + dw, canvas.top + dh};
+        if (checker) FillRect(hdc, &full, checker);
+    }
+
+    if (g_canvasCache.dib) {
+        HDC mem = CreateCompatibleDC(hdc);
+        HGDIOBJ old = SelectObject(mem, g_canvasCache.dib);
+        if (g_canvasCache.hasAlpha) {
+            BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+            AlphaBlend(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, bf);
+        } else {
+            StretchBlt(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, SRCCOPY);
+        }
+        SelectObject(mem, old);
+        DeleteDC(mem);
+    }
 
     if (g.showGrid && g.zoom >= 4) {
         HPEN grid = CreatePen(PS_SOLID, 1, RGB(190, 190, 190));
@@ -2975,6 +3035,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
+            g_canvasCache.dib = nullptr;
             if (g_hwndTip) DestroyWindow(g_hwndTip);
             PostQuitMessage(0);
             return 0;

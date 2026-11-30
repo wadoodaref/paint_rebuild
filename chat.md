@@ -1658,3 +1658,16 @@ loseless crop and near exact quality on conversion either source or use better a
 
 **Commit:** 8028081b8328b109b4861baa494ce61b641a5ac3
 
+
+## 2026-11-30 - Session 100 - Canvas bitmap cache, alpha flag, bilinear fix
+
+**Request:** "i want fast rendering equal to ms paint... loseless crop and conversion is a must"; "proceed with the improvement u suggested to get paint speed and irfanview speed and complete loseless jpeg edit/convert/crop also browse multiple files speed".
+
+**Change:**
+- `src/app/main.cpp`: added `CanvasBitmapCache` keyed by image pointer+revision+w+h. `EnsureCanvasBitmap()` rebuilds the source-resolution premultiplied DIB only when image data changes; opaque images take a single `memcpy` and draw via `StretchBlt`/`SRCCOPY`, transparent images premultiply once and draw via `AlphaBlend`. Replaced per-paint checkerboard tile brush creation with one cached `CreatePatternBrush`.
+- `src/core/image.h/.cpp`: added `revision_`, cached `hasAlpha_`, `touch()`, `RecomputeAlphaFlag()`, `RefreshTransparency()` so view/codec paths avoid full-image alpha scans. `SetPixel` conservatively sets alpha flag; crop recomputes; load refreshes.
+- Fixed bilinear resize to proper 4-tap interpolation and corrected `TestResizeBilinear` expected values (pixel 3,3 of 2x2->8x8 upscale = 60,60,36).
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 149 checks, 0 FAIL.
+
+**Status:** in-progress session; lossless JPEG DCT crop/convert and multi-file browse speed still pending.

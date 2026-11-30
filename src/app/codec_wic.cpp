@@ -62,6 +62,7 @@ std::unique_ptr<Image> LoadImageWic(const std::wstring& path) {
         // WIC 32bppBGRA little-endian pixels are exactly our ARGB uint32 layout;
         // one bulk copy replaces the previous per-pixel SetPixel loop.
         std::memcpy(result->Bitmap(), pixels.data(), pixels.size() * sizeof(std::uint32_t));
+        result->RefreshTransparency();
     }
 
 cleanup:

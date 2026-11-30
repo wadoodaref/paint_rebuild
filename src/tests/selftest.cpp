@@ -465,6 +465,24 @@ static void TestCropLossless() {
     CHECK(exact);  // crop must be a lossless pixel copy, not a re-encode
 }
 
+static void TestResizeBilinear() {
+    // Up-scaling a 2x2 block by 4 uses a proper 4-tap bilinear. For pixel
+    // (3,3): sx=sy=(3.5)*2/8-0.5 = 0.375, so fx=fy=0.375.
+    // R = 0*0.625+255*0.375 = 95.625 (top), 0 (bottom) -> 59.77 -> 60
+    // G = 0 (top), 255*0.625 = 159.375 (bottom) -> 59.77 -> 60
+    // B = 0 (top), 255*0.375 = 95.625 (bottom) -> 35.86 -> 36
+    auto img = Image::Create(Size{2, 2});
+    img->SetPixel(Point{0, 0}, MakeColor(0, 0, 0, 255));
+    img->SetPixel(Point{1, 0}, MakeColor(255, 0, 0, 255));
+    img->SetPixel(Point{0, 1}, MakeColor(0, 255, 0, 255));
+    img->SetPixel(Point{1, 1}, MakeColor(0, 0, 255, 255));
+    CHECK(img->Resize(Size{8, 8}, ResizeMode::Bilinear, ResizeDirection::Both));
+    const Color mid = img->GetPixel(Point{3, 3});
+    CHECK(std::abs(static_cast<int>(Red(mid)) - 60) <= 2);
+    CHECK(std::abs(static_cast<int>(Green(mid)) - 60) <= 2);
+    CHECK(std::abs(static_cast<int>(Blue(mid)) - 36) <= 2);
+}
+
 static void TestPointInPolygon() {
     const std::vector<Point> diamond = {
         Point{10, 0}, Point{20, 10}, Point{10, 20}, Point{0, 10}};
@@ -486,6 +504,7 @@ int main() {
     TestInvertSelection();
     TestPointInPolygon();
     TestCropLossless();
+    TestResizeBilinear();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();

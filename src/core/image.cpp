@@ -38,7 +38,8 @@ Image::Image(const Size& size) : Image(size, kCanvasBackground) {}
 Image::Image(const Size& size, Color background)
     : size_{std::max(0, size.w), std::max(0, size.h)},
       pixels_(static_cast<std::size_t>(size_.w) * static_cast<std::size_t>(size_.h),
-              background.argb) {}
+              background.argb),
+      hasAlpha_(Alpha(background) < 255) {}
 
 Color Image::GetPixel(const Point& p) const {
     if (p.x < 0 || p.y < 0 || p.x >= size_.w || p.y >= size_.h) return Color{0};
@@ -48,10 +49,14 @@ Color Image::GetPixel(const Point& p) const {
 void Image::SetPixel(const Point& p, Color c) {
     if (p.x < 0 || p.y < 0 || p.x >= size_.w || p.y >= size_.h) return;
     pixels_[static_cast<std::size_t>(p.y) * size_.w + p.x] = c.argb;
+    if (Alpha(c) < 255) hasAlpha_ = true;  // conservative: once true stays true
+    touch();
 }
 
 void Image::Clear(Color background) {
     std::fill(pixels_.begin(), pixels_.end(), background.argb);
+    hasAlpha_ = Alpha(background) < 255;
+    touch();
 }
 
 void Image::FillRect(const Rect& rect, Color c) {
@@ -62,6 +67,7 @@ void Image::FillRect(const Rect& rect, Color c) {
 }
 
 void Image::Blit(const Image& source, const Point& destination, bool transparent, Color key) {
+    touch();
     const Rect clip{0, 0, size_.w, size_.h};
     const std::uint32_t keyRgb = key.argb & 0x00FFFFFFu;
     for (int y = 0; y < source.height(); ++y) {
@@ -73,11 +79,13 @@ void Image::Blit(const Image& source, const Point& destination, bool transparent
             SetPixel(to, BlendOver(GetPixel(to), src));
         }
     }
+    if (source.HasTransparentPixels()) hasAlpha_ = true;
 }
 
 bool Image::Crop(const Rect& rect) {
     Rect r = Intersect(NormalizeRect(rect), Rect{0, 0, size_.w, size_.h});
     if (Empty(r)) return false;
+    touch();
     std::vector<std::uint32_t> cropped(static_cast<std::size_t>(r.w) * r.h);
     for (int y = 0; y < r.h; ++y) {
         for (int x = 0; x < r.w; ++x) {
@@ -87,6 +95,7 @@ bool Image::Crop(const Rect& rect) {
     }
     size_ = Size{r.w, r.h};
     pixels_ = std::move(cropped);
+    RecomputeAlphaFlag();
     return true;
 }
 
@@ -95,6 +104,7 @@ bool Image::Resize(const Size& newSize, ResizeMode mode, ResizeDirection directi
     if (direction == ResizeDirection::HorizontalOnly) target.h = size_.h;
     if (direction == ResizeDirection::VerticalOnly) target.w = size_.w;
     if (target.w <= 0 || target.h <= 0 || size_.w <= 0 || size_.h <= 0) return false;
+    touch();
 
     Image result(target, kCanvasBackground);
     for (int y = 0; y < target.h; ++y) {
@@ -113,13 +123,22 @@ bool Image::Resize(const Size& newSize, ResizeMode mode, ResizeDirection directi
                 const int y1 = Clamp(y0 + 1, 0, size_.h - 1);
                 const double fx = std::max(0.0, std::min(1.0, sx - x0));
                 const double fy = std::max(0.0, std::min(1.0, sy - y0));
-                const auto lerp = [](int a, int b, double t) {
-                    return static_cast<std::uint8_t>(std::lround(a + (b - a) * t));
+                const Color c00 = GetPixel(Point{x0, y0});
+                const Color c10 = GetPixel(Point{x1, y0});
+                const Color c01 = GetPixel(Point{x0, y1});
+                const Color c11 = GetPixel(Point{x1, y1});
+                const auto lerp4 = [&](int a, int b, int cc, int d) {
+                    const double top = a * (1.0 - fx) + b * fx;
+                    const double bottom = cc * (1.0 - fx) + d * fx;
+                    return static_cast<std::uint8_t>(
+                        std::lround(top * (1.0 - fy) + bottom * fy));
                 };
-                c = MakeColor(lerp(Red(GetPixel(Point{x0, y0})), Red(GetPixel(Point{x1, y0})), fx),
-                              lerp(Green(GetPixel(Point{x0, y0})), Green(GetPixel(Point{x0, y1})), fy),
-                              lerp(Blue(GetPixel(Point{x0, y0})), Blue(GetPixel(Point{x1, y1})), fx),
-                              Alpha(GetPixel(Point{x0, y0})));
+                // Proper 4-tap bilinear: the previous version mixed the green
+                // channel vertically with the wrong x column and kept alpha flat.
+                c = MakeColor(lerp4(Red(c00), Red(c10), Red(c01), Red(c11)),
+                              lerp4(Green(c00), Green(c10), Green(c01), Green(c11)),
+                              lerp4(Blue(c00), Blue(c10), Blue(c01), Blue(c11)),
+                              lerp4(Alpha(c00), Alpha(c10), Alpha(c01), Alpha(c11)));
             }
             result.SetPixel(Point{x, y}, c);
         }
@@ -130,6 +149,7 @@ bool Image::Resize(const Size& newSize, ResizeMode mode, ResizeDirection directi
 
 bool Image::Rotate(double radians) {
     if (size_.w <= 0 || size_.h <= 0) return false;
+    touch();
     const auto geometry = ComputeRotatedDestinationSizeAndPoints(size_, radians);
     const Size target = geometry.first;
     if (target.w <= 0 || target.h <= 0) return false;
@@ -164,6 +184,7 @@ bool Image::Rotate(double radians) {
 }
 
 void Image::HorizontalFlip() {
+    touch();
     for (int y = 0; y < size_.h; ++y) {
         for (int x = 0; x < size_.w / 2; ++x) {
             const Color a = GetPixel(Point{x, y});
@@ -174,6 +195,7 @@ void Image::HorizontalFlip() {
 }
 
 void Image::VerticalFlip() {
+    touch();
     for (int y = 0; y < size_.h / 2; ++y) {
         for (int x = 0; x < size_.w; ++x) {
             const Color a = GetPixel(Point{x, y});
@@ -185,6 +207,7 @@ void Image::VerticalFlip() {
 
 bool Image::HorizontalSkew(int degrees) {
     if (!IsValidSkewValue(degrees)) return false;
+    touch();
     Image result(size_, kCanvasBackground);
     const double t = std::tan(ToRadian(static_cast<double>(degrees)));
     const double cy = static_cast<double>(size_.h) / 2.0;
@@ -201,6 +224,7 @@ bool Image::HorizontalSkew(int degrees) {
 
 bool Image::VerticalSkew(int degrees) {
     if (!IsValidSkewValue(degrees)) return false;
+    touch();
     Image result(size_, kCanvasBackground);
     const double t = std::tan(ToRadian(static_cast<double>(degrees)));
     const double cx = static_cast<double>(size_.w) / 2.0;
@@ -216,14 +240,22 @@ bool Image::VerticalSkew(int degrees) {
 }
 
 void Image::InvertColors() {
+    touch();
     for (auto& pixel : pixels_) pixel = Invert(Color{pixel}).argb;
 }
 
-bool Image::HasTransparentPixels() const {
+void Image::RecomputeAlphaFlag() {
+    hasAlpha_ = false;
     for (const auto pixel : pixels_) {
-        if (Alpha(Color{pixel}) < 255) return true;
+        if (Alpha(Color{pixel}) < 255) {
+            hasAlpha_ = true;
+            return;
+        }
     }
-    return false;
+}
+
+bool Image::HasTransparentPixels() const {
+    return hasAlpha_;  // maintained eagerly; no per-frame full-image scan
 }
 
 }  // namespace pr

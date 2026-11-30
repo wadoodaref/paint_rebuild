@@ -36,6 +36,7 @@ public:
     const std::uint32_t* Bitmap() const { return pixels_.data(); }
 
     Color GetPixel(const Point& p) const;
+    std::uint64_t revision() const { return revision_; }
     void SetPixel(const Point& p, Color c);
     void Clear(Color background);
     void FillRect(const Rect& rect, Color c);
@@ -49,11 +50,16 @@ public:
     bool HorizontalSkew(int degrees);
     bool VerticalSkew(int degrees);
     void InvertColors();
-    bool HasTransparentPixels() const;
+    bool HasTransparentPixels() const;  // cached flag, no per-frame scan
+    void RefreshTransparency() { RecomputeAlphaFlag(); }
 
 private:
     Size size_;
     std::vector<std::uint32_t> pixels_;
+    std::uint64_t revision_ = 0;
+    bool hasAlpha_ = false;
+    void touch() { ++revision_; }
+    void RecomputeAlphaFlag();
 };
 
 inline double NormalizeAngle(double radians) {
