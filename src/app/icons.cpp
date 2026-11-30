@@ -107,7 +107,16 @@ void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size) {
 }
 
 void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
-    if (Image* img = GetIconAtSize(fileName, size)) DrawToolIcon(hdc, *img, x, y, size);
+    // Never enlarge a glyph beyond the native size of its source SVG; that is
+    // what makes some icons look bigger than the original app's.
+    Image* base = GetIcon(fileName);
+    if (!base) return;
+    const int target = std::min(size, base->width());
+    Image* img = (target == size) ? base : GetIconAtSize(fileName, target);
+    if (!img) img = base;
+    const int ox = x + (size - target) / 2;
+    const int oy = y + (size - target) / 2;
+    DrawToolIcon(hdc, *img, ox, oy, target);
 }
 
 }  // namespace pr

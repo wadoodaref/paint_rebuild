@@ -1579,3 +1579,27 @@ HANDOFF now reference v8 (v7 kept as history); the v8 rules file is committed.
 
 **Commit:** 8642bde
 
+## 2026-11-30 - Session 96 - Single tab row, native icon sizes, round swatches
+
+**Request:** "icons sizes different from source, colors in circles irregular,
+2 menus above ribbon, remove upper useless menu and keep the tab above ribbon,
+copy icons faithfully"; then "some icons larger than source revise carefully".
+
+**Change:**
+- Removed the separate File/Edit/View/Image/Help row above the ribbon
+  (`kMenuBarHeight = 0`). The tab row now contains an accented File tab,
+  Home/Image/View/Text tabs and a Menu button at the right; File opens the File
+  popup and Menu opens Edit/View/Image/Help submenus, so no commands were lost.
+- `make_icons_exact.py` now renders each vendored Paint SVG at its own
+  viewBox size (16/18/24 px) instead of forcing 24 px, and emits only smaller
+  exact variants. `DrawIconAtSize` clamps drawing to the icon's native size and
+  centres it, so glyphs are never enlarged beyond the source asset.
+- Palette swatches are drawn from a square centre-based bounding box, so they
+  remain true circles after command-bar scaling.
+
+**Verification:** MinGW build 0 warnings/0 errors; `pr_selftest.exe` 142 checks,
+0 FAIL; `PrintWindow` screenshot confirms one tab row, native-size icons and
+round palette circles.
+
+**Commit:** (pending)
+

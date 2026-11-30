@@ -39,7 +39,7 @@ namespace {
 // grouped sections, left vertical sliders, bottom status bar.  Excluded from
 // the reference layout: Copilot, Layers, BG removal, Share, sign-in (cloud/AI).
 constexpr int kCommandBarHeight = 108;
-constexpr int kMenuBarHeight = 26;
+constexpr int kMenuBarHeight = 0;  // no separate menu row; tabs start at client top
 constexpr int kRibbonTabHeight = 30;
 constexpr int kRibbonChromeHeight = kMenuBarHeight + kRibbonTabHeight;
 constexpr int kStatusHeight = 32;
@@ -995,21 +995,24 @@ CommandLayout BuildCommandLayout() {
     return L;
 }
 
-RECT MenuItemRect(int index) {
-    const int left = 8 + index * 50;
-    return RECT{left, 0, left + 46, kMenuBarHeight};
+RECT FileTabRect() {
+    return RECT{8, kMenuBarHeight, 72, kMenuBarHeight + kRibbonTabHeight};
 }
 RECT HomeTabRect() {
-    return RECT{8, kMenuBarHeight, 80, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{76, kMenuBarHeight, 148, kMenuBarHeight + kRibbonTabHeight};
 }
 RECT ImageTabRect() {
-    return RECT{84, kMenuBarHeight, 156, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{152, kMenuBarHeight, 224, kMenuBarHeight + kRibbonTabHeight};
 }
 RECT ViewTabRect() {
-    return RECT{160, kMenuBarHeight, 232, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{228, kMenuBarHeight, 300, kMenuBarHeight + kRibbonTabHeight};
 }
 RECT TextTabRect() {
-    return RECT{236, kMenuBarHeight, 308, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{304, kMenuBarHeight, 376, kMenuBarHeight + kRibbonTabHeight};
+}
+RECT MenuButtonRect(const RECT& client) {
+    return RECT{client.right - 76, kMenuBarHeight, client.right - 8,
+                kMenuBarHeight + kRibbonTabHeight};
 }
 
 void DrawRibbonTabs(HDC hdc) {
@@ -1019,24 +1022,6 @@ void DrawRibbonTabs(HDC hdc) {
                          ui_theme::kSurfaceTop, ui_theme::kSurface);
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
-
-    // Fluent custom menu bar replaces the classic Win32 menu strip.
-    static const wchar_t* kMenuLabels[] = {L"File", L"Edit", L"View", L"Image", L"Help"};
-    for (int i = 0; i < 5; ++i) {
-        const RECT r = MenuItemRect(i);
-        if (i == 0) {  // Word/Office-style accented File tab
-            HBRUSH br = CreateSolidBrush(ui_theme::kSliderFill);
-            FillRect(hdc, const_cast<RECT*>(&r), br);
-            DeleteObject(br);
-        } else if (i == g_hoverMenu) {
-            HBRUSH br = CreateSolidBrush(ui_theme::kBtnHover);
-            FillRect(hdc, const_cast<RECT*>(&r), br);
-            DeleteObject(br);
-        }
-        SetTextColor(hdc, i == 0 ? RGB(255, 255, 255) : ui_theme::kTextPrimary);
-        DrawTextW(hdc, kMenuLabels[i], -1, const_cast<RECT*>(&r),
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    }
 
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active) {
         COLORREF fill = active ? ui_theme::kSurface : ui_theme::kSurfaceTop;
@@ -1058,15 +1043,37 @@ void DrawRibbonTabs(HDC hdc) {
         SetTextColor(hdc, active ? ui_theme::kTextPrimary : ui_theme::kGroupText);
         DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     };
+    // Word-style File tab and a Menu button live in the same tab row; the
+    // separate menu strip above the ribbon is gone.
+    const RECT fileRect = FileTabRect();
+    HBRUSH fbr = CreateSolidBrush(ui_theme::kSliderFill);
+    HRGN frnd = CreateRoundRectRgn(fileRect.left, fileRect.top, fileRect.right,
+                                   fileRect.bottom + 8, 6, 6);
+    HRGN fstrip = CreateRectRgn(0, kMenuBarHeight, client.right, kRibbonChromeHeight);
+    IntersectRgn(frnd, frnd, fstrip);
+    FillRgn(hdc, frnd, fbr);
+    DeleteObject(fstrip);
+    DeleteObject(frnd);
+    DeleteObject(fbr);
+    SetTextColor(hdc, RGB(255, 255, 255));
+    DrawTextW(hdc, L"File", -1, const_cast<RECT*>(&fileRect),
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
     drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0);
     drawTab(ImageTabRect(), L"Image", g_activeRibbonTab == 1);
     drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 2);
     drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3);
 
+    const RECT menuRect = MenuButtonRect(client);
+    HBRUSH mbr = CreateSolidBrush(g_hoverMenu == 9 ? ui_theme::kBtnHover : ui_theme::kSurfaceTop);
+    FillRect(hdc, const_cast<RECT*>(&menuRect), mbr);
+    DeleteObject(mbr);
+    SetTextColor(hdc, ui_theme::kTextPrimary);
+    DrawTextW(hdc, L"Menu \u2261", -1, const_cast<RECT*>(&menuRect),
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
-    MoveToEx(hdc, 0, kMenuBarHeight - 1, nullptr);
-    LineTo(hdc, client.right, kMenuBarHeight - 1);
     MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
     LineTo(hdc, client.right, kRibbonChromeHeight - 1);
     SelectObject(hdc, old);
@@ -1176,7 +1183,14 @@ void DrawCommandBar(HDC hdc) {
 
     const Color activeCol = (g_activeColorSlot == 1) ? g.foreground : g.background;
     for (int i = 0; i < 20 && i < static_cast<int>(L.palette.size()); ++i) {
-        RECT r = L.palette[i];
+        const RECT r = L.palette[i];
+        // Build a square bounding box from the centre so the swatch is a true
+        // circle even after the command bar is scaled to a narrow window.
+        const int cx = (r.left + r.right) / 2;
+        const int cy = (r.top + r.bottom) / 2;
+        const int d = std::min(r.right - r.left, r.bottom - r.top);
+        if (d < 8) continue;
+        const RECT circle{cx - d / 2, cy - d / 2, cx - d / 2 + d, cy - d / 2 + d};
         Color c = palette::Paint11Colors[i];
         const bool match = (Red(c) == Red(activeCol) && Green(c) == Green(activeCol) &&
                             Blue(c) == Blue(activeCol));
@@ -1186,7 +1200,7 @@ void DrawCommandBar(HDC hdc) {
                                   match ? ui_theme::kSliderFill : ui_theme::kDisabledText);
             HGDIOBJ op = SelectObject(hdc, ring);
             HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-            Ellipse(hdc, r.left - 2, r.top - 2, r.right + 2, r.bottom + 2);
+            Ellipse(hdc, circle.left - 2, circle.top - 2, circle.right + 2, circle.bottom + 2);
             SelectObject(hdc, ob);
             SelectObject(hdc, op);
             DeleteObject(ring);
@@ -1195,7 +1209,7 @@ void DrawCommandBar(HDC hdc) {
         HGDIOBJ oldB = SelectObject(hdc, cb);
         HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSwatchOutline);
         HGDIOBJ oldP = SelectObject(hdc, pen);
-        Ellipse(hdc, r.left, r.top, r.right, r.bottom);
+        Ellipse(hdc, circle.left, circle.top, circle.right, circle.bottom);
         SelectObject(hdc, oldP);
         SelectObject(hdc, oldB);
         DeleteObject(pen);
@@ -1589,19 +1603,30 @@ void DoCommand(WORD id);
 
 bool HandleRibbonTabClick(int x, int y) {
     if (y >= kRibbonChromeHeight) return false;
-    if (y < kMenuBarHeight) {
-        for (int i = 0; i < 5; ++i) {
-            if (HitRect(MenuItemRect(i), x, y) && g_mainMenu) {
-                HMENU popup = GetSubMenu(g_mainMenu, i);
-                if (popup) {
-                    POINT screen{x, y};
-                    ClientToScreen(g.hwnd, &screen);
-                    TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
-                                     screen.x, screen.y + 8, g.hwnd, nullptr);
-                }
-                return true;
-            }
+    RECT client{};
+    GetClientRect(g.hwnd, &client);
+    if (g_mainMenu && HitRect(FileTabRect(), x, y)) {
+        HMENU popup = GetSubMenu(g_mainMenu, 0);
+        if (popup) {
+            POINT screen{x, y};
+            ClientToScreen(g.hwnd, &screen);
+            TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
+                             screen.x, screen.y + kRibbonTabHeight, g.hwnd, nullptr);
         }
+        return true;
+    }
+    if (g_mainMenu && HitRect(MenuButtonRect(client), x, y)) {
+        HMENU popup = CreatePopupMenu();
+        static const wchar_t* names[] = {L"Edit", L"View", L"Image", L"Help"};
+        for (int i = 0; i < 4; ++i) {
+            HMENU sub = GetSubMenu(g_mainMenu, i + 1);
+            if (sub) AppendMenuW(popup, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), names[i]);
+        }
+        POINT screen{x, y};
+        ClientToScreen(g.hwnd, &screen);
+        TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
+                         screen.x, screen.y + kRibbonTabHeight, g.hwnd, nullptr);
+        DestroyMenu(popup);
         return true;
     }
     const RECT tabRects[] = {HomeTabRect(), ImageTabRect(), ViewTabRect(), TextTabRect()};
@@ -2682,10 +2707,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
             UpdateHover(x, y);
             int newHoverMenu = -1;
-            if (y < kMenuBarHeight) {
-                for (int i = 0; i < 5; ++i)
-                    if (HitRect(MenuItemRect(i), x, y)) newHoverMenu = i;
-            }
+            RECT menuClient{};
+            GetClientRect(hwnd, &menuClient);
+            if (y < kRibbonChromeHeight && HitRect(MenuButtonRect(menuClient), x, y))
+                newHoverMenu = 9;
             if (newHoverMenu != g_hoverMenu) {
                 g_hoverMenu = newHoverMenu;
                 InvalidateRect(hwnd, nullptr, FALSE);

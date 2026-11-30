@@ -189,6 +189,12 @@ come from the sibling rebuilds with owner permission. All are re-rendered at
 the exact sizes the shell draws (16/18/20/24 px) by `make_icons_exact.py` and
 `make_qat_icons.py`, eliminating GDI downscaling blur.
 
+**Source icon sizing / palette geometry (2026-11-30):** vendored SVGs declare
+native 16/18/24 px viewBoxes; icons are now rendered at that native size and
+the shell clamps draw size to it (no enlargement). Palette swatches use a
+square centre-based box so they remain circles under command-bar scaling. The
+separate menu strip was removed; File and Menu live in the tab row.
+
 **Sibling asset wiring (2026-11-30):** all applicable `ppt_*.png` and
 `office_*`/`ms_*` glyphs are now rendered at the exact sizes the shell draws
 and wired to commands (Text colour, opacity/tolerance sliders, Flip/Rotate,
