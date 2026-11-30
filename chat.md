@@ -1746,3 +1746,11 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tools/tool.h/.cpp`: `CPaintTool::OnCancel` clears selection; `SelectionTool`/`FreeFormSelectionTool` override OnCancel to clear inverted/points.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 111 - Transparent canvas and workflow fixes
+
+**Change:**
+- `src/app/main.cpp`: added Transparent canvas toggle (313) in Image menu/ribbon; New/Clear respect transparent mode; toggle converts background/transparent pixels via WholeImageOperation.
+- WholeImageOperation now clears active selection after image-changing operations.
+- Shortcut: Ctrl+Shift+X crops selection.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.

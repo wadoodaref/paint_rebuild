@@ -170,6 +170,7 @@ AppState g;
 ShapeKind g_shapeKind = ShapeKind::Rectangle;
 bool g_shapeFilled = false;
 bool g_transparentSelection = false;
+bool g_transparentCanvas = false;
 ShapeBrushStyle g_outlineStyle = ShapeBrushStyle::Color;
 ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
@@ -381,7 +382,7 @@ void RebuildTool() {
 
 void NewDocument(int width, int height) {
     FinishTextEditor(false);
-    g.image = Image::Create(Size{width, height});
+    g.image = Image::Create(Size{width, height}, g_transparentCanvas ? MakeColor(0, 0, 0, 0) : MakeColor(255, 255, 255, 255));
     g.stock.Clear();
     g.filePath.clear();
     g.cursorX = g.cursorY = -1;
@@ -433,6 +434,7 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
     mutate(*g.image);
     auto after = std::make_unique<Image>(*g.image);
     g.stock.Commit(std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after)));
+    if (g.tool) g.tool->OnCancel();
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
@@ -961,7 +963,8 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 148, top + 4, 64, 72, 405, L"Resize", "resize.png");
         addBtn(x + 216, top + 4, 64, 72, 400, L"Invert", "ms_palette.png");
         addBtn(x + 284, top + 4, 76, 72, 404, L"Properties", "ppt_show.png");
-        x += 368;
+        addBtn(x + 364, top + 4, 88, 72, 313, L"Transparent", "ppt_show_hide.png", g_transparentCanvas);
+        x += 460;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
     }
@@ -1937,6 +1940,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 111: return L"Previous file (PgUp)";
         case 311: return L"Fit to window";
         case 312: return L"Status bar";
+        case 313: return L"Transparent canvas";
         case 200: return L"Undo (Ctrl+Z)";
         case 201: return L"Redo (Ctrl+Y)";
         case 202: return L"Cut (Ctrl+X)";
@@ -2362,6 +2366,27 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
+    if (id == 313) {
+        g_transparentCanvas = !g_transparentCanvas;
+        if (HMENU m = g_mainMenu)
+            CheckMenuItem(m, 313, MF_BYCOMMAND | (g_transparentCanvas ? MF_CHECKED : MF_UNCHECKED));
+        // Convert current background pixels to transparent/opaque for immediate feedback.
+        const Color bg = g.background;
+        WholeImageOperation(OperationKind::FillRectangle, [&](Image& image) {
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x) {
+                    const Color c = image.GetPixel(Point{x, y});
+                    if (g_transparentCanvas) {
+                        if (Red(c) == Red(bg) && Green(c) == Green(bg) && Blue(c) == Blue(bg) && Alpha(c) == 255)
+                            image.SetPixel(Point{x, y}, MakeColor(Red(bg), Green(bg), Blue(bg), 0));
+                    } else {
+                        if (Alpha(c) == 0)
+                            image.SetPixel(Point{x, y}, MakeColor(Red(bg), Green(bg), Blue(bg), 255));
+                    }
+                }
+        });
+        return;
+    }
     if (id == 9001) {
         int curT = 1; g.attributes.GetValue(1, curT);
         HMENU m = CreatePopupMenu();
@@ -2723,7 +2748,7 @@ void DoCommand(WORD id) {
             break;
         case 205:
             WholeImageOperation(OperationKind::Clear, [&](Image& image) {
-                image.Clear(g.background);
+                image.Clear(g_transparentCanvas ? MakeColor(0, 0, 0, 0) : g.background);
             });
             break;
         case 206: {
@@ -2999,6 +3024,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(imageMenu, MF_STRING, 402, L"Flip &Vertical");
             AppendMenuW(imageMenu, MF_STRING, 403, L"Rotate &90°");
             AppendMenuW(imageMenu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(imageMenu, MF_STRING, 313, L"Transparent &canvas");
             AppendMenuW(imageMenu, MF_STRING, 404, L"Image &Properties...");
             AppendMenuW(imageMenu, MF_STRING, 405, L"&Resize and skew...");
             AppendMenuW(imageMenu, MF_STRING, 406, L"Flip / &Rotate...");
@@ -3387,7 +3413,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 switch (wParam) {
                     case 'Z': DoCommand(200); return 0;
                     case 'Y': DoCommand(201); return 0;
-                    case 'X': DoCommand(202); return 0;
+                    case 'X': DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 407 : 202); return 0;
                     case 'C': DoCommand(203); return 0;
                     case 'V': DoCommand(204); return 0;
                     case 'A': DoCommand(206); return 0;
