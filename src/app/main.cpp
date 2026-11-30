@@ -50,10 +50,11 @@ constexpr int kMenuBarHeight = 0;  // no separate menu row; tabs start at client
 constexpr int kRibbonTabHeight = 30;
 constexpr int kRibbonChromeHeight = kMenuBarHeight + kRibbonTabHeight;
 constexpr int kStatusHeight = 32;
-constexpr int kLeftPanelWidth = 52;
+constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/tolerance in ribbon
 constexpr int kRulerSize = 20;
 
 bool g_commandBarVisible = true;
+bool g_statusBarVisible = true;
 int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text
 HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
@@ -373,12 +374,13 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
 int CommandBarHeight() {
     return kRibbonChromeHeight + (g_commandBarVisible ? kCommandBarHeight : 0);
 }
+int StatusBarHeight() { return g_statusBarVisible ? kStatusHeight : 0; }
 
 RECT WorkspaceRect() {
     RECT client;
     GetClientRect(g.hwnd, &client);
     return RECT{kLeftPanelWidth, CommandBarHeight(), client.right,
-                std::max<LONG>(CommandBarHeight(), client.bottom - kStatusHeight)};
+                std::max<LONG>(CommandBarHeight(), client.bottom - StatusBarHeight())};
 }
 
 RECT ViewportRect() {
@@ -912,7 +914,7 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "ppt_pages.png", IsThumbnailVisible());
         addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "ppt_screenshot.png");
         addBtn(x + 344, top + 4, 72, 34, 311, L"Fit to window", "fit_window.png");
-        addBtn(x + 344, top + 42, 72, 34, 100, L"New", "ppt_new_window.png");
+        addBtn(x + 344, top + 42, 72, 34, 312, L"Status bar", "ppt_show.png", g_statusBarVisible);
         x += 420;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
@@ -1024,6 +1026,10 @@ CommandLayout BuildCommandLayout() {
         const int sizeLeft = x;
         addBtn(x + 4, top + 4, 48, 72, 9003, L"Size", "ms_size.png", false, true);
         x += 56;
+        if (g.toolKind == PaintToolKind::FloodFill) {
+            addBtn(x + 4, top + 4, 64, 72, 9007, L"Tolerance", "ms_tolerance.png", false, true);
+            x += 72;
+        }
         L.groups.push_back({L"Size", sizeLeft, x});
         x += 6;
     }
@@ -1313,7 +1319,7 @@ LeftSliderGeom GetLeftSliderGeom() {
     RECT client;
     GetClientRect(g.hwnd, &client);
     const int top = CommandBarHeight();
-    const int bottom = std::max<LONG>(top + 120, client.bottom - kStatusHeight);
+    const int bottom = std::max<LONG>(top + 120, client.bottom - StatusBarHeight());
     const int avail = bottom - top;
     LeftSliderGeom G;
     G.sx = kLeftPanelWidth / 2;
@@ -1385,10 +1391,11 @@ void DrawVerticalSlider(HDC hdc, int cx, int y1, int y2, double frac) {
 }
 
 void DrawLeftPanel(HDC hdc) {
+    if (kLeftPanelWidth <= 0) return;
     RECT client;
     GetClientRect(g.hwnd, &client);
     const int top = CommandBarHeight();
-    const int bottom = client.bottom - kStatusHeight;
+    const int bottom = client.bottom - StatusBarHeight();
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hGroupFont);
     FillVerticalGradient(hdc, RECT{0, top, kLeftPanelWidth, bottom},
                          ui_theme::kSurfaceTop, ui_theme::kSurface);
@@ -1444,7 +1451,7 @@ struct StatusGeom {
 };
 
 StatusGeom GetStatusGeom(const RECT& client) {
-    const int zy = client.bottom - kStatusHeight + 4;
+    const int zy = client.bottom - StatusBarHeight() + 4;
     StatusGeom S;
     S.fit = RECT{client.right - 310, zy, client.right - 282, zy + 24};
     S.pct = RECT{client.right - 278, zy, client.right - 230, zy + 24};
@@ -1455,9 +1462,10 @@ StatusGeom GetStatusGeom(const RECT& client) {
 }
 
 void DrawStatus(HDC hdc) {
+    if (!g_statusBarVisible) return;
     RECT client;
     GetClientRect(g.hwnd, &client);
-    const int top = client.bottom - kStatusHeight;
+    const int top = client.bottom - StatusBarHeight();
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hStatusFont);
     FillVerticalGradient(hdc, RECT{0, top, client.right, client.bottom},
                          ui_theme::kStatusTop, ui_theme::kStatusBg);
@@ -1795,7 +1803,7 @@ bool HandleLeftPanelClick(int x, int y) {
     RECT client;
     GetClientRect(g.hwnd, &client);
     const int top = CommandBarHeight();
-    if (y < top || y >= client.bottom - kStatusHeight) return false;
+    if (y < top || y >= client.bottom - StatusBarHeight()) return false;
     const LeftSliderGeom G = GetLeftSliderGeom();
     if (y >= G.sy1 - 6 && y <= G.sy2 + 6) {
         g_dragControl = 1;
@@ -1830,9 +1838,10 @@ void ApplyZoomSliderX(int x) {
 }
 
 bool HandleStatusBarClick(int x, int y) {
+    if (!g_statusBarVisible) return false;
     RECT client;
     GetClientRect(g.hwnd, &client);
-    const int top = client.bottom - kStatusHeight;
+    const int top = client.bottom - StatusBarHeight();
     if (y < top) return false;
     const StatusGeom S = GetStatusGeom(client);
     if (HitRect(S.fit, x, y)) { DoCommand(311); return true; }
@@ -1861,6 +1870,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
         case 311: return L"Fit to window";
+        case 312: return L"Status bar";
         case 200: return L"Undo (Ctrl+Z)";
         case 201: return L"Redo (Ctrl+Y)";
         case 202: return L"Cut (Ctrl+X)";
@@ -1881,6 +1891,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9001: return L"Outline";
         case 9002: return L"Fill";
         case 9003: return L"Size";
+        case 9007: return L"Tolerance";
         case 9300: return L"Font";
         case 9310: return L"Font size";
         case 9320: return L"Bold";
@@ -1962,7 +1973,7 @@ void UpdateHover(int x, int y) {
     } else {
         RECT client;
         GetClientRect(g.hwnd, &client);
-        if (y >= client.bottom - kStatusHeight) {
+        if (y >= client.bottom - StatusBarHeight()) {
             const StatusGeom S = GetStatusGeom(client);
             if (HitRect(S.fit, x, y)) newStatus = 1;
             else if (HitRect(S.zoomOut, x, y)) newStatus = 2;
@@ -2262,6 +2273,13 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
+    if (id == 312) {
+        g_statusBarVisible = !g_statusBarVisible;
+        if (HMENU m = g_mainMenu)
+            CheckMenuItem(m, 312, MF_BYCOMMAND | (g_statusBarVisible ? MF_CHECKED : MF_UNCHECKED));
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
     if (id == 9001) {
         int curT = 1; g.attributes.GetValue(1, curT);
         HMENU m = CreatePopupMenu();
@@ -2336,6 +2354,8 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_OWNERDRAW, 204, reinterpret_cast<LPCWSTR>(&kMenuPaste));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, 206, L"Select all\tCtrl+A");
+        AppendMenuW(m, MF_STRING, 208, L"Invert selection");
+        AppendMenuW(m, MF_STRING, 210, L"Delete\tDel");
         AppendMenuW(m, MF_STRING, 205, L"Clear image");
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
@@ -2424,6 +2444,20 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 9101) { g.attributes.SetValue(1, sel - 9100); if (g.tool) g.tool->SetThickness(static_cast<unsigned>(sel - 9100)); InvalidateRect(g.hwnd, nullptr, TRUE); }
+        return;
+    }
+    if (id == 9007) {
+        double curTol = 0.0; g.attributes.GetValue(2, curTol);
+        HMENU m = CreatePopupMenu();
+        const int vals[] = {0, 32, 64, 96, 128, 160, 192, 224, 255};
+        for (int v : vals) {
+            wchar_t buf[32]; swprintf(buf, 32, L"%d", v);
+            AppendMenuW(m, MF_STRING | (static_cast<int>(curTol) == v ? MF_CHECKED : 0), 9400 + v, buf);
+        }
+        POINT pt; GetCursorPos(&pt);
+        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        DestroyMenu(m);
+        if (sel >= 9400) { double t = static_cast<double>(sel - 9400); g.attributes.SetValue(2, t); if (g.tool) g.tool->SetTolerance(t); InvalidateRect(g.hwnd, nullptr, TRUE); }
         return;
     }
     if (id == 807) {
@@ -2619,6 +2653,27 @@ void DoCommand(WORD id) {
             }
             if (g.tool) g.tool->InvertSelection();
             InvalidateRect(g.hwnd, nullptr, TRUE);
+            break;
+        }
+        case 210: {
+            const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
+            const bool any = std::any_of(regions.begin(), regions.end(),
+                                         [](const Rect& r) { return r.w > 0 && r.h > 0; });
+            if (any) {
+                WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
+                    auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
+                    if (freeSel && freeSel->Points().size() >= 3) {
+                        const Rect r = freeSel->SelectionRect();
+                        for (int y = r.y; y < r.y + r.h; ++y)
+                            for (int x = r.x; x < r.x + r.w; ++x)
+                                if (PointInPolygon(Point{x, y}, freeSel->Points()))
+                                    image.SetPixel(Point{x, y}, g.background);
+                        return;
+                    }
+                    for (const Rect& r : regions)
+                        if (r.w > 0 && r.h > 0) image.FillRect(r, g.background);
+                });
+            }
             break;
         }
         case 300: g.zoom = 1; InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -2842,6 +2897,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING, 304, L"Show &Grid");
             AppendMenuW(view, MF_STRING, 307, L"Show &Ruler");
             AppendMenuW(view, MF_STRING | MF_CHECKED, 308, L"Show &Command bar");
+            AppendMenuW(view, MF_STRING | MF_CHECKED, 312, L"Show &Status bar");
             AppendMenuW(view, MF_STRING, 309, L"&Full screen");
             AppendMenuW(view, MF_STRING, 310, L"&Thumbnail");
             HMENU imageMenu = CreatePopupMenu();
@@ -3220,6 +3276,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'O': DoCommand(101); return 0;
                     case 'E': DoCommand(404); return 0;
                     case 'W': DoCommand(405); return 0;
+                    case 'P': DoCommand(107); return 0;
                     case 'S':
                         DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 103 : 102);
                         return 0;
@@ -3233,6 +3290,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             } else if (!g_textEdit && wParam == VK_NEXT) {
                 OpenAdjacentFile(1);
+                return 0;
+            } else if (wParam == VK_F11) {
+                ToggleFullScreen(hwnd);
                 return 0;
             } else if (wParam == VK_ESCAPE && g_textEdit) {
                 FinishTextEditor(false);

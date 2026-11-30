@@ -1719,3 +1719,13 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp` - wired Fit to window (311) into View ribbon group, View menu, command tooltip, and status-bar fit button; added Ctrl+E (Image Properties) and Ctrl+W (Resize/Skew) shortcuts.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 107 - Faithful UI/workflow pass
+
+**Change:**
+- Hid left slider panel (`kLeftPanelWidth=0`) for Paint-faithful layout; added Tolerance ribbon dropdown (9007) when Flood Fill is active.
+- Added Status bar toggle (312) in View menu/tab, `g_statusBarVisible`/`StatusBarHeight()`, gated draw/hit-test; View tab "New" replaced by Status bar toggle.
+- Select dropdown (9004): added Invert selection and Delete (210). Added Delete-selection command handler (210).
+- Shortcuts: Ctrl+P print, F11 full screen.
+- Status bar/file-size/zoom layout already present; workspace rect now respects status bar visibility.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
