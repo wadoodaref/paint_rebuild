@@ -365,6 +365,8 @@ const std::array<PaintToolKind, 18> kTools = {
     PaintToolKind::Rectangle, PaintToolKind::Ellipse,
     PaintToolKind::RoundedRectangle, PaintToolKind::Inactive};
 
+static void UpdateRecentFilesMenu();
+
 void RebuildTool() {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
@@ -1997,6 +1999,9 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 408: return L"Grayscale";
         case 409: return L"Sepia";
         case 410: return L"Brightness / Contrast";
+        case 411: return L"Blur";
+        case 412: return L"Sharpen";
+        case 413: return L"Pixelate";
         case 404: return L"Image properties";
         case 319: return L"Canvas size";
         default: break;
@@ -3036,6 +3041,15 @@ void DoCommand(WORD id) {
             }
             break;
         }
+        case 411:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.BoxBlur(1); });
+            break;
+        case 412:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Sharpen(); });
+            break;
+        case 413:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Pixelate(8); });
+            break;
         case 402:
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
@@ -3244,6 +3258,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(imageMenu, MF_STRING, 408, L"&Grayscale");
             AppendMenuW(imageMenu, MF_STRING, 409, L"&Sepia");
             AppendMenuW(imageMenu, MF_STRING, 410, L"&Brightness / Contrast...");
+            AppendMenuW(imageMenu, MF_STRING, 411, L"&Blur");
+            AppendMenuW(imageMenu, MF_STRING, 412, L"&Sharpen");
+            AppendMenuW(imageMenu, MF_STRING, 413, L"&Pixelate");
             AppendMenuW(imageMenu, MF_STRING, 401, L"Flip &Horizontal");
             AppendMenuW(imageMenu, MF_STRING, 402, L"Flip &Vertical");
             AppendMenuW(imageMenu, MF_STRING, 403, L"Rotate &90°");
@@ -3652,6 +3669,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'N': DoCommand(100); return 0;
                     case 'O': DoCommand(101); return 0;
                     case 'E': DoCommand(404); return 0;
+                    case 'L': DoCommand(311); return 0;
                     case 'W': DoCommand(405); return 0;
                     case 'P': DoCommand(107); return 0;
                     case 'S':

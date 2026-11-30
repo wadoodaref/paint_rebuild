@@ -1786,3 +1786,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: added `TestColorEffects()` (`157 checks, 0 FAIL`).
 
 **Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 157 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).
+
+## 2026-11-30 - Session 117 - Image filters (Blur, Sharpen, Pixelate)
+
+**Request:** "proceed in adding extra features"
+
+**Change:**
+- `src/core/image.h/.cpp`: added `BoxBlur(radius)`, `Sharpen()` (3×3 Laplacian sharpen kernel), and `Pixelate(blockSize)` preserving alpha and updating revision.
+- `src/app/main.cpp`: wired `Image > Blur` (`411`), `Image > Sharpen` (`412`), and `Image > Pixelate` (`413`) with tooltips and undoable `WholeImageOperation`s.
+- `src/tests/selftest.cpp`: added `TestImageFilters()` (`160 checks, 0 FAIL`).
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 160 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).

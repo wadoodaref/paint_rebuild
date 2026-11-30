@@ -54,6 +54,9 @@ public:
     void ToGrayscale();
     void ToSepia();
     void AdjustBrightnessContrast(int brightness, int contrast);
+    void BoxBlur(int radius = 1);
+    void Sharpen();
+    void Pixelate(int blockSize = 8);
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan
     void RefreshTransparency() { RecomputeAlphaFlag(); }
 

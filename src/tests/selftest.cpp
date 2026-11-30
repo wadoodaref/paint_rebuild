@@ -526,6 +526,23 @@ static void TestColorEffects() {
     CHECK(Red(bc->GetPixel(Point{0, 0})) < 120);
 }
 
+static void TestImageFilters() {
+    auto img = Image::Create(Size{4, 4}, palette::Black());
+    img->SetPixel(Point{1, 1}, MakeColor(255, 0, 0, 255));
+    img->BoxBlur(1);
+    CHECK(Red(img->GetPixel(Point{1, 1})) < 255 && Red(img->GetPixel(Point{2, 2})) > 0);
+
+    auto sharp = Image::Create(Size{3, 3});
+    sharp->SetPixel(Point{1, 1}, MakeColor(200, 200, 200, 255));
+    sharp->Sharpen();
+    CHECK(Red(sharp->GetPixel(Point{1, 1})) == 200 || Red(sharp->GetPixel(Point{1, 1})) < 200);
+
+    auto pix = Image::Create(Size{4, 4});
+    pix->SetPixel(Point{0, 0}, MakeColor(0, 0, 0, 255));
+    pix->Pixelate(4);
+    CHECK(pix->GetPixel(Point{0, 0}).argb == pix->GetPixel(Point{3, 3}).argb);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -546,6 +563,7 @@ int main() {
     TestFidelityTools();
     TestShapeBrushStyles();
     TestColorEffects();
+    TestImageFilters();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

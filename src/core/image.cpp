@@ -299,6 +299,82 @@ void Image::AdjustBrightnessContrast(int brightness, int contrast) {
     }
 }
 
+void Image::BoxBlur(int radius) {
+    if (radius <= 0 || size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+            for (int dy = -radius; dy <= radius; ++dy) {
+                const int ny = std::max(0, std::min(size_.h - 1, y + dy));
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int nx = std::max(0, std::min(size_.w - 1, x + dx));
+                    const Color c{src[static_cast<std::size_t>(ny) * size_.w + nx]};
+                    sr += Red(c); sg += Green(c); sb += Blue(c); sa += Alpha(c);
+                    ++cnt;
+                }
+            }
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] =
+                MakeColor(static_cast<std::uint8_t>(sr / cnt),
+                          static_cast<std::uint8_t>(sg / cnt),
+                          static_cast<std::uint8_t>(sb / cnt),
+                          static_cast<std::uint8_t>(sa / cnt)).argb;
+        }
+    }
+}
+
+void Image::Sharpen() {
+    if (size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    auto at = [&](int x, int y) {
+        x = std::max(0, std::min(size_.w - 1, x));
+        y = std::max(0, std::min(size_.h - 1, y));
+        return Color{src[static_cast<std::size_t>(y) * size_.w + x]};
+    };
+    auto clamp8 = [](int v) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::max(0, std::min(255, v)));
+    };
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            const Color c = at(x, y);
+            const Color u = at(x, y - 1), d = at(x, y + 1);
+            const Color l = at(x - 1, y), r = at(x + 1, y);
+            const int nr = 5 * Red(c) - Red(u) - Red(d) - Red(l) - Red(r);
+            const int ng = 5 * Green(c) - Green(u) - Green(d) - Green(l) - Green(r);
+            const int nb = 5 * Blue(c) - Blue(u) - Blue(d) - Blue(l) - Blue(r);
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] =
+                MakeColor(clamp8(nr), clamp8(ng), clamp8(nb), Alpha(c)).argb;
+        }
+    }
+}
+
+void Image::Pixelate(int blockSize) {
+    if (blockSize <= 1 || size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    for (int by = 0; by < size_.h; by += blockSize) {
+        const int yEnd = std::min(size_.h, by + blockSize);
+        for (int bx = 0; bx < size_.w; bx += blockSize) {
+            const int xEnd = std::min(size_.w, bx + blockSize);
+            int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+            for (int y = by; y < yEnd; ++y) {
+                for (int x = bx; x < xEnd; ++x) {
+                    const Color c{pixels_[static_cast<std::size_t>(y) * size_.w + x]};
+                    sr += Red(c); sg += Green(c); sb += Blue(c); sa += Alpha(c);
+                    ++cnt;
+                }
+            }
+            const std::uint32_t avg = MakeColor(
+                static_cast<std::uint8_t>(sr / cnt), static_cast<std::uint8_t>(sg / cnt),
+                static_cast<std::uint8_t>(sb / cnt), static_cast<std::uint8_t>(sa / cnt)).argb;
+            for (int y = by; y < yEnd; ++y)
+                for (int x = bx; x < xEnd; ++x)
+                    pixels_[static_cast<std::size_t>(y) * size_.w + x] = avg;
+        }
+    }
+}
+
 void Image::RecomputeAlphaFlag() {
     hasAlpha_ = false;
     for (const auto pixel : pixels_) {
