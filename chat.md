@@ -1526,3 +1526,15 @@ render their own ribbons correctly.
 
 **Commit:** 036999f8286c629a2e09847e422ae64af3a11241
 
+
+
+## 2026-11-30 - Session 93 - Portable rebuild with tabbed ribbon
+
+**Change:** rebuilt `E:\projects\1output\PAINT_REBUILD_PORTABLE` and its zip
+from the tabbed-ribbon build: 352 icons, 476,980-byte zip. Launched the portable
+executable directly; it stayed alive as `Untitled - PaintRebuild`.
+
+**Verification:** portable smoke OK; source self-test 142 checks, 0 FAIL.
+
+**Commit:** 1b337a7b43d562cd31831dfaee9e39924337cd89
+
