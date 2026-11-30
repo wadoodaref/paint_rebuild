@@ -1601,5 +1601,5 @@ copy icons faithfully"; then "some icons larger than source revise carefully".
 0 FAIL; `PrintWindow` screenshot confirms one tab row, native-size icons and
 round palette circles.
 
-**Commit:** (pending)
+**Commit:** edf6d08
 
