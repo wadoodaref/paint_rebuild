@@ -1603,3 +1603,24 @@ round palette circles.
 
 **Commit:** edf6d08
 
+
+
+## 2026-11-30 - Session 97 - v8 portable rebuild after pull
+
+**Request:** "pull, read .md files and proceed".
+
+**Context:** pulled to `11777d2` (Sessions 94–96: exact-size sibling glyphs,
+v8 rules file and portable path, single tab row with native icon sizes, round
+swatches). `interrupted.md` checked and empty; v8 rules read in full. Build
+clean, selftest 142/0.
+
+**Change:** rebuilt the portable package using the v8-derived output root
+(resolved from the repo location): `E:\projects\1output\paint_rebuild` and
+`E:\projects\1output\paint_rebuild.zip` (500,706 bytes, 402 icons). Launched the
+portable exe directly; it stayed alive as `Untitled - PaintRebuild`.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 142 checks,
+0 FAIL; portable smoke OK.
+
+**Commit:** c267410789e6d7d3d777a47a177288134fc2fd59
+
