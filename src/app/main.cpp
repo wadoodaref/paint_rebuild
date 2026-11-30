@@ -1992,6 +1992,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 108: return L"Print preview";
         case 400: return L"Invert colors";
         case 404: return L"Image properties";
+        case 319: return L"Canvas size";
         default: break;
     }
     if (cmd >= 600 && cmd <= 619) return L"Shape";
@@ -2781,6 +2782,35 @@ void DoCommand(WORD id) {
             }
             break;
         }
+        case 113: {
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
+            bool hasSel = r.w > 0 && r.h > 0 && !SelectionIsInverted();
+            std::unique_ptr<Image> toSave;
+            if (hasSel) {
+                toSave = Image::Create(Size{r.w, r.h});
+                for (int y = 0; y < r.h; ++y)
+                    for (int x = 0; x < r.w; ++x)
+                        toSave->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
+            } else {
+                toSave = std::make_unique<Image>(*g.image);
+            }
+            wchar_t path[MAX_PATH] = {};
+            OPENFILENAMEW ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = g.hwnd;
+            ofn.lpstrFile = path;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrFilter = L"PNG\0*.png\0BMP\0*.bmp\0JPEG\0*.jpg\0All files\0*.*\0\0";
+            ofn.Flags = OFN_OVERWRITEPROMPT;
+            ofn.lpstrDefExt = L"png";
+            if (GetSaveFileNameW(&ofn)) {
+                const std::wstring p(path);
+                bool written = (DetectFormat(p) == ImageFormat::Bmp) ? SaveBmp(*toSave, p) : SaveImageWic(*toSave, p);
+                if (!written) MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
+            }
+            break;
+        }
         case 103: SelectFile(true); break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
         case 105: SetAsWallpaper(g.image.get(), false); break;
@@ -2972,6 +3002,20 @@ void DoCommand(WORD id) {
             }
             break;
         }
+        case 319: {
+            int width = g.image->width();
+            int height = g.image->height();
+            int dpiX = g_dpiX, dpiY = g_dpiY, unit = g_displayUnit;
+            if (ShowAttributesDialog(g.hwnd, width, height, dpiX, dpiY, unit) &&
+                width > 0 && height > 0 &&
+                (width != g.image->width() || height != g.image->height())) {
+                const Color fill = g_transparentCanvas ? MakeColor(0, 0, 0, 0) : g.background;
+                WholeImageOperation(OperationKind::Resize, [&](Image& image) {
+                    image.ResizeCanvas(Size{width, height}, fill);
+                });
+            }
+            break;
+        }
         case 407: {
             if (SelectionIsInverted()) break;
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
@@ -3124,6 +3168,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(edit, MF_STRING, 207, L"Copy &merged");
             AppendMenuW(edit, MF_STRING, 204, L"&Paste\tCtrl+V");
             AppendMenuW(edit, MF_STRING, 112, L"Paste &from...");
+            AppendMenuW(edit, MF_STRING, 113, L"Copy &to...");
             AppendMenuW(edit, MF_STRING, 205, L"Clear &Image");
             AppendMenuW(edit, MF_STRING, 206, L"Select &All\tCtrl+A");
             AppendMenuW(edit, MF_STRING, 208, L"Invert &selection");
@@ -3148,6 +3193,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(imageMenu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(imageMenu, MF_STRING, 313, L"Transparent &canvas");
             AppendMenuW(imageMenu, MF_STRING, 404, L"Image &Properties...");
+            AppendMenuW(imageMenu, MF_STRING, 319, L"Canvas si&ze...");
             AppendMenuW(imageMenu, MF_STRING, 405, L"&Resize and skew...");
             AppendMenuW(imageMenu, MF_STRING, 406, L"Flip / &Rotate...");
             HMENU help = CreatePopupMenu();

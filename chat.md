@@ -1769,3 +1769,8 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/core/image.h/.cpp` added `ResizeCanvas(size, background)` (extend/crop, no resampling). `src/app/main.cpp` canvas handle drag now uses `ResizeCanvas` with transparent/background fill; Resize dialog remains image resample.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 115 - Copy to and Canvas size
+
+**Change:** `src/app/main.cpp` - added "Copy to..." (113, saves selection or whole image) in Edit menu; added "Canvas size..." (319, ResizeCanvas via Attributes dialog) in Image menu; tooltip/handler wired.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
