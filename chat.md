@@ -1878,3 +1878,13 @@ loseless crop and near exact quality on conversion either source or use better a
 - Not available for comparison: ppt_rebuild is not on this machine, so Word rebuild was the reference.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL; window-only captures at the default size compared against Word rebuild; GUI regressions on the real app all pass (Magic Select delete/save, view-mode enter/browse/exit, lossless JPEG save). Portable rebuilt.
+
+## 2026-12-01 - Session 125 - Compared against ppt_rebuild; larger icon-only buttons
+
+**Request:** "I:\reverse-projects\ppt_rebuild" (reference location) then "proceed".
+
+**Findings:** ppt_rebuild (read-only, `I:\reverse-projects\ppt_rebuild`; `src/ui/ribbon.h`: title 32 + tabs 30 + ribbon 96 DIP, DPI-scaled like Word rebuild) captured window-only next to Paint at the same size. Paint's ribbon / tab / font scale now matches the siblings (both ~1.25x at 120 dpi); the sibling tab style is plain text with a highlighted active tab (Word: underline) - Paint uses the Word underline.
+
+**Change:** `src/app/main.cpp`: icon-only command buttons 24 -> 28 and large buttons 28 -> 30 base px (still DPI-scaled).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL; window-only capture checked; portable rebuilt.
