@@ -1702,3 +1702,9 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/app/main.cpp`: when image is a clean supported JPEG, Crop (407) uses `JpegLosslessCrop` on the source file (MCU-aligned actual crop) and loads the result; FlipH/FlipV/Rotate180 use `JpegLosslessTransform`. Falls back to pixel-domain operation when not applicable. Lossless path clears filePath to avoid overwriting original; operation committed to undo stock.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+
+## 2026-11-30 - Session 104 - Wire DCT-lossless 90/270 rotate
+
+**Change:** `src/app/main.cpp` - clean supported JPEG Rotate Right 90 (403) and Rotate Left 90 (9221) now use `JpegLosslessTransform` (90/270 CW/CCW mapping verified by block-position math); fallback to pixel path.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.

@@ -2363,8 +2363,10 @@ void DoCommand(WORD id) {
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
-        if (sel == 9221) WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(4.7123889803846899); });
-        else if (sel == 9222) {
+        if (sel == 9221) {
+            if (!TryLosslessJpegTransform(270, false, false, OperationKind::Rotate))
+                WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(4.7123889803846899); });
+        } else if (sel == 9222) {
             if (!TryLosslessJpegTransform(180, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(3.1415926535897932); });
         }
@@ -2609,7 +2611,10 @@ void DoCommand(WORD id) {
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
             break;
-        case 403: WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); }); break;
+        case 403:
+            if (!TryLosslessJpegTransform(90, false, false, OperationKind::Rotate))
+                WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); });
+            break;
         case 404: {
             int width = g.image->width();
             int height = g.image->height();
