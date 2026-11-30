@@ -1829,3 +1829,16 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: extended `TestMoreImageEffects()` (`166 checks, 0 FAIL`).
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 166 checks, 0 FAIL; GUI smoke `alive=True`; portable rebuilt to `1output\paint_rebuild` + zip.
+
+## 2026-12-01 - Session 121 - Lossless edit engine core, feature registry, JPEG rotate fix
+
+**Request:** "get fastest viewer and loseless edit and crop engine for pics and 2d features of 3d paint app and make app scalable to add features of advanced editor later as advanced mode"
+
+**Change (headless core, no UI):**
+- `src/core/edit_recipe.h/.cpp` (new): non-destructive geometric `EditRecipe`. Any chain of rotate / flip / crop is composed into ONE source-space crop + ONE of the 8 rotate/flip states (D4 composition by probe matching). `Apply()` is the pixel-exact reference; `ApplyRecipeToJpeg()` runs the DCT-domain crop then transform.
+- `src/core/feature_registry.h/.cpp` (new): `FeatureRegistry` + `EditorMode {Standard, Advanced}`. Features are self-describing (id, name, category, min mode, apply). This is the scalability seam for the future advanced editor.
+- `src/core/jpeg_lossless.cpp`: **fixed two pre-existing bugs found by the new end-to-end test**: (1) 90/270 coefficient mapping was wrong (rot90 = transpose + hflip -> `C'[u][v] = C[v][u]*(-1)^v`, rot270 -> `(-1)^u`); (2) mirrored/rotated output of an image whose size is not a whole number of MCUs shifted the padding into view; it is now refused (caller falls back to the exact pixel path).
+- `src/tests/selftest.cpp`: `TestEditRecipe` (200-step randomized chains vs a naive step-by-step reference) and `TestFeatureRegistry` -> 176 checks, 0 FAIL.
+- `src/tests/lossless_wic_check.cpp` + `tools/verify_lossless.ps1` (new, WIC end-to-end): geometry vs pixel reference (<=3 levels; residual is decoder IDCT/chroma rounding, which is not symmetric) and zero-tolerance round trips (rot90->rot270, rot180x2, flipHx2, flipVx2 decode pixel-identical => coefficient-exact, no re-quantisation); odd-size refusal.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 176/0 FAIL; `verify_lossless.ps1` 0 FAIL.

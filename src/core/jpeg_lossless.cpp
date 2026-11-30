@@ -733,6 +733,18 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
         }
     }
 
+    // Partial edge MCUs would move their padding into the visible area when the
+    // grid is mirrored/rotated (jpegtran needs -trim). Refuse so callers use the
+    // exact pixel path instead of producing a shifted picture.
+    {
+        const int mcuPxW = std::max(1, info.maxHSamp * 8);
+        const int mcuPxH = std::max(1, info.maxVSamp * 8);
+        const bool hMoves = flipH || angleDeg == 90 || angleDeg == 180 || angleDeg == 270;
+        const bool vMoves = flipV || angleDeg == 90 || angleDeg == 180 || angleDeg == 270;
+        if ((hMoves && (info.width % mcuPxW) != 0) || (vMoves && (info.height % mcuPxH) != 0))
+            return false;
+    }
+
     McuGrid out = grid;
     if (rotate90) { out.mcuW = grid.mcuH; out.mcuH = grid.mcuW; }
     for (int c = 0; c < out.comps; ++c) {
@@ -775,8 +787,10 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
         auto applyH = [](Block& b) { for (int v = 0; v < 8; ++v) for (int u = 1; u < 8; u += 2) b[v*8+u] = static_cast<int16_t>(-b[v*8+u]); };
         auto applyV = [](Block& b) { for (int v = 1; v < 8; v += 2) for (int u = 0; u < 8; ++u) b[v*8+u] = static_cast<int16_t>(-b[v*8+u]); };
         auto applyRot180 = [](Block& b) { for (int v = 0; v < 8; ++v) for (int u = 0; u < 8; ++u) if (((u+v)&1)) b[v*8+u] = static_cast<int16_t>(-b[v*8+u]); };
-        auto applyRot90 = [](Block& b) { Block r{}; for (int v = 0; v < 8; ++v) for (int u = 0; u < 8; ++u) { int16_t val = b[v*8+u]; if (u & 1) val = static_cast<int16_t>(-val); r[u*8+(7-v)] = val; } b = r; };
-        auto applyRot270 = [](Block& b) { Block r{}; for (int v = 0; v < 8; ++v) for (int u = 0; u < 8; ++u) { int16_t val = b[v*8+u]; if (v & 1) val = static_cast<int16_t>(-val); r[(7-u)*8+v] = val; } b = r; };
+        // rot90 cw = transpose + horizontal flip: C'[u][v] = C[v][u] * (-1)^v
+        auto applyRot90 = [](Block& b) { Block r{}; for (int v = 0; v < 8; ++v) for (int u = 0; u < 8; ++u) { int16_t val = b[v*8+u]; if (v & 1) val = static_cast<int16_t>(-val); r[u*8+v] = val; } b = r; };
+        // rot270 (ccw) = transpose + vertical flip: C'[u][v] = C[v][u] * (-1)^u
+        auto applyRot270 = [](Block& b) { Block r{}; for (int v = 0; v < 8; ++v) for (int u = 0; u < 8; ++u) { int16_t val = b[v*8+u]; if (u & 1) val = static_cast<int16_t>(-val); r[u*8+v] = val; } b = r; };
         tmp = in;
         if (rot == 90) applyRot90(tmp);
         else if (rot == 180) applyRot180(tmp);

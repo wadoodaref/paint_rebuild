@@ -1,6 +1,8 @@
 // Headless self-test harness. No UI, no Paint dependency, no external libs.
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <vector>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -8,6 +10,8 @@
 #include "../core/attributes.h"
 #include "../core/codec.h"
 #include "../core/jpeg_lossless.h"
+#include "../core/edit_recipe.h"
+#include "../core/feature_registry.h"
 #include "../core/clipboard.h"
 #include "../core/project.h"
 #include "../core/shapes.h"
@@ -569,6 +573,92 @@ static void TestMoreImageEffects() {
     CHECK(Alpha(thr->GetPixel(Point{1, 0})) == 255);
 }
 
+// --- Lossless engine: composed recipe must equal naive step-by-step edits ---
+struct Grid { int w, h; std::vector<std::uint32_t> p; };
+static Grid GridRotCw(const Grid& g) {
+    Grid o{g.h, g.w, std::vector<std::uint32_t>(g.p.size())};
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) o.p[static_cast<size_t>(x) * o.w + (g.h - 1 - y)] = g.p[static_cast<size_t>(y) * g.w + x];
+    return o;
+}
+static Grid GridFlipH(const Grid& g) {
+    Grid o = g;
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) o.p[static_cast<size_t>(y) * g.w + (g.w - 1 - x)] = g.p[static_cast<size_t>(y) * g.w + x];
+    return o;
+}
+static Grid GridFlipV(const Grid& g) {
+    Grid o = g;
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) o.p[static_cast<size_t>(g.h - 1 - y) * g.w + x] = g.p[static_cast<size_t>(y) * g.w + x];
+    return o;
+}
+static Grid GridCrop(const Grid& g, Rect r) {
+    Grid o{r.w, r.h, std::vector<std::uint32_t>(static_cast<size_t>(r.w) * r.h)};
+    for (int y = 0; y < r.h; ++y)
+        for (int x = 0; x < r.w; ++x) o.p[static_cast<size_t>(y) * r.w + x] = g.p[static_cast<size_t>(r.y + y) * g.w + (r.x + x)];
+    return o;
+}
+
+static void TestEditRecipe() {
+    auto src = Image::Create(Size{13, 9});
+    for (int i = 0; i < 13 * 9; ++i) src->Bitmap()[i] = 0xFF000000u | static_cast<std::uint32_t>(i + 1);
+    Grid ref{13, 9, std::vector<std::uint32_t>(src->Bitmap(), src->Bitmap() + 13 * 9)};
+    EditRecipe rec = EditRecipe::ForSource(src->size());
+    CHECK(rec.IsIdentity());
+
+    std::uint32_t seed = 12345;
+    auto rnd = [&seed](int n) { seed = seed * 1664525u + 1013904223u; return static_cast<int>((seed >> 16) % static_cast<unsigned>(n)); };
+    bool allEqual = true;
+    for (int step = 0; step < 200; ++step) {
+        const int op = rnd(5);
+        if (op == 0) { rec.AddRotate(1); ref = GridRotCw(ref); }
+        else if (op == 1) { rec.AddRotate(-1); ref = GridRotCw(GridRotCw(GridRotCw(ref))); }
+        else if (op == 2) { rec.AddFlipH(); ref = GridFlipH(ref); }
+        else if (op == 3) { rec.AddFlipV(); ref = GridFlipV(ref); }
+        else if (ref.w > 1 && ref.h > 1) {
+            Rect r{rnd(ref.w / 2), rnd(ref.h / 2), 1 + rnd(ref.w / 2), 1 + rnd(ref.h / 2)};
+            if (r.x + r.w > ref.w) r.w = ref.w - r.x;
+            if (r.y + r.h > ref.h) r.h = ref.h - r.y;
+            if (!rec.AddCrop(r)) { allEqual = false; break; }
+            ref = GridCrop(ref, r);
+        }
+        auto out = rec.Apply(*src);
+        if (!out || out->width() != ref.w || out->height() != ref.h ||
+            std::memcmp(out->Bitmap(), ref.p.data(), ref.p.size() * 4) != 0) { allEqual = false; break; }
+        if (ref.w < 3 || ref.h < 3) {  // restart so crops stay meaningful
+            rec = EditRecipe::ForSource(src->size());
+            ref = Grid{13, 9, std::vector<std::uint32_t>(src->Bitmap(), src->Bitmap() + 13 * 9)};
+        }
+    }
+    CHECK(allEqual);
+
+    // Four clockwise quarter-turns return to identity.
+    EditRecipe r4 = EditRecipe::ForSource(Size{7, 4});
+    for (int i = 0; i < 4; ++i) r4.AddRotate(1);
+    CHECK(r4.IsIdentity());
+    EditRecipe rf = EditRecipe::ForSource(Size{7, 4});
+    rf.AddFlipH(); rf.AddFlipH();
+    CHECK(rf.IsIdentity());
+    CHECK(!rf.AddCrop(Rect{100, 100, 5, 5}));
+}
+
+static void TestFeatureRegistry() {
+    FeatureRegistry reg;
+    Feature a; a.id = 1; a.name = L"A"; a.category = L"Effects"; a.minMode = EditorMode::Standard;
+    a.apply = [](Image& i) { i.InvertColors(); };
+    Feature b; b.id = 2; b.name = L"B"; b.category = L"Effects"; b.minMode = EditorMode::Advanced;
+    b.apply = [](Image& i) { i.ToGrayscale(); };
+    reg.Register(a); reg.Register(b);
+    CHECK(reg.Visible(L"Effects", EditorMode::Standard).size() == 1);
+    CHECK(reg.Visible(L"Effects", EditorMode::Advanced).size() == 2);
+    CHECK(reg.IsAvailable(2, EditorMode::Advanced) && !reg.IsAvailable(2, EditorMode::Standard));
+    CHECK(reg.Find(99) == nullptr);
+    auto img = Image::Create(Size{1, 1}, MakeColor(10, 20, 30, 255));
+    reg.Find(1)->apply(*img);
+    CHECK(Red(img->GetPixel(Point{0, 0})) == 245);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -591,6 +681,8 @@ int main() {
     TestColorEffects();
     TestImageFilters();
     TestMoreImageEffects();
+    TestEditRecipe();
+    TestFeatureRegistry();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
