@@ -1465,3 +1465,16 @@ active), Clear/Done, and the Colors group — no clipping or overlap.
 
 **Commit:** 04b68fdd72c71654f736e51f31ad0977b368809e
 
+
+
+## 2026-11-30 - Session 89 - Portable rebuild on request
+
+**Change:** rebuilt `portable/PaintRebuild` and `PaintRebuild-portable.zip`
+from the current `main` (MSVC build, 340 icons, 463,643-byte zip). Launched the
+portable executable directly from its folder; it stayed alive as
+`Untitled - PaintRebuild`.
+
+**Verification:** portable smoke OK; source self-test 142 checks, 0 FAIL.
+
+**Commit:** 7a518ce9d8982edd0ec7b13ae18339b64e0ffc41
+
