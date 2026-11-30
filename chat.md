@@ -1842,3 +1842,15 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/lossless_wic_check.cpp` + `tools/verify_lossless.ps1` (new, WIC end-to-end): geometry vs pixel reference (<=3 levels; residual is decoder IDCT/chroma rounding, which is not symmetric) and zero-tolerance round trips (rot90->rot270, rot180x2, flipHx2, flipVx2 decode pixel-identical => coefficient-exact, no re-quantisation); odd-size refusal.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 176/0 FAIL; `verify_lossless.ps1` 0 FAIL.
+
+## 2026-12-01 - Session 122 - App integration: lossless save, Advanced mode, faster browsing, full-screen View mode
+
+**Request:** (same as 121) plus "add like irfan view full screen pic view and make full screen when double click as view mode, edit mode"
+
+**Change (`src/app/main.cpp`):**
+- **Lossless chain in the app:** rotate/flip/crop now go through `EditRecipe` in memory (instant, exact, works for every format and for chained edits). The old temp-file JPEG round-trips and the `filePath.clear()` workaround are gone. `SaveDocumentTo()` is the single writer: byte copy if unchanged, DCT-domain lossless JPEG when only geometric edits happened (output size verified, written via temp + replace), otherwise normal encode. The context self-verifies against the live image, so undo/redo or any pixel edit falls back safely. Base copy is created lazily (an eager 48 MB copy per open had made browsing slower; measured and fixed).
+- **Advanced mode:** pixel effects are registered in `FeatureRegistry`; `Image > Effects` is generated from it and filtered by mode (View > Advanced mode, persisted in `%LOCALAPPDATA%\PaintRebuild\mode.txt`). Standard shows Grayscale/Sepia/Black&White/Auto Contrast; Advanced adds Blur/Sharpen/Pixelate/Posterize/Edge Detect/Emboss.
+- **Faster browsing:** one long-lived prefetch worker decodes BOTH neighbours (travel direction first); the UI thread never joins it (generation counter discards stale results). Fixed a latent bug where prefetch used the stale folder index.
+- **View mode (IrfanView-style):** double-click the canvas -> full-screen black viewer (fit, cached HALFTONE downscale, pan by drag, +/-/1/F/U zoom, I info overlay, Space/PgDn/wheel next, Backspace/PgUp/wheel-up previous, Esc/Enter/E/double-click back to edit mode). `CS_DBLCLKS` added; the first click's accidental drawing is undone on double-click. Also View > View mode.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 176/0 FAIL. GUI tests (scripted, real app): rotate+flip+Save on a JPEG -> 112x160 with original DQT tables unchanged (not re-encoded); view-mode double-click -> window 1536x864 at 0,0, Space/Backspace/wheel change file, Esc and double-click restore 1072x656; browsing 12 MP JPEGs ~60-75 ms/hop, same as before for forward, backward now prefetched. Portable rebuilt.

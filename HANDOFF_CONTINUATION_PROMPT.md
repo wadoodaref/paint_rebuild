@@ -42,7 +42,7 @@ push).
   clipboard, Paint 11 Win32 shell (dynamic command bar, 8×3 shape gallery,
   selectable Color 1/2, responsive draggable Size/Opacity/Zoom sliders,
   margin rulers, centered/pannable canvas), modal `Segoe UI` dialogs, and
-  autorecovery. `pr_selftest.exe`: 166 checks, 0 FAIL. Sessions 72-119 added
+  autorecovery. `pr_selftest.exe`: 176 checks, 0 FAIL. Sessions 72-119 added
   REA-backed workflow fidelity, exact-size source icons, narrow-window layout
   scaling, portable builds, modern tabbed ribbon, fast canvas DIB cache
   (revision-keyed, premultiplied alpha, 1:1 BitBlt/HALFTONE zoom), file
@@ -71,7 +71,7 @@ push).
 ## Build & verify
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1   # builds selftest + app
-build\pr_selftest.exe                                # 166 checks, 0 FAIL
+build\pr_selftest.exe                                # 176 checks, 0 FAIL
 build\paintrebuild.exe                              # GUI smoke verified
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
@@ -101,3 +101,4 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 
 - **Completion:** all planned stages and documented REA-mapped modules are finished; remaining differences from Paint 11 are WinUI3/GDI visual limits and evidence-only unknowns (exact palette RGB literals and numeric command IDs), recorded as such in `docs/evidence/PAINT_MODULES.md`.
 - **Session 102 (JPEG lossless):** baseline DCT-domain lossless crop/transform in `src/core/jpeg_lossless.cpp` (SOF0 Huffman, MCU-aligned crop, coefficient-preserving; MCU-edge decode upsampling difference is expected jpegtran behavior). WIC save fixed to container-format GUIDs and pre-initialize JPEG quality.
+- **Sessions 120-122 (engine / modes / viewer):** `src/core/edit_recipe.*` (non-destructive lossless geometry chain; `ApplyRecipeToJpeg` = DCT crop+transform), `src/core/feature_registry.*` (Standard/Advanced modes; add advanced features by `Register()` only), fixed JPEG 90/270 + partial-MCU bugs in `jpeg_lossless.cpp`, `SaveDocumentTo()` in `main.cpp` (single writer, lossless JPEG path), IrfanView-style full-screen **View mode** (double-click canvas / View menu; Esc or double-click returns to edit mode), bidirectional non-blocking prefetch. End-to-end WIC proof: `tools\verify_lossless.ps1`. Known limits: lossless JPEG transform of images whose size is not a multiple of the MCU falls back to a normal encode; progressive/arithmetic JPEG and 4:2:2 rotation fall back too.

@@ -15,6 +15,7 @@
 #include <cwctype>
 #include <cstring>
 #include <cstdint>
+#include <condition_variable>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -26,6 +27,8 @@
 #include "../core/clipboard.h"
 #include "../core/codec.h"
 #include "../core/jpeg_lossless.h"
+#include "../core/edit_recipe.h"
+#include "../core/feature_registry.h"
 #include "clipboard_win.h"
 #include "dialogs_win.h"
 #include "extra_ui.h"
@@ -159,8 +162,7 @@ struct AppState {
     std::vector<std::wstring> folderFiles;
     int folderIndex = -1;
     std::mutex prefetchMutex;
-    std::unique_ptr<Image> prefetchImage;
-    std::wstring prefetchPath;
+    std::vector<std::pair<std::wstring, std::unique_ptr<Image>>> prefetched;
     std::thread prefetchThread;
     std::atomic<bool> prefetchCancel{false};
     HWND hwnd = nullptr;
@@ -1720,7 +1722,140 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
     SelectObject(hdc, oldFont);
 }
 
+// ---- View mode (IrfanView-style full-screen viewer) ------------------------
+// Double-click the canvas to enter; double-click / Esc / Enter to return to
+// edit mode. Black background, fit-to-screen, cached high-quality downscale,
+// keyboard / wheel browsing through the folder (prefetched), zoom and pan.
+bool OpenAdjacentFile(int delta);
+static std::wstring PathFileName(const std::wstring& path);
+static void ToggleViewMode();
+static bool g_viewMode = false;
+static bool g_viewEnteredFullscreen = false;
+static bool g_viewFit = true;        // fit image to window (never enlarges unless g_viewUpscale)
+static bool g_viewUpscale = false;   // U: also enlarge small images to fit
+static bool g_viewInfo = false;      // I: info overlay
+static double g_viewScale = 1.0;
+static int g_viewPanX = 0, g_viewPanY = 0;   // screen-pixel offset of the image centre
+static bool g_viewDragging = false;
+static POINT g_viewDragLast{};
+static std::uint64_t g_revBeforeDown = 0;
+
+struct ViewCache {
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ old = nullptr;
+    const Image* img = nullptr;
+    std::uint64_t rev = 0;
+    int w = 0, h = 0;
+};
+static ViewCache g_vc;
+
+static void FreeViewCache() {
+    if (g_vc.dc) {
+        SelectObject(g_vc.dc, g_vc.old);
+        DeleteObject(g_vc.bmp);
+        DeleteDC(g_vc.dc);
+    }
+    g_vc = ViewCache{};
+}
+
+static double ViewFitScale(const RECT& client) {
+    const int cw = std::max(1, static_cast<int>(client.right - client.left));
+    const int ch = std::max(1, static_cast<int>(client.bottom - client.top));
+    double s = std::min(static_cast<double>(cw) / g.image->width(),
+                        static_cast<double>(ch) / g.image->height());
+    if (!g_viewUpscale && s > 1.0) s = 1.0;
+    return s;
+}
+
+static void PaintViewMode(HWND hwnd) {
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(hwnd, &ps);
+    RECT client;
+    GetClientRect(hwnd, &client);
+    const int cw = client.right, ch = client.bottom;
+    HDC mem = CreateCompatibleDC(hdc);
+    HBITMAP bmp = CreateCompatibleBitmap(hdc, std::max(1, cw), std::max(1, ch));
+    HGDIOBJ oldBmp = SelectObject(mem, bmp);
+    HBRUSH black = CreateSolidBrush(RGB(0, 0, 0));
+    FillRect(mem, &client, black);
+    DeleteObject(black);
+
+    if (g.image && g.image->width() > 0 && g.image->height() > 0 && cw > 0 && ch > 0) {
+        const int iw = g.image->width(), ih = g.image->height();
+        if (g_viewFit) g_viewScale = ViewFitScale(client);
+        const int dw = std::max(1, static_cast<int>(iw * g_viewScale + 0.5));
+        const int dh = std::max(1, static_cast<int>(ih * g_viewScale + 0.5));
+        // Centre; when larger than the window, clamp the pan so edges stay reachable.
+        auto place = [](int dest, int win, int& pan) {
+            if (dest <= win) { pan = 0; return (win - dest) / 2; }
+            const int lo = win - dest;
+            int x = (win - dest) / 2 + pan;
+            if (x > 0) x = 0;
+            if (x < lo) x = lo;
+            pan = x - (win - dest) / 2;
+            return x;
+        };
+        const int dx = place(dw, cw, g_viewPanX);
+        const int dy = place(dh, ch, g_viewPanY);
+
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = iw;
+        bi.bmiHeader.biHeight = -ih;     // top-down
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        if (dw < iw) {
+            // Down-scaling: render once with HALFTONE into a cache, then blit.
+            if (!g_vc.dc || g_vc.img != g.image.get() || g_vc.rev != g.image->revision() ||
+                g_vc.w != dw || g_vc.h != dh) {
+                FreeViewCache();
+                g_vc.dc = CreateCompatibleDC(hdc);
+                g_vc.bmp = CreateCompatibleBitmap(hdc, dw, dh);
+                g_vc.old = SelectObject(g_vc.dc, g_vc.bmp);
+                SetStretchBltMode(g_vc.dc, HALFTONE);
+                SetBrushOrgEx(g_vc.dc, 0, 0, nullptr);
+                StretchDIBits(g_vc.dc, 0, 0, dw, dh, 0, 0, iw, ih, g.image->Bitmap(), &bi,
+                              DIB_RGB_COLORS, SRCCOPY);
+                g_vc.img = g.image.get(); g_vc.rev = g.image->revision();
+                g_vc.w = dw; g_vc.h = dh;
+            }
+            const int sx = std::max(0, -dx), sy = std::max(0, -dy);
+            const int bw = std::min(dw - sx, cw - std::max(0, dx));
+            const int bh = std::min(dh - sy, ch - std::max(0, dy));
+            if (bw > 0 && bh > 0)
+                BitBlt(mem, std::max(0, dx), std::max(0, dy), bw, bh, g_vc.dc, sx, sy, SRCCOPY);
+        } else {
+            SetStretchBltMode(mem, COLORONCOLOR);   // crisp pixels when magnified
+            StretchDIBits(mem, dx, dy, dw, dh, 0, 0, iw, ih, g.image->Bitmap(), &bi,
+                          DIB_RGB_COLORS, SRCCOPY);
+        }
+
+        if (g_viewInfo) {
+            std::wstring text = PathFileName(g.filePath.empty() ? std::wstring(L"Untitled") : g.filePath);
+            if (g.folderIndex >= 0 && !g.folderFiles.empty())
+                text += L"   [" + std::to_wstring(g.folderIndex + 1) + L"/" +
+                        std::to_wstring(g.folderFiles.size()) + L"]";
+            text += L"   " + std::to_wstring(iw) + L" x " + std::to_wstring(ih) + L"   " +
+                    std::to_wstring(static_cast<int>(g_viewScale * 100.0 + 0.5)) + L"%";
+            SelectObject(mem, GetStockObject(DEFAULT_GUI_FONT));
+            SetBkMode(mem, TRANSPARENT);
+            SetTextColor(mem, RGB(0, 0, 0));
+            TextOutW(mem, 13, 11, text.c_str(), static_cast<int>(text.size()));
+            SetTextColor(mem, RGB(235, 235, 235));
+            TextOutW(mem, 12, 10, text.c_str(), static_cast<int>(text.size()));
+        }
+    }
+    BitBlt(hdc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    EndPaint(hwnd, &ps);
+}
+
 void Paint(HWND hwnd) {
+    if (g_viewMode) { PaintViewMode(hwnd); return; }
     PAINTSTRUCT ps;
     HDC hdc = BeginPaint(hwnd, &ps);
     RECT client;
@@ -2150,41 +2285,151 @@ static std::unique_ptr<Image> LoadImageFile(const std::wstring& p) {
     return LoadImageWic(p);
 }
 
-static void StopPrefetch() {
-    g.prefetchCancel.store(true);
+// ---- Lossless engine context -------------------------------------------
+// Keeps the decoded source plus the chain of geometric recipes applied to it.
+// Every geometric edit is computed in memory from the untouched base (exact,
+// instant); the file is only written once, at save time, through the
+// DCT-domain JPEG engine. The context self-verifies against the live image, so
+// undo/redo or any pixel edit simply makes it fall back to the normal path.
+struct LosslessCtx {
+    std::wstring src;
+    std::unique_ptr<Image> base;
+    std::vector<EditRecipe> states;
+    int mcuW = 1;
+    int mcuH = 1;
+};
+static LosslessCtx g_ll;
+static bool SaveDocumentTo(const std::wstring& p);
+
+// Cheap on open: only remembers the source path. The expensive parts (a copy
+// of the decoded base and the JPEG header scan) are created lazily by
+// EnsureLosslessBase() on the first geometric edit / lossless save.
+static void ResetLosslessContext(const std::wstring& path, const Image* img) {
+    g_ll = LosslessCtx{};
+    if (path.empty() || !img) return;
+    if (static_cast<unsigned long long>(img->width()) * img->height() > 80000000ULL) return;
+    g_ll.src = path;
+}
+
+static void EnsureLosslessBase() {
+    if (g_ll.base || g_ll.src.empty() || !g.image) return;
+    // The live image must still be the untouched decode of the source file.
+    if (g.stock.IsDirty() || _wcsicmp(g.filePath.c_str(), g_ll.src.c_str()) != 0) return;
+    g_ll.base = std::make_unique<Image>(*g.image);
+    g_ll.states.push_back(EditRecipe::ForSource(g.image->size()));
+    if (IsJpegFile(g_ll.src)) {
+        const JpegLosslessInfo info = InspectJpeg(g_ll.src);
+        if (info.supported) { g_ll.mcuW = info.mcuWidth; g_ll.mcuH = info.mcuHeight; }
+    }
+}
+
+static bool SamePixels(const Image& a, const Image& b) {
+    return a.width() == b.width() && a.height() == b.height() &&
+           std::memcmp(a.Bitmap(), b.Bitmap(),
+                       static_cast<size_t>(a.width()) * a.height() * sizeof(std::uint32_t)) == 0;
+}
+
+// Index of the recipe state whose result equals the live image, or -1.
+static int MatchLosslessState() {
+    EnsureLosslessBase();
+    if (!g_ll.base || !g.image) return -1;
+    for (int i = static_cast<int>(g_ll.states.size()) - 1; i >= 0; --i) {
+        const Size vs = g_ll.states[static_cast<size_t>(i)].ViewSize();
+        if (vs.w != g.image->width() || vs.h != g.image->height()) continue;
+        auto v = g_ll.states[static_cast<size_t>(i)].Apply(*g_ll.base);
+        if (v && SamePixels(*v, *g.image)) return i;
+    }
+    return -1;
+}
+
+static int g_navDelta = 1;  // last browse direction (+1 next / -1 previous)
+
+// Single long-lived prefetch worker. The UI thread never waits for it: a new
+// request just replaces the pending target list and bumps a generation number;
+// a decode that finishes for an older generation is discarded.
+static std::condition_variable g_pfCv;
+static std::vector<std::wstring> g_pfTargets;
+static unsigned g_pfGen = 0;
+static bool g_pfStop = false;
+
+static void PrefetchWorker() {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    for (;;) {
+        std::vector<std::wstring> targets;
+        unsigned gen = 0;
+        {
+            std::unique_lock<std::mutex> lock(g.prefetchMutex);
+            g_pfCv.wait(lock, [] { return g_pfStop || !g_pfTargets.empty(); });
+            if (g_pfStop) break;
+            targets.swap(g_pfTargets);
+            gen = g_pfGen;
+        }
+        for (const std::wstring& target : targets) {
+            {
+                std::lock_guard<std::mutex> lock(g.prefetchMutex);
+                if (g_pfStop || gen != g_pfGen) break;
+                bool have = false;
+                for (const auto& e : g.prefetched)
+                    if (_wcsicmp(e.first.c_str(), target.c_str()) == 0) { have = true; break; }
+                if (have) continue;
+            }
+            // Decode directly: the UI-thread decode cache is not thread-safe.
+            auto img = (DetectFormat(target) == ImageFormat::Bmp) ? LoadBmp(target) : LoadImageWic(target);
+            if (!img) continue;
+            std::lock_guard<std::mutex> lock(g.prefetchMutex);
+            if (g_pfStop || gen != g_pfGen) break;   // user moved on: discard
+            g.prefetched.emplace_back(target, std::move(img));
+        }
+    }
+    CoUninitialize();
+}
+
+static void StopPrefetch() {   // shutdown only
+    {
+        std::lock_guard<std::mutex> lock(g.prefetchMutex);
+        g_pfStop = true;
+    }
+    g_pfCv.notify_all();
     if (g.prefetchThread.joinable()) g.prefetchThread.join();
-    g.prefetchCancel.store(false);
-    std::lock_guard<std::mutex> lock(g.prefetchMutex);
-    g.prefetchImage.reset();
-    g.prefetchPath.clear();
 }
 
 static std::unique_ptr<Image> TakePrefetched(const std::wstring& path) {
     std::lock_guard<std::mutex> lock(g.prefetchMutex);
-    if (g.prefetchPath == path && g.prefetchImage) {
-        g.prefetchPath.clear();
-        return std::move(g.prefetchImage);
+    for (auto it = g.prefetched.begin(); it != g.prefetched.end(); ++it) {
+        if (_wcsicmp(it->first.c_str(), path.c_str()) == 0 && it->second) {
+            auto img = std::move(it->second);
+            g.prefetched.erase(it);
+            return img;
+        }
     }
     return nullptr;
 }
 
+// Queues both neighbours (travel direction first). Returns immediately.
 static void StartPrefetchAdjacent(int delta) {
-    StopPrefetch();
     if (g.folderFiles.empty() || g.folderIndex < 0) return;
     const int count = static_cast<int>(g.folderFiles.size());
-    int next = (g.folderIndex + delta) % count;
-    if (next < 0) next += count;
-    const std::wstring target = g.folderFiles[static_cast<size_t>(next)];
-    g.prefetchCancel.store(false);
-    g.prefetchThread = std::thread([target]() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        auto img = LoadImageFile(target);
-        CoUninitialize();
-        if (g.prefetchCancel.load()) return;
+    std::vector<std::wstring> targets;
+    for (int step : {delta >= 0 ? 1 : -1, delta >= 0 ? -1 : 1}) {
+        int next = (g.folderIndex + step) % count;
+        if (next < 0) next += count;
+        if (next == g.folderIndex) continue;
+        const std::wstring& t = g.folderFiles[static_cast<size_t>(next)];
+        if (std::find(targets.begin(), targets.end(), t) == targets.end()) targets.push_back(t);
+    }
+    {
         std::lock_guard<std::mutex> lock(g.prefetchMutex);
-        g.prefetchPath = target;
-        g.prefetchImage = std::move(img);
-    });
+        // Keep only images that are still neighbours of the new position.
+        g.prefetched.erase(std::remove_if(g.prefetched.begin(), g.prefetched.end(),
+            [&](const auto& e) {
+                return std::find_if(targets.begin(), targets.end(), [&](const std::wstring& t) {
+                    return _wcsicmp(t.c_str(), e.first.c_str()) == 0; }) == targets.end();
+            }), g.prefetched.end());
+        g_pfTargets = targets;
+        ++g_pfGen;
+        if (!g.prefetchThread.joinable()) g.prefetchThread = std::thread(PrefetchWorker);
+    }
+    g_pfCv.notify_one();
 }
 
 static void RebuildFolderFileList(const std::wstring& currentPath) {
@@ -2229,8 +2474,15 @@ bool OpenAdjacentFile(int delta) {
     int next = (g.folderIndex + delta) % count;
     if (next < 0) next += count;
     const std::wstring target = g.folderFiles[static_cast<size_t>(next)];
-    if (!OpenDocumentPath(target)) return false;
+    // Update the index first so the prefetch started by OpenDocumentPath
+    // targets the neighbours of the NEW file, in the direction of travel.
+    const int previousIndex = g.folderIndex;
     g.folderIndex = next;
+    g_navDelta = delta >= 0 ? 1 : -1;
+    if (!OpenDocumentPath(target)) {
+        g.folderIndex = previousIndex;
+        return false;
+    }
     return true;
 }
 
@@ -2245,6 +2497,7 @@ bool OpenDocumentPath(const std::wstring& p) {
     g.image = std::move(loaded);
     g.stock.Clear();
     g.filePath = p;
+    ResetLosslessContext(p, g.image.get());
     g_scrollX = g_scrollY = 0;
     // Fit large images to window on open for a Paint-like initial view.
     {
@@ -2265,7 +2518,10 @@ bool OpenDocumentPath(const std::wstring& p) {
     UpdatePrintPreviewImage(g.image.get());
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
-    StartPrefetchAdjacent(1);
+    if (g.folderIndex < 0 || g.folderIndex >= static_cast<int>(g.folderFiles.size()) ||
+        _wcsicmp(g.folderFiles[static_cast<size_t>(g.folderIndex)].c_str(), p.c_str()) != 0)
+        RebuildFolderFileList(p);   // opened from elsewhere: re-index its folder
+    StartPrefetchAdjacent(g_navDelta);
     AddRecentFile(p);
     return true;
 }
@@ -2297,6 +2553,83 @@ static std::wstring RecentFilesPath() {
     std::wstring dir = std::wstring(localAppData) + L"\\PaintRebuild";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\recent_files.txt";
+}
+
+// ---- Feature registry / editor mode ---------------------------------------
+// Pixel features register themselves here; menus are generated from the
+// registry and filtered by the active mode. An Advanced editor adds features
+// by registering more entries, with no change to the shell.
+static FeatureRegistry g_features;
+static EditorMode g_mode = EditorMode::Standard;
+static HMENU g_effectsMenu = nullptr;
+constexpr WORD kCmdAdvancedMode = 320;
+constexpr WORD kCmdViewMode = 321;
+
+static void RegisterBuiltInFeatures() {
+    auto add = [](int id, const wchar_t* name, const wchar_t* tip, EditorMode mode,
+                  std::function<void(Image&)> fn) {
+        Feature f;
+        f.id = id; f.name = name; f.tooltip = tip; f.category = L"Effects";
+        f.minMode = mode; f.apply = std::move(fn);
+        g_features.Register(std::move(f));
+    };
+    add(408, L"&Grayscale", L"Grayscale", EditorMode::Standard, [](Image& i) { i.ToGrayscale(); });
+    add(409, L"&Sepia", L"Sepia", EditorMode::Standard, [](Image& i) { i.ToSepia(); });
+    add(418, L"&Black and White", L"Black and white (threshold)", EditorMode::Standard, [](Image& i) { i.Threshold(128); });
+    add(414, L"Auto &Contrast", L"Auto Contrast", EditorMode::Standard, [](Image& i) { i.AutoContrast(); });
+    add(411, L"&Blur", L"Blur", EditorMode::Advanced, [](Image& i) { i.BoxBlur(1); });
+    add(412, L"S&harpen", L"Sharpen", EditorMode::Advanced, [](Image& i) { i.Sharpen(); });
+    add(413, L"&Pixelate", L"Pixelate", EditorMode::Advanced, [](Image& i) { i.Pixelate(8); });
+    add(415, L"P&osterize", L"Posterize", EditorMode::Advanced, [](Image& i) { i.Posterize(4); });
+    add(416, L"&Edge Detect", L"Edge Detect", EditorMode::Advanced, [](Image& i) { i.EdgeDetect(); });
+    add(417, L"E&mboss", L"Emboss", EditorMode::Advanced, [](Image& i) { i.Emboss(); });
+}
+
+static void RebuildEffectsMenu() {
+    if (!g_effectsMenu) return;
+    while (GetMenuItemCount(g_effectsMenu) > 0) DeleteMenu(g_effectsMenu, 0, MF_BYPOSITION);
+    for (const Feature* f : g_features.Visible(L"Effects", g_mode))
+        AppendMenuW(g_effectsMenu, MF_STRING, static_cast<UINT>(f->id), f->name.c_str());
+    if (g_mode == EditorMode::Standard) {
+        AppendMenuW(g_effectsMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(g_effectsMenu, MF_STRING | MF_GRAYED, 0, L"More effects: View > Advanced mode");
+    }
+}
+
+static std::wstring ModeFilePath() {
+    std::wstring p = RecentFilesPath();
+    const auto slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? L"" : p.substr(0, slash) + L"\\mode.txt";
+}
+
+static void LoadEditorMode() {
+    const std::wstring path = ModeFilePath();
+    if (path.empty()) return;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    char c = 0; DWORD n = 0;
+    if (ReadFile(f, &c, 1, &n, nullptr) && n == 1 && c == 'A') g_mode = EditorMode::Advanced;
+    CloseHandle(f);
+}
+
+static void SaveEditorMode() {
+    const std::wstring path = ModeFilePath();
+    if (path.empty()) return;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    const char c = g_mode == EditorMode::Advanced ? 'A' : 'S';
+    DWORD n = 0; WriteFile(f, &c, 1, &n, nullptr);
+    CloseHandle(f);
+}
+
+static void ToggleEditorMode() {
+    g_mode = (g_mode == EditorMode::Standard) ? EditorMode::Advanced : EditorMode::Standard;
+    SaveEditorMode();
+    if (g_mainMenu)
+        CheckMenuItem(g_mainMenu, kCmdAdvancedMode,
+                      MF_BYCOMMAND | (g_mode == EditorMode::Advanced ? MF_CHECKED : MF_UNCHECKED));
+    RebuildEffectsMenu();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
 static void LoadRecentFiles() {
@@ -2407,25 +2740,10 @@ void SelectFile(bool save) {
     if (!ok) return;
     if (save) {
         const std::wstring p(path);
-        bool written = false;
-        const auto dstFmt = DetectFormat(p);
-        const auto srcFmt = DetectFormat(g.filePath);
-        // Lossless fast path: unchanged image saved to same format can be copied
-        // byte-for-byte, preserving original JPEG/PNG/etc. bytes exactly.
-        if (!g.stock.IsDirty() && !g.filePath.empty() && dstFmt == srcFmt &&
-            dstFmt != ImageFormat::Unknown) {
-            if (_wcsicmp(g.filePath.c_str(), p.c_str()) == 0) {
-                written = true;
-            } else {
-                written = CopyFileW(g.filePath.c_str(), p.c_str(), FALSE) != 0;
-            }
-        }
-        if (!written) {
-            if (dstFmt == ImageFormat::Bmp) written = SaveBmp(*g.image, p);
-            else written = SaveImageWic(*g.image, p);
-        }
+        const bool written = SaveDocumentTo(p);
         if (written) {
             g.filePath = p;
+            ResetLosslessContext(p, g.image.get());
             g.stock.MarkSaved();
             ClearAllRecovery();
             SetTitle();
@@ -2439,24 +2757,24 @@ void SelectFile(bool save) {
     }
 }
 
-static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, OperationKind kind) {
+// Applies one geometric edit through the recipe engine (exact, in memory,
+// lossless against the source). Returns false when the document no longer
+// matches the recipe chain (pixel edits happened) so callers fall back.
+static bool TryRecipeEdit(OperationKind kind, const std::function<bool(EditRecipe&)>& edit) {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-    if (g.stock.IsDirty() || !IsJpegFile(g.filePath)) return false;
-    wchar_t tmpPath[MAX_PATH]{};
-    GetTempPathW(MAX_PATH, tmpPath);
-    std::wstring tmp = std::wstring(tmpPath) + L"pr_lossless_xf.jpg";
-    if (!JpegLosslessTransform(g.filePath, tmp, angleDeg, flipH, flipV)) {
-        DeleteFileW(tmp.c_str());
-        return false;
-    }
-    auto loaded = LoadImageWic(tmp);
-    DeleteFileW(tmp.c_str());
-    if (!loaded) return false;
+    const int idx = MatchLosslessState();
+    if (idx < 0) return false;
+    EditRecipe r = g_ll.states[static_cast<size_t>(idx)];
+    if (!edit(r)) return false;
+    auto result = r.Apply(*g_ll.base);
+    if (!result) return false;
     auto before = std::make_unique<Image>(*g.image);
-    g.image = std::move(loaded);
+    g.image = std::move(result);
     auto after = std::make_unique<Image>(*g.image);
     g.stock.Commit(std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after)));
-    g.filePath.clear();
+    g_ll.states.resize(static_cast<size_t>(idx) + 1);
+    g_ll.states.push_back(r);
+    if (g_ll.states.size() > 24) g_ll.states.erase(g_ll.states.begin() + 1);
     RebuildTool();
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());
@@ -2465,7 +2783,75 @@ static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, Opera
     return true;
 }
 
+static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, OperationKind kind) {
+    return TryRecipeEdit(kind, [&](EditRecipe& r) {
+        if (angleDeg) r.AddRotate(angleDeg / 90);
+        if (flipH) r.AddFlipH();
+        if (flipV) r.AddFlipV();
+        return true;
+    });
+}
+
+// Crop in view space; for JPEG sources the rectangle is widened to MCU
+// boundaries so the saved file is a pure DCT-block crop (view == file).
+static bool TryRecipeCrop(const Rect& viewRect) {
+    return TryRecipeEdit(OperationKind::Crop, [&](EditRecipe& r) {
+        if (!r.AddCrop(viewRect)) return false;
+        if (g_ll.mcuW > 1 || g_ll.mcuH > 1) {
+            Rect c = r.crop;
+            const int x0 = (c.x / g_ll.mcuW) * g_ll.mcuW;
+            const int y0 = (c.y / g_ll.mcuH) * g_ll.mcuH;
+            int x1 = ((c.x + c.w + g_ll.mcuW - 1) / g_ll.mcuW) * g_ll.mcuW;
+            int y1 = ((c.y + c.h + g_ll.mcuH - 1) / g_ll.mcuH) * g_ll.mcuH;
+            x1 = std::min(x1, r.source.w);
+            y1 = std::min(y1, r.source.h);
+            r.crop = Rect{x0, y0, x1 - x0, y1 - y0};
+        }
+        return true;
+    });
+}
+
+// Single place that writes the document. Order of preference:
+//  1. byte copy when nothing changed, 2. DCT-domain lossless JPEG when only
+//  geometric edits happened, 3. normal encode.
+static bool SaveDocumentTo(const std::wstring& p) {
+    const ImageFormat dstFmt = DetectFormat(p);
+    if (!g.stock.IsDirty() && !g.filePath.empty() && dstFmt == DetectFormat(g.filePath) &&
+        dstFmt != ImageFormat::Unknown) {
+        if (_wcsicmp(g.filePath.c_str(), p.c_str()) == 0) return true;
+        if (CopyFileW(g.filePath.c_str(), p.c_str(), FALSE) != 0) return true;
+    }
+    if (dstFmt == ImageFormat::Jpeg && !g_ll.src.empty() && IsJpegFile(g_ll.src)) {
+        const int idx = MatchLosslessState();
+        if (idx >= 0) {
+            const EditRecipe& r = g_ll.states[static_cast<size_t>(idx)];
+            const std::wstring tmp = p + L".prtmp";
+            EditRecipe actual{};
+            bool ok = false;
+            if (r.IsIdentity()) {
+                ok = CopyFileW(g_ll.src.c_str(), tmp.c_str(), FALSE) != 0;
+            } else if (ApplyRecipeToJpeg(g_ll.src, tmp, r, &actual)) {
+                const JpegLosslessInfo out = InspectJpeg(tmp);
+                const Size vs = r.ViewSize();
+                ok = out.supported && out.width == vs.w && out.height == vs.h;
+            }
+            if (ok && MoveFileExW(tmp.c_str(), p.c_str(),
+                                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
+                return true;
+            DeleteFileW(tmp.c_str());
+        }
+    }
+    return dstFmt == ImageFormat::Bmp ? SaveBmp(*g.image, p) : SaveImageWic(*g.image, p);
+}
+
 void DoCommand(WORD id) {
+    if (id == kCmdViewMode) { ToggleViewMode(); return; }
+    if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
+    if (const Feature* feature = g_features.Find(id)) {
+        if (g_features.IsAvailable(id, g_mode) && feature->apply)
+            WholeImageOperation(OperationKind::InvertColors, feature->apply);
+        return;
+    }
     if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) {
         const int idx = static_cast<int>(id) - kRecentFileCmdBase;
         if (idx >= 0 && idx < static_cast<int>(g_recentFiles.size())) {
@@ -2769,10 +3155,9 @@ void DoCommand(WORD id) {
                     SetTitle();
                     break;
                 }
-                const bool written = (DetectFormat(g.filePath) == ImageFormat::Bmp)
-                                         ? SaveBmp(*g.image, g.filePath)
-                                         : SaveImageWic(*g.image, g.filePath);
+                const bool written = SaveDocumentTo(g.filePath);
                 if (written) {
+                    ResetLosslessContext(g.filePath, g.image.get());
                     g.stock.MarkSaved();
                     ClearAllRecovery();
                     SetTitle();
@@ -3030,12 +3415,6 @@ void DoCommand(WORD id) {
             if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
-        case 408:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.ToGrayscale(); });
-            break;
-        case 409:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.ToSepia(); });
-            break;
         case 410: {
             BrightnessContrastOptions bc;
             if (!ShowBrightnessContrastDialog(g.hwnd, bc)) break;
@@ -3046,30 +3425,6 @@ void DoCommand(WORD id) {
             }
             break;
         }
-        case 411:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.BoxBlur(1); });
-            break;
-        case 412:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Sharpen(); });
-            break;
-        case 413:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Pixelate(8); });
-            break;
-        case 414:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.AutoContrast(); });
-            break;
-        case 415:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Posterize(4); });
-            break;
-        case 416:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.EdgeDetect(); });
-            break;
-        case 417:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Emboss(); });
-            break;
-        case 418:
-            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.Threshold(128); });
-            break;
         case 402:
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
@@ -3109,32 +3464,7 @@ void DoCommand(WORD id) {
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0) {
                 if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-                bool didLossless = false;
-                if (!g.stock.IsDirty() && IsJpegFile(g.filePath)) {
-                    wchar_t tmpPath[MAX_PATH]{};
-                    GetTempPathW(MAX_PATH, tmpPath);
-                    std::wstring tmp = std::wstring(tmpPath) + L"pr_lossless_crop.jpg";
-                    Rect actual{};
-                    if (JpegLosslessCrop(g.filePath, tmp, r, &actual)) {
-                        auto loaded = LoadImageWic(tmp);
-                        DeleteFileW(tmp.c_str());
-                        if (loaded) {
-                            auto before = std::make_unique<Image>(*g.image);
-                            g.image = std::move(loaded);
-                            auto after = std::make_unique<Image>(*g.image);
-                            g.stock.Commit(std::make_unique<SnapshotOperation>(OperationKind::Crop, std::move(before), std::move(after)));
-                            g.filePath.clear(); // cropped from source; no longer same file
-                            RebuildTool();
-                            UpdateThumbnailImage(g.image.get());
-                            UpdatePrintPreviewImage(g.image.get());
-                            SetTitle();
-                            InvalidateRect(g.hwnd, nullptr, TRUE);
-                            didLossless = true;
-                        }
-                    } else {
-                        DeleteFileW(tmp.c_str());
-                    }
-                }
+                const bool didLossless = TryRecipeCrop(r);
                 if (!didLossless) {
                     WholeImageOperation(OperationKind::Crop, [&](Image& image) { image.Crop(r); });
                 }
@@ -3192,8 +3522,138 @@ void DoCommand(WORD id) {
     }
 }
 
-LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+// ---- View mode: enter / exit / input ----------------------------------------
+static void EnterViewMode() {
+    if (g_viewMode || !g.image) return;
+    FinishTextEditor(true);
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    g_viewMode = true;
+    g_viewFit = true;
+    g_viewPanX = g_viewPanY = 0;
+    g_viewDragging = false;
+    g_viewEnteredFullscreen = !IsFullScreen();
+    if (g_viewEnteredFullscreen) ToggleFullScreen(g.hwnd);
+    if (g_hwndTip) SendMessageW(g_hwndTip, TTM_TRACKACTIVATE, FALSE, 0);
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static void ExitViewMode() {
+    if (!g_viewMode) return;
+    g_viewMode = false;
+    g_viewDragging = false;
+    if (GetCapture() == g.hwnd) ReleaseCapture();
+    FreeViewCache();
+    if (g_viewEnteredFullscreen && IsFullScreen()) ToggleFullScreen(g.hwnd);
+    g_viewEnteredFullscreen = false;
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static void ToggleViewMode() {
+    if (g_viewMode) ExitViewMode(); else EnterViewMode();
+}
+
+static void ViewBrowse(int delta) {
+    if (OpenAdjacentFile(delta)) {
+        g_viewFit = true;
+        g_viewPanX = g_viewPanY = 0;
+    }
+    InvalidateRect(g.hwnd, nullptr, FALSE);
+}
+
+static void ViewZoom(double factor) {
+    RECT client; GetClientRect(g.hwnd, &client);
+    if (g_viewFit) g_viewScale = ViewFitScale(client);
+    g_viewFit = false;
+    g_viewScale = std::max(0.02, std::min(32.0, g_viewScale * factor));
+    g_viewPanX = static_cast<int>(g_viewPanX * factor);
+    g_viewPanY = static_cast<int>(g_viewPanY * factor);
+    InvalidateRect(g.hwnd, nullptr, FALSE);
+}
+
+// Returns true when the message was consumed by view mode.
+static bool ViewModeMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) {
+    result = 0;
     switch (message) {
+        case WM_LBUTTONDBLCLK:
+            ExitViewMode();
+            return true;
+        case WM_LBUTTONDOWN:
+            g_viewDragging = true;
+            g_viewDragLast = POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            SetCapture(hwnd);
+            return true;
+        case WM_MOUSEMOVE:
+            if (g_viewDragging) {
+                const POINT p{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                g_viewPanX += p.x - g_viewDragLast.x;
+                g_viewPanY += p.y - g_viewDragLast.y;
+                g_viewDragLast = p;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return true;
+        case WM_LBUTTONUP:
+            if (g_viewDragging) { g_viewDragging = false; ReleaseCapture(); }
+            return true;
+        case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+            return true;
+        case WM_MOUSEWHEEL: {
+            const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (GetKeyState(VK_CONTROL) & 0x8000) ViewZoom(delta > 0 ? 1.25 : 0.8);
+            else ViewBrowse(delta > 0 ? -1 : 1);
+            return true;
+        }
+        case WM_KEYDOWN: {
+            RECT client; GetClientRect(hwnd, &client);
+            const bool larger = !g_viewFit && (g.image->width() * g_viewScale > client.right ||
+                                               g.image->height() * g_viewScale > client.bottom);
+            switch (wParam) {
+                case VK_ESCAPE: case VK_RETURN: case 'E': ExitViewMode(); return true;
+                case VK_SPACE: case VK_NEXT: ViewBrowse(1); return true;
+                case VK_BACK: case VK_PRIOR: ViewBrowse(-1); return true;
+                case VK_RIGHT: if (larger) g_viewPanX -= 60; else { ViewBrowse(1); return true; } break;
+                case VK_LEFT:  if (larger) g_viewPanX += 60; else { ViewBrowse(-1); return true; } break;
+                case VK_DOWN:  if (larger) g_viewPanY -= 60; else { ViewBrowse(1); return true; } break;
+                case VK_UP:    if (larger) g_viewPanY += 60; else { ViewBrowse(-1); return true; } break;
+                case VK_ADD: case VK_OEM_PLUS: ViewZoom(1.25); return true;
+                case VK_SUBTRACT: case VK_OEM_MINUS: ViewZoom(0.8); return true;
+                case '1': g_viewFit = false; g_viewScale = 1.0; g_viewPanX = g_viewPanY = 0; break;
+                case 'F': g_viewFit = true; g_viewPanX = g_viewPanY = 0; break;
+                case 'U': g_viewUpscale = !g_viewUpscale; g_viewFit = true; break;
+                case 'I': g_viewInfo = !g_viewInfo; break;
+                default: return true;
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return true;
+        }
+        case WM_SETCURSOR:
+            SetCursor(LoadCursor(nullptr, IDC_ARROW));
+            result = TRUE;
+            return true;
+        default:
+            return false;
+    }
+}
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (g_viewMode) {
+        LRESULT vr = 0;
+        if (ViewModeMessage(hwnd, message, wParam, lParam, vr)) return vr;
+    }
+    switch (message) {
+        case WM_LBUTTONDBLCLK: {
+            // Double-click on the canvas area: switch to full-screen view mode.
+            // The first click of the pair may already have drawn; undo that.
+            const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            const RECT vp = ViewportRect();
+            if (!g_textEdit && HitRect(vp, pt.x, pt.y)) {
+                if (g.image && g.image->revision() != g_revBeforeDown) DoCommand(200);
+                EnterViewMode();
+                return 0;
+            }
+            return 0;
+        }
+
         case kTextRevertMessage:
             FinishTextEditor(false);
             return 0;
@@ -3220,6 +3680,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_CREATE: {
             g.hwnd = hwnd;
             LoadRecentFiles();
+            RegisterBuiltInFeatures();
+            LoadEditorMode();
             INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_WIN95_CLASSES};
             InitCommonControlsEx(&icc);
             g_hwndTip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
@@ -3273,19 +3735,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING | MF_CHECKED, 312, L"Show &Status bar");
             AppendMenuW(view, MF_STRING, 309, L"&Full screen");
             AppendMenuW(view, MF_STRING, 310, L"&Thumbnail");
+            AppendMenuW(view, MF_STRING, kCmdViewMode, L"&View mode (double-click)");
+            AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(view, MF_STRING | (g_mode == EditorMode::Advanced ? MF_CHECKED : 0), kCmdAdvancedMode, L"&Advanced mode");
             HMENU imageMenu = CreatePopupMenu();
             AppendMenuW(imageMenu, MF_STRING, 400, L"&Invert Colors");
-            AppendMenuW(imageMenu, MF_STRING, 408, L"&Grayscale");
-            AppendMenuW(imageMenu, MF_STRING, 409, L"&Sepia");
             AppendMenuW(imageMenu, MF_STRING, 410, L"&Brightness / Contrast...");
-            AppendMenuW(imageMenu, MF_STRING, 411, L"&Blur");
-            AppendMenuW(imageMenu, MF_STRING, 412, L"&Sharpen");
-            AppendMenuW(imageMenu, MF_STRING, 413, L"&Pixelate");
-            AppendMenuW(imageMenu, MF_STRING, 414, L"Auto &Contrast");
-            AppendMenuW(imageMenu, MF_STRING, 415, L"P&osterize");
-            AppendMenuW(imageMenu, MF_STRING, 416, L"&Edge Detect");
-            AppendMenuW(imageMenu, MF_STRING, 417, L"E&mboss");
-            AppendMenuW(imageMenu, MF_STRING, 418, L"&Black and White");
+            g_effectsMenu = CreatePopupMenu();
+            RebuildEffectsMenu();
+            AppendMenuW(imageMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(g_effectsMenu), L"&Effects");
             AppendMenuW(imageMenu, MF_STRING, 401, L"Flip &Horizontal");
             AppendMenuW(imageMenu, MF_STRING, 402, L"Flip &Vertical");
             AppendMenuW(imageMenu, MF_STRING, 403, L"Rotate &90°");
@@ -3355,6 +3813,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             DoCommand(LOWORD(wParam));
             return 0;
         case WM_LBUTTONDOWN: {
+            if (g.image) g_revBeforeDown = g.image->revision();
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
             if (HandleStatusBarClick(x, y)) return 0;
@@ -3841,6 +4300,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     g.attributes.Add(1, 1);    // thickness
     g.attributes.Add(2, 0.0);  // tolerance (REA attribute IDs are GAP values)
     WNDCLASSW wc{};
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
     wc.lpszClassName = L"PaintRebuildWindow";
