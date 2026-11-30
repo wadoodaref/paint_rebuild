@@ -25,6 +25,7 @@
 
 #include "../core/clipboard.h"
 #include "../core/codec.h"
+#include "../core/jpeg_lossless.h"
 #include "clipboard_win.h"
 #include "dialogs_win.h"
 #include "extra_ui.h"
@@ -2176,6 +2177,31 @@ void SelectFile(bool save) {
     }
 }
 
+static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, OperationKind kind) {
+    if (g.stock.IsDirty() || !IsJpegFile(g.filePath)) return false;
+    wchar_t tmpPath[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, tmpPath);
+    std::wstring tmp = std::wstring(tmpPath) + L"pr_lossless_xf.jpg";
+    if (!JpegLosslessTransform(g.filePath, tmp, angleDeg, flipH, flipV)) {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+    auto loaded = LoadImageWic(tmp);
+    DeleteFileW(tmp.c_str());
+    if (!loaded) return false;
+    auto before = std::make_unique<Image>(*g.image);
+    g.image = std::move(loaded);
+    auto after = std::make_unique<Image>(*g.image);
+    g.stock.Commit(std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after)));
+    g.filePath.clear();
+    RebuildTool();
+    UpdateThumbnailImage(g.image.get());
+    UpdatePrintPreviewImage(g.image.get());
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+    return true;
+}
+
 void DoCommand(WORD id) {
     if (id >= 600 && id <= 619) {
         g_shapeKind = static_cast<ShapeKind>(id - 600);
@@ -2338,7 +2364,10 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel == 9221) WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(4.7123889803846899); });
-        else if (sel == 9222) WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(3.1415926535897932); });
+        else if (sel == 9222) {
+            if (!TryLosslessJpegTransform(180, false, false, OperationKind::Rotate))
+                WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(3.1415926535897932); });
+        }
         else if (sel) DoCommand(static_cast<WORD>(sel));
         return;
     }
@@ -2572,8 +2601,14 @@ void DoCommand(WORD id) {
             break;
         }
         case 400: WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.InvertColors(); }); break;
-        case 401: WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); }); break;
-        case 402: WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); }); break;
+        case 401:
+            if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
+                WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
+            break;
+        case 402:
+            if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
+                WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
+            break;
         case 403: WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); }); break;
         case 404: {
             int width = g.image->width();
@@ -2591,7 +2626,35 @@ void DoCommand(WORD id) {
             if (SelectionIsInverted()) break;
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0) {
-                WholeImageOperation(OperationKind::Crop, [&](Image& image) { image.Crop(r); });
+                bool didLossless = false;
+                if (!g.stock.IsDirty() && IsJpegFile(g.filePath)) {
+                    wchar_t tmpPath[MAX_PATH]{};
+                    GetTempPathW(MAX_PATH, tmpPath);
+                    std::wstring tmp = std::wstring(tmpPath) + L"pr_lossless_crop.jpg";
+                    Rect actual{};
+                    if (JpegLosslessCrop(g.filePath, tmp, r, &actual)) {
+                        auto loaded = LoadImageWic(tmp);
+                        DeleteFileW(tmp.c_str());
+                        if (loaded) {
+                            auto before = std::make_unique<Image>(*g.image);
+                            g.image = std::move(loaded);
+                            auto after = std::make_unique<Image>(*g.image);
+                            g.stock.Commit(std::make_unique<SnapshotOperation>(OperationKind::Crop, std::move(before), std::move(after)));
+                            g.filePath.clear(); // cropped from source; no longer same file
+                            RebuildTool();
+                            UpdateThumbnailImage(g.image.get());
+                            UpdatePrintPreviewImage(g.image.get());
+                            SetTitle();
+                            InvalidateRect(g.hwnd, nullptr, TRUE);
+                            didLossless = true;
+                        }
+                    } else {
+                        DeleteFileW(tmp.c_str());
+                    }
+                }
+                if (!didLossless) {
+                    WholeImageOperation(OperationKind::Crop, [&](Image& image) { image.Crop(r); });
+                }
             }
             break;
         }

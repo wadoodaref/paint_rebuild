@@ -1695,3 +1695,10 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: added `TestJpegLossless()` API smoke (152 checks, 0 FAIL). WIC-level round-trip verified manually: full-frame lossless crop 0 coefficient/pixel diffs; sub-crop preserves identical DCT coefficients (decoded-pixel edge differences only at MCU boundaries that become image edges, expected jpegtran behavior).
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+
+## 2026-11-30 - Session 103 - Wire DCT-lossless into app crop/flip/rotate
+
+**Change:**
+- `src/app/main.cpp`: when image is a clean supported JPEG, Crop (407) uses `JpegLosslessCrop` on the source file (MCU-aligned actual crop) and loads the result; FlipH/FlipV/Rotate180 use `JpegLosslessTransform`. Falls back to pixel-domain operation when not applicable. Lossless path clears filePath to avoid overwriting original; operation committed to undo stock.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
