@@ -12,6 +12,7 @@ void CPaintTool::OnCancel() {
     if (drawing_) RestoreOriginal();
     drawing_ = false;
     modified_ = false;
+    selection_ = Rect{};
 }
 
 void CPaintTool::BeginStroke() {
@@ -322,6 +323,11 @@ void SelectionTool::InvertSelection() {
     modified_ = true;
 }
 
+void SelectionTool::OnCancel() {
+    CPaintTool::OnCancel();
+    inverted_ = false;
+}
+
 void FreeFormSelectionTool::OnStylusDown(const Point& p) {
     points_.clear();
     points_.push_back(p);
@@ -346,6 +352,11 @@ void FreeFormSelectionTool::OnStylusMove(const Point& p) {
 void FreeFormSelectionTool::OnStylusUp(const Point& p) {
     OnStylusMove(p);
     modified_ = !Empty(selection_);
+}
+
+void FreeFormSelectionTool::OnCancel() {
+    CPaintTool::OnCancel();
+    points_.clear();
 }
 
 namespace {

@@ -3236,8 +3236,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSEWHEEL: {
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
             if (GetKeyState(VK_CONTROL) & 0x8000) {
+                POINT screen{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hwnd, &screen);
+                const RECT canvas = CanvasRect();
+                const int imgX = (screen.x - canvas.left) / std::max(1, g.zoom);
+                const int imgY = (screen.y - canvas.top) / std::max(1, g.zoom);
+                const int oldZoom = g.zoom;
                 if (delta > 0) g.zoom = std::min(16, g.zoom * 2);
                 else if (delta < 0) g.zoom = std::max(1, g.zoom / 2);
+                if (g.zoom != oldZoom) {
+                    const RECT vp = ViewportRect();
+                    g_scrollX = imgX * g.zoom - (screen.x - vp.left);
+                    g_scrollY = imgY * g.zoom - (screen.y - vp.top);
+                }
                 ClampScroll();
                 InvalidateRect(hwnd, nullptr, TRUE);
                 return 0;
@@ -3354,6 +3365,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 AppendMenuW(menu, MF_STRING, 206, L"Select All");
                 AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 208,
                             L"Invert selection");
+                AppendMenuW(menu, MF_STRING | (hasSelection ? 0 : MF_GRAYED), 210, L"Delete");
                 AppendMenuW(menu, MF_STRING, 205, L"Clear Image");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(menu, MF_STRING | (hasSelection && !SelectionIsInverted() ? 0 : MF_GRAYED),
@@ -3379,6 +3391,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'C': DoCommand(203); return 0;
                     case 'V': DoCommand(204); return 0;
                     case 'A': DoCommand(206); return 0;
+                    case 'D':
+                        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+                        if (g.tool) { g.tool->OnCancel(); g.drawing = false; InvalidateRect(hwnd, nullptr, TRUE); }
+                        return 0;
+                    case 'G': DoCommand(304); return 0;
                     case 'N': DoCommand(100); return 0;
                     case 'O': DoCommand(101); return 0;
                     case 'E': DoCommand(404); return 0;

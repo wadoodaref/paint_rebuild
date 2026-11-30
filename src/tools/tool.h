@@ -215,6 +215,7 @@ public:
     void OnStylusDown(const Point& p) override;
     void OnStylusMove(const Point& p) override;
     void OnStylusUp(const Point& p) override;
+    void OnCancel() override;
     std::vector<Rect> SelectionRects() const override;
     void InvertSelection() override;
     bool SelectionInverted() const override { return inverted_; }
@@ -230,6 +231,7 @@ public:
     void OnStylusDown(const Point& p) override;
     void OnStylusMove(const Point& p) override;
     void OnStylusUp(const Point& p) override;
+    void OnCancel() override;
     const std::vector<Point>& Points() const { return points_; }
 
 private:

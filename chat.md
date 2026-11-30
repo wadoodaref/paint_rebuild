@@ -1739,3 +1739,10 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp` - added floating (moveable) paste workflow: Paste/Paste from create a SelectionTool over pasted content, commit on outside click/tool change/save/undo flow, cancel on Esc; WholeImageOperation/undo/save/transform paths commit pending floating safely.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+## 2026-11-30 - Session 110 - Faithful workflow: zoom anchor, selection cancel, shortcuts
+
+**Change:**
+- `src/app/main.cpp`: Ctrl+wheel zoom anchors at cursor; canvas context menu adds Delete; Ctrl+D deselect (commits floating), Ctrl+G toggle grid.
+- `src/tools/tool.h/.cpp`: `CPaintTool::OnCancel` clears selection; `SelectionTool`/`FreeFormSelectionTool` override OnCancel to clear inverted/points.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
