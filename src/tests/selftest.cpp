@@ -659,6 +659,50 @@ static void TestFeatureRegistry() {
     CHECK(Red(img->GetPixel(Point{0, 0})) == 245);
 }
 
+static void TestMagicSelect() {
+    // 10x6: left half red, right half blue; a green dot on the left.
+    auto img = Image::Create(Size{10, 6}, MakeColor(200, 0, 0, 255));
+    img->FillRect(Rect{5, 0, 5, 6}, MakeColor(0, 0, 200, 255));
+    img->SetPixel(Point{1, 1}, MakeColor(0, 200, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    tool.SetTolerance(30);
+
+    tool.OnStylusDown(Point{8, 3});   // click the blue half
+    CHECK(tool.HasMask());
+    CHECK(tool.SelectedPixels() == 30);
+    CHECK(tool.InSelection(Point{9, 5}) && !tool.InSelection(Point{4, 5}));
+    CHECK(tool.SelectionRect().x == 5 && tool.SelectionRect().w == 5 && tool.SelectionRect().h == 6);
+
+    tool.SetMode(MagicSelectTool::Mode::Add);
+    tool.OnStylusDown(Point{1, 1});   // add the green dot
+    CHECK(tool.SelectedPixels() == 31 && tool.InSelection(Point{1, 1}));
+    CHECK(tool.SelectionRect().x == 1);
+
+    tool.SetMode(MagicSelectTool::Mode::Subtract);
+    tool.OnStylusDown(Point{8, 3});   // remove the blue half again
+    CHECK(tool.SelectedPixels() == 1 && !tool.InSelection(Point{8, 3}));
+
+    tool.SetMode(MagicSelectTool::Mode::Replace);
+    tool.OnStylusDown(Point{3, 4});   // red region has the green dot as a hole
+    CHECK(tool.SelectedPixels() == 29);
+    CHECK(!tool.InSelection(Point{1, 1}));
+    tool.InvertSelection();           // select everything else
+    CHECK(tool.SelectedPixels() == 31);
+    CHECK(tool.InSelection(Point{1, 1}) && tool.InSelection(Point{9, 0}));
+    CHECK(!tool.Outline().empty());
+
+    // Higher tolerance swallows the green dot (distance 400 vs limit 500).
+    tool.SetTolerance(500);
+    tool.OnStylusDown(Point{3, 4});
+    CHECK(tool.InSelection(Point{1, 1}));
+    tool.OnCancel();
+    CHECK(!tool.HasMask());
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -683,6 +727,7 @@ int main() {
     TestMoreImageEffects();
     TestEditRecipe();
     TestFeatureRegistry();
+    TestMagicSelect();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

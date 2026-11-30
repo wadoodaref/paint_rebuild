@@ -356,6 +356,11 @@ void FinishTextEditor(bool commit) {
     if (g.hwnd) InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
+static bool IsSelectionKind(PaintToolKind k) {
+    return k == PaintToolKind::Selection || k == PaintToolKind::FreeFormSelection ||
+           k == PaintToolKind::MagicSelect;
+}
+
 const std::array<PaintToolKind, 18> kTools = {
     PaintToolKind::Selection, PaintToolKind::FreeFormSelection,
     PaintToolKind::Eraser, PaintToolKind::FloodFill,
@@ -741,8 +746,20 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
         DeleteObject(grid);
     }
 
-    if (g.tool && (g.tool->Kind() == PaintToolKind::Selection ||
-                   g.tool->Kind() == PaintToolKind::FreeFormSelection)) {
+    if (g.tool && IsSelectionKind(g.tool->Kind())) {
+        if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
+            // Marching outline of the mask (cached by the tool).
+            const int cell = std::max(1, g.zoom);
+            HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
+            HBRUSH dark = CreateSolidBrush(ui_theme::kSliderFill);
+            for (const Point& op : ms->Outline()) {
+                RECT cr{canvas.left + op.x * g.zoom, canvas.top + op.y * g.zoom, 0, 0};
+                cr.right = cr.left + cell; cr.bottom = cr.top + cell;
+                FillRect(hdc, &cr, ((op.x + op.y) & 2) ? white : dark);
+            }
+            DeleteObject(white);
+            DeleteObject(dark);
+        }
         if (auto* ff = dynamic_cast<FreeFormSelectionTool*>(g.tool.get())) {
             const auto& pts = ff->Points();
             if (pts.size() >= 2) {
@@ -934,10 +951,10 @@ CommandLayout BuildCommandLayout() {
     if (tab == 0) {
     // Selection group
     const int selLeft = x;
-    const bool selActive = (g.toolKind == PaintToolKind::Selection ||
-                            g.toolKind == PaintToolKind::FreeFormSelection);
+    const bool selActive = IsSelectionKind(g.toolKind);
     const char* selIcon =
-        (g.toolKind == PaintToolKind::FreeFormSelection) ? "freeform.png" : "select.png";
+        (g.toolKind == PaintToolKind::MagicSelect) ? "ms_tolerance.png"
+        : (g.toolKind == PaintToolKind::FreeFormSelection) ? "freeform.png" : "select.png";
     addBtn(x + 6, top + 4, 56, 72, 9004, L"Select", selIcon, selActive, true);
     x += 68;
     L.groups.push_back({L"Selection", selLeft, x});
@@ -1108,7 +1125,7 @@ CommandLayout BuildCommandLayout() {
         const int sizeLeft = x;
         addBtn(x + 4, top + 4, 48, 72, 9003, L"Size", "ms_size.png", false, true);
         x += 56;
-        if (g.toolKind == PaintToolKind::FloodFill) {
+        if (g.toolKind == PaintToolKind::FloodFill || g.toolKind == PaintToolKind::MagicSelect) {
             addBtn(x + 4, top + 4, 64, 72, 9007, L"Tolerance", "ms_tolerance.png", false, true);
             x += 72;
         }
@@ -1405,7 +1422,7 @@ LeftSliderGeom GetLeftSliderGeom() {
     const int avail = bottom - top;
     LeftSliderGeom G;
     G.sx = kLeftPanelWidth / 2;
-    G.tolerance = g.toolKind == PaintToolKind::FloodFill;
+    G.tolerance = g.toolKind == PaintToolKind::FloodFill || g.toolKind == PaintToolKind::MagicSelect;
     if (G.tolerance) {
         // REA: FloodTool exposes a tolerance attribute (GetToleranceAttributeId).
         G.sliderH = std::max(40, std::min(120, (avail - 174) / 3));
@@ -2983,6 +3000,7 @@ void DoCommand(WORD id) {
         HMENU m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Selection ? MF_CHECKED : 0), 800, L"Rectangular selection");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::FreeFormSelection ? MF_CHECKED : 0), 801, L"Free-form selection");
+        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::MagicSelect ? MF_CHECKED : 0), 818, L"Magic select (Shift add, Ctrl subtract)");
         HMENU aspect = CreatePopupMenu();
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 0 ? MF_CHECKED : 0), 314, L"Free form");
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 1 && g_selAspectH == 1 ? MF_CHECKED : 0), 315, L"1:1 (Square)");
@@ -3125,6 +3143,12 @@ void DoCommand(WORD id) {
         if (sel >= 700) DoCommand(static_cast<WORD>(sel));
         return;
     }
+    if (id == 818) {
+        g.toolKind = PaintToolKind::MagicSelect;
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
     if (id >= 800 && id <= 817) {
         g.toolKind = kTools[id - 800];
         RebuildTool();
@@ -3251,13 +3275,13 @@ void DoCommand(WORD id) {
             if (SelectionIsInverted()) break;  // non-rectangular selection
             const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w <= 0 || r.h <= 0) break;
-            auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
-            if (freeSel && freeSel->Points().size() >= 3) {
+            const bool hasMask = g.tool && g.tool->HasMask();
+            if (hasMask) {
                 // Mask-based selection: only pixels inside the polygon are copied.
                 auto masked = Image::Create(Size{r.w, r.h});
                 for (int y = 0; y < r.h; ++y) {
                     for (int x = 0; x < r.w; ++x) {
-                        if (PointInPolygon(Point{r.x + x, r.y + y}, freeSel->Points()))
+                        if (g.tool->InSelection(Point{r.x + x, r.y + y}))
                             masked->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
                         else
                             masked->SetPixel(Point{x, y}, MakeColor(0, 0, 0, 0));
@@ -3270,7 +3294,7 @@ void DoCommand(WORD id) {
                     WholeImageOperation(OperationKind::Erase, [&](Image& image) {
                         for (int y = 0; y < r.h; ++y)
                             for (int x = 0; x < r.w; ++x)
-                                if (PointInPolygon(Point{r.x + x, r.y + y}, freeSel->Points()))
+                                if (g.tool->InSelection(Point{r.x + x, r.y + y}))
                                     image.SetPixel(Point{r.x + x, r.y + y}, g.background);
                     });
                 }
@@ -3359,12 +3383,12 @@ void DoCommand(WORD id) {
                                          [](const Rect& r) { return r.w > 0 && r.h > 0; });
             if (any) {
                 WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
-                    auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
-                    if (freeSel && freeSel->Points().size() >= 3) {
-                        const Rect r = freeSel->SelectionRect();
+                    const bool hasMask = g.tool && g.tool->HasMask();
+                    if (hasMask) {
+                        const Rect r = g.tool->SelectionRect();
                         for (int y = r.y; y < r.y + r.h; ++y)
                             for (int x = r.x; x < r.x + r.w; ++x)
-                                if (PointInPolygon(Point{x, y}, freeSel->Points()))
+                                if (g.tool->InSelection(Point{x, y}))
                                     image.SetPixel(Point{x, y}, g.background);
                         return;
                     }
@@ -3396,11 +3420,11 @@ void DoCommand(WORD id) {
         case 400: {
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0 && !SelectionIsInverted()) {
-                auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
+                const bool hasMask = g.tool && g.tool->HasMask();
                 WholeImageOperation(OperationKind::InvertColors, [&](Image& image) {
                     for (int y = r.y; y < r.y + r.h; ++y)
                         for (int x = r.x; x < r.x + r.w; ++x) {
-                            if (freeSel && freeSel->Points().size() >= 3 && !PointInPolygon(Point{x, y}, freeSel->Points()))
+                            if (hasMask && !g.tool->InSelection(Point{x, y}))
                                 continue;
                             Color c = image.GetPixel(Point{x, y});
                             image.SetPixel(Point{x, y}, MakeColor(255 - Red(c), 255 - Green(c), 255 - Blue(c), Alpha(c)));
@@ -3902,6 +3926,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 SetFocus(g_textEdit);
                 return 0;
             }
+            if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
+                ms->SetMode((GetKeyState(VK_CONTROL) & 0x8000) ? MagicSelectTool::Mode::Subtract
+                            : (GetKeyState(VK_SHIFT) & 0x8000) ? MagicSelectTool::Mode::Add
+                                                               : MagicSelectTool::Mode::Replace);
+            }
             if (g.tool) g.tool->OnStylusDown(p);
             if (g.toolKind == PaintToolKind::Zoom) {
                 if (auto* z = dynamic_cast<ZoomTool*>(g.tool.get())) g.zoom = std::max(1, std::min(16, z->ZoomFactor()));
@@ -4192,12 +4221,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                              [](const Rect& r) { return r.w > 0 && r.h > 0; });
                 if (any) {
                     WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
-                        auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
-                        if (freeSel && freeSel->Points().size() >= 3) {
-                            const Rect r = freeSel->SelectionRect();
+                        const bool hasMask = g.tool && g.tool->HasMask();
+                        if (hasMask) {
+                            const Rect r = g.tool->SelectionRect();
                             for (int y = r.y; y < r.y + r.h; ++y)
                                 for (int x = r.x; x < r.x + r.w; ++x)
-                                    if (PointInPolygon(Point{x, y}, freeSel->Points()))
+                                    if (g.tool->InSelection(Point{x, y}))
                                         image.SetPixel(Point{x, y}, g.background);
                             return;
                         }

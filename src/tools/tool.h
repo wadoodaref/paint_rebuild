@@ -40,6 +40,7 @@ enum class PaintToolKind {
     Selection,
     FreeFormSelection,
     Zoom,
+    MagicSelect,
     Inactive
 };
 
@@ -79,6 +80,10 @@ public:
     // rectangle, represented as up to four regions (REA InvertSelection).
     virtual std::vector<Rect> SelectionRects() const { return {selection_}; }
     virtual void InvertSelection() {}
+    // Mask selections (free-form polygon, magic select): cut/copy/delete/
+    // effects must only touch pixels for which InSelection() is true.
+    virtual bool HasMask() const { return false; }
+    virtual bool InSelection(const Point& /*p*/) const { return true; }
     virtual bool SelectionInverted() const { return false; }
 
     virtual void OnStylusDown(const Point& p) = 0;
@@ -236,9 +241,42 @@ public:
     void OnStylusUp(const Point& p) override;
     void OnCancel() override;
     const std::vector<Point>& Points() const { return points_; }
+    bool HasMask() const override { return points_.size() >= 3; }
+    bool InSelection(const Point& p) const override;
 
 private:
     std::vector<Point> points_;
+};
+
+// Magic select: click selects the connected region whose colour is within
+// `tolerance` (sum of channel differences) of the clicked pixel. Shift adds to
+// the selection, Ctrl subtracts. InvertSelection() flips the mask over the
+// whole image (select the background, invert -> the subject).
+class MagicSelectTool : public CPaintTool {
+public:
+    explicit MagicSelectTool(ToolContext& context)
+        : CPaintTool(context, PaintToolKind::MagicSelect) {}
+    enum class Mode { Replace, Add, Subtract };
+    void SetMode(Mode mode) { mode_ = mode; }
+    void OnStylusDown(const Point& p) override;
+    void OnStylusMove(const Point&) override {}
+    void OnStylusUp(const Point&) override {}
+    void OnCancel() override;
+    void InvertSelection() override;
+    bool HasMask() const override { return count_ > 0; }
+    bool InSelection(const Point& p) const override;
+    int SelectedPixels() const { return count_; }
+    // Boundary pixels (for drawing the marching outline).
+    const std::vector<Point>& Outline() const;
+
+private:
+    void Recompute();
+    Mode mode_ = Mode::Replace;
+    std::vector<std::uint8_t> mask_;   // image-sized, 1 = selected
+    int w_ = 0, h_ = 0;
+    int count_ = 0;
+    mutable std::vector<Point> outline_;
+    mutable bool outlineDirty_ = true;
 };
 
 class ZoomTool : public CPaintTool {

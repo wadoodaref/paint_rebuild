@@ -370,6 +370,93 @@ void FreeFormSelectionTool::OnStylusUp(const Point& p) {
     modified_ = !Empty(selection_);
 }
 
+bool FreeFormSelectionTool::InSelection(const Point& p) const {
+    return points_.size() >= 3 && PointInPolygon(p, points_);
+}
+
+void MagicSelectTool::OnStylusDown(const Point& p) {
+    Image& img = context_.image;
+    if (p.x < 0 || p.y < 0 || p.x >= img.width() || p.y >= img.height()) return;
+    if (w_ != img.width() || h_ != img.height() || mask_.empty()) {
+        w_ = img.width(); h_ = img.height();
+        mask_.assign(static_cast<std::size_t>(w_) * h_, 0);
+        count_ = 0;
+    }
+    if (mode_ == Mode::Replace) std::fill(mask_.begin(), mask_.end(), 0);
+    // Default tolerance so a bare click on a photo selects something useful.
+    const int limit = static_cast<int>(std::lround(tolerance_ > 0.0 ? tolerance_ : 40.0));
+    const Color target = img.GetPixel(p);
+    std::vector<std::uint8_t> visited(mask_.size(), 0);
+    std::vector<Point> stack{p};
+    visited[static_cast<std::size_t>(p.y) * w_ + p.x] = 1;
+    const std::uint8_t value = (mode_ == Mode::Subtract) ? 0 : 1;
+    while (!stack.empty()) {
+        const Point c = stack.back();
+        stack.pop_back();
+        mask_[static_cast<std::size_t>(c.y) * w_ + c.x] = value;
+        const Point nb[4] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
+        for (const Point& n : nb) {
+            if (n.x < 0 || n.y < 0 || n.x >= w_ || n.y >= h_) continue;
+            const std::size_t idx = static_cast<std::size_t>(n.y) * w_ + n.x;
+            if (visited[idx]) continue;
+            if (ColorDistance(img.GetPixel(n), target) > limit) continue;
+            visited[idx] = 1;
+            stack.push_back(n);
+        }
+    }
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+void MagicSelectTool::Recompute() {
+    outlineDirty_ = true;
+    int minX = w_, minY = h_, maxX = -1, maxY = -1;
+    count_ = 0;
+    for (int y = 0; y < h_; ++y)
+        for (int x = 0; x < w_; ++x)
+            if (mask_[static_cast<std::size_t>(y) * w_ + x]) {
+                ++count_;
+                minX = std::min(minX, x); maxX = std::max(maxX, x);
+                minY = std::min(minY, y); maxY = std::max(maxY, y);
+            }
+    selection_ = count_ > 0 ? Rect{minX, minY, maxX - minX + 1, maxY - minY + 1} : Rect{};
+}
+
+void MagicSelectTool::InvertSelection() {
+    if (mask_.empty()) return;
+    for (auto& m : mask_) m = m ? 0 : 1;
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+bool MagicSelectTool::InSelection(const Point& p) const {
+    if (p.x < 0 || p.y < 0 || p.x >= w_ || p.y >= h_) return false;
+    return mask_[static_cast<std::size_t>(p.y) * w_ + p.x] != 0;
+}
+
+const std::vector<Point>& MagicSelectTool::Outline() const {
+    if (!outlineDirty_) return outline_;
+    outlineDirty_ = false;
+    std::vector<Point>& out = outline_;
+    out.clear();
+    auto sel = [&](int x, int y) {
+        return x >= 0 && y >= 0 && x < w_ && y < h_ && mask_[static_cast<std::size_t>(y) * w_ + x];
+    };
+    for (int y = selection_.y; y < selection_.y + selection_.h; ++y)
+        for (int x = selection_.x; x < selection_.x + selection_.w; ++x)
+            if (sel(x, y) && (!sel(x - 1, y) || !sel(x + 1, y) || !sel(x, y - 1) || !sel(x, y + 1)))
+                out.push_back(Point{x, y});
+    return outline_;
+}
+
+void MagicSelectTool::OnCancel() {
+    CPaintTool::OnCancel();
+    outlineDirty_ = true;
+    std::fill(mask_.begin(), mask_.end(), 0);
+    count_ = 0;
+    selection_ = Rect{};
+}
+
 void FreeFormSelectionTool::OnCancel() {
     CPaintTool::OnCancel();
     points_.clear();
@@ -594,6 +681,8 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
             return std::make_unique<SelectionTool>(context);
         case PaintToolKind::FreeFormSelection:
             return std::make_unique<FreeFormSelectionTool>(context);
+        case PaintToolKind::MagicSelect:
+            return std::make_unique<MagicSelectTool>(context);
         case PaintToolKind::Zoom:
             return std::make_unique<ZoomTool>(context);
         case PaintToolKind::Text:
@@ -628,6 +717,7 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::Text: return "Text";
         case PaintToolKind::Selection: return "Select";
         case PaintToolKind::FreeFormSelection: return "Free-form select";
+        case PaintToolKind::MagicSelect: return "Magic select";
         case PaintToolKind::Zoom: return "Magnifier";
         case PaintToolKind::Inactive: return "Inactive";
         default: return "Unknown";

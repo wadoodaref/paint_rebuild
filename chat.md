@@ -1854,3 +1854,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - **View mode (IrfanView-style):** double-click the canvas -> full-screen black viewer (fit, cached HALFTONE downscale, pan by drag, +/-/1/F/U zoom, I info overlay, Space/PgDn/wheel next, Backspace/PgUp/wheel-up previous, Esc/Enter/E/double-click back to edit mode). `CS_DBLCLKS` added; the first click's accidental drawing is undone on double-click. Also View > View mode.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 176/0 FAIL. GUI tests (scripted, real app): rotate+flip+Save on a JPEG -> 112x160 with original DQT tables unchanged (not re-encoded); view-mode double-click -> window 1536x864 at 0,0, Space/Backspace/wheel change file, Esc and double-click restore 1072x656; browsing 12 MP JPEGs ~60-75 ms/hop, same as before for forward, backward now prefetched. Portable rebuilt.
+
+## 2026-12-01 - Session 123 - Magic Select (Paint 3D 2D feature)
+
+**Request:** "proceed with 3D Paint 2D features"
+
+**Change:**
+- `src/tools/tool.h/.cpp`: new `MagicSelectTool` (`PaintToolKind::MagicSelect`): click selects the connected colour region within tolerance (default 40 if the tolerance slider is 0); Shift adds, Ctrl subtracts; `InvertSelection()` flips the mask over the whole image (select background -> invert -> subject); cached marching outline. Generic mask API on `CPaintTool` (`HasMask()` / `InSelection()`), implemented by both Magic Select and Free-form selection.
+- `src/app/main.cpp`: all cut / copy / delete / invert-colours mask sites now use the generic mask API (no more `dynamic_cast<FreeFormSelectionTool*>` + polygon test), so Magic Select works with them. Select dropdown gets "Magic select"; ribbon shows the Tolerance button for it; outline drawn on the canvas.
+- `src/tests/selftest.cpp`: `TestMagicSelect` (replace/add/subtract/invert/tolerance/cancel) -> 190 checks, 0 FAIL.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL. GUI test on the real app (window-only capture): Magic select on the red region + Delete + Save -> region erased to white, the enclosed blue square and the green region untouched. (One earlier run of the test script mis-located the image while the machine was busy and reported all white; rerun passed - script timing, not app.) Portable rebuilt.
