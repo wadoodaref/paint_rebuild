@@ -2,7 +2,7 @@
 
 **Repo:** `wadoodaref/paint_rebuild` (branch `main`, private)
 **Nature:** Native Win32/C++17 faithful rebuild of the Microsoft Paint workflow.
-**Rules in force:** `general_rules_read_first_v7.md` (append-only `chat.md`,
+**Rules in force:** `general_rules_read_first_v8.md` (append-only `chat.md`,
 one coherent change = one commit + one push, `git fetch` before work and before
 every push, regenerate per-machine `GITIGNORED_FILES_<machine>.md` on every
 push).

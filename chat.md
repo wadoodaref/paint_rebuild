@@ -1558,3 +1558,24 @@ accessibility/read-mode) have no Paint command and stay staged as evidence.
 
 **Commit:** 4079401
 
+## 2026-11-30 - Session 95 - v8-compliant portable output path
+
+**Request:** "where is the build as v8 indtructions?"
+
+**Finding:** `general_rules_read_first_v8.md:310-323` requires portable builds
+in `<main projects folder>\1output\<project-name>\`, resolved at build time —
+on this machine `G:\PROJECTS\1output\paint_rebuild\`. The previous script
+hardcoded `E:\projects\1output\PAINT_REBUILD_PORTABLE`, which violated v8 even
+though the package worked.
+
+**Change:** `tools/build_portable.ps1` now derives the main projects folder
+from its own location, uses `1output\paint_rebuild` and a sibling
+`paint_rebuild.zip`, with `PR_OUTPUT_ROOT` as documented override. README and
+HANDOFF now reference v8 (v7 kept as history); the v8 rules file is committed.
+
+**Verification:** rebuilt to `G:\PROJECTS\1output\paint_rebuild\` and launched
+`PaintRebuild.exe` directly from there; it stayed alive as
+`Untitled - PaintRebuild`.
+
+**Commit:** (pending)
+

@@ -6,9 +6,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $build = Join-Path $root 'build'
 $exe = Join-Path $build 'paintrebuild.exe'
-# All portable artifacts go to the shared output folder, never beside the repo.
-$outputRoot = 'E:\projects\1output'
-$app = Join-Path $outputRoot 'PAINT_REBUILD_PORTABLE'
+# Rules v8: portable output goes to the main projects folder's 1output,
+# resolved from this project's location (no hardcoded drive letter).
+$mainProjects = Split-Path -Parent $root
+$outputRoot = if ($env:PR_OUTPUT_ROOT) { $env:PR_OUTPUT_ROOT } else { Join-Path $mainProjects '1output' }
+$projectName = Split-Path -Leaf $root
+$app = Join-Path $outputRoot $projectName
 
 if (-not (Test-Path -LiteralPath $exe)) {
     Write-Host 'build output missing; running build.ps1 ...'
@@ -56,7 +59,7 @@ Autorecovery snapshots and settings are stored per user under
 '@
 Set-Content -LiteralPath (Join-Path $app 'README.txt') -Value $readme -Encoding UTF8
 
-$zip = Join-Path $outputRoot 'PAINT_REBUILD_PORTABLE.zip'
+$zip = Join-Path $outputRoot "$projectName.zip"
 Compress-Archive -Path $app -DestinationPath $zip -Force
 
 $iconCount = (Get-ChildItem -LiteralPath (Join-Path $app 'assets\icons') -Filter *.png | Measure-Object).Count
