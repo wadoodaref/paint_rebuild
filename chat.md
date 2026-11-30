@@ -1624,3 +1624,17 @@ portable exe directly; it stayed alive as `Untitled - PaintRebuild`.
 
 **Commit:** c267410789e6d7d3d777a47a177288134fc2fd59
 
+
+
+## 2026-11-30 - Session 98 - Visual audit after pull
+
+**Change:** captured the current window with `PrintWindow` after the pulled
+Sessions 94–96. Confirmed the single tab row (accented File tab, Home active,
+Image/View/Text tabs, Menu at right), native-size source icons, the wired
+opacity/tolerance glyphs on the left panel, and circular palette swatches all
+render correctly with no clipped labels.
+
+**Verification:** `pr_selftest.exe` 142 checks, 0 FAIL; screenshot OK.
+
+**Commit:** 422c2facf1fee3f44c68eeb971deaf8cf1bb9b57
+
