@@ -3454,8 +3454,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 if (g.resizeEdge == 1 || g.resizeEdge == 3) nw = std::max(1, g_resizeOrigW + dx);
                 if (g.resizeEdge == 2 || g.resizeEdge == 3) nh = std::max(1, g_resizeOrigH + dy);
                 if (nw != g.image->width() || nh != g.image->height()) {
+                    const Color fill = g_transparentCanvas ? MakeColor(0, 0, 0, 0) : g.background;
                     WholeImageOperation(OperationKind::Resize, [&](Image& image) {
-                        image.Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
+                        image.ResizeCanvas(Size{nw, nh}, fill);
                     });
                 }
                 g.resizeEdge = 0; g.drawing = false; ReleaseCapture();

@@ -147,6 +147,20 @@ bool Image::Resize(const Size& newSize, ResizeMode mode, ResizeDirection directi
     return true;
 }
 
+bool Image::ResizeCanvas(const Size& newSize, Color background) {
+    if (newSize.w <= 0 || newSize.h <= 0) return false;
+    if (newSize.w == size_.w && newSize.h == size_.h) return true;
+    touch();
+    Image result(newSize, background);
+    const int cw = std::min(size_.w, newSize.w);
+    const int ch = std::min(size_.h, newSize.h);
+    for (int y = 0; y < ch; ++y)
+        for (int x = 0; x < cw; ++x)
+            result.SetPixel(Point{x, y}, GetPixel(Point{x, y}));
+    *this = std::move(result);
+    return true;
+}
+
 bool Image::Rotate(double radians) {
     if (size_.w <= 0 || size_.h <= 0) return false;
     touch();

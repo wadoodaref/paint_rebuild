@@ -44,6 +44,7 @@ public:
 
     bool Crop(const Rect& rect);
     bool Resize(const Size& size, ResizeMode mode, ResizeDirection direction);
+    bool ResizeCanvas(const Size& size, Color background);
     bool Rotate(double radians);
     void HorizontalFlip();
     void VerticalFlip();
