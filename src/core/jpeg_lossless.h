@@ -1,0 +1,42 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "geometry.h"
+
+namespace pr {
+
+// Lossless JPEG operations on baseline/progressive DCT JPEG files.
+// These work on DCT coefficient blocks (MCU-aligned) and avoid re-encoding
+// pixel data. They return false when the file is unsupported or the operation
+// cannot be performed losslessly; callers should fall back to decode/edit/encode.
+
+struct JpegLosslessInfo {
+    int width = 0;
+    int height = 0;
+    int mcuWidth = 8;   // in pixels (8 * max H sampling factor)
+    int mcuHeight = 8;  // in pixels (8 * max V sampling factor)
+    bool supported = false;
+};
+
+// Inspect a JPEG file and report whether lossless block operations are supported.
+JpegLosslessInfo InspectJpeg(const std::wstring& path);
+
+// Lossless crop. The requested rectangle is expanded outward to MCU boundaries
+// so no DCT coefficients are re-encoded; actualCrop receives the applied rect.
+// Returns false if unsupported or the crop is invalid.
+bool JpegLosslessCrop(const std::wstring& srcPath, const std::wstring& dstPath,
+                      const Rect& requested, Rect* actualCrop = nullptr);
+
+// Lossless rotation/flip. angleDeg must be 90, 180, or 270. flipH/flipV apply
+// after rotation (jpegtran convention: flip is in output space).
+bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstPath,
+                           int angleDeg, bool flipH, bool flipV);
+
+// Returns true if the file appears to be a JPEG we can copy losslessly as-is
+// (same bytes) when no pixel edits were made.
+bool IsJpegFile(const std::wstring& path);
+
+}  // namespace pr

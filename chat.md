@@ -1671,3 +1671,16 @@ loseless crop and near exact quality on conversion either source or use better a
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 149 checks, 0 FAIL.
 
 **Status:** in-progress session; lossless JPEG DCT crop/convert and multi-file browse speed still pending.
+
+## 2026-11-30 - Session 101 - Browse speed, prefetch, lossless save fast path
+
+**Request:** "proceed with the improvement u suggested to get paint speed and irfanview speed and complete loseless jpeg edit/convert/crop also browse multiple files speed".
+
+**Change:**
+- `src/app/main.cpp`: 1:1 BitBlt fast path and HALFTONE/COLORONCOLOR stretch modes for zoomed draw. Added folder file list, Next/Previous file commands (PgDn/PgUp, menu 110/111), title `[i/n]` index, and background prefetch thread for adjacent image decode (IrfanView-style browse). Same-format unchanged Save/Save As uses byte-for-byte `CopyFileW` (true lossless copy, preserves original JPEG bytes).
+- `src/core/jpeg_lossless.h/.cpp`: JPEG inspection and safe stubs for DCT-domain lossless crop/transform; unsupported/complex cases fall back to decode/crop/re-encode at WIC JPEG quality 1.0 (pixel-lossless crop, near-exact re-encode). True DCT block transcoding is the remaining gap for bit-identical JPEG crop of edited-independent regions.
+- `src/tests/selftest.cpp`: unchanged count 149/0 (build covers new module compile).
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 149 checks, 0 FAIL.
+
+**Status:** browse/prefetch and lossless pixel-crop/copy fast paths delivered; DCT-domain JPEG lossless transform remains a follow-up.

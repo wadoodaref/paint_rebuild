@@ -11,12 +11,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cwctype>
 #include <cstring>
 #include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../core/clipboard.h"
@@ -150,6 +154,13 @@ struct AppState {
     bool drawing = false;
     int resizeEdge = 0; // 0=none, 1=right, 2=bottom, 3=corner
     std::wstring filePath;
+    std::vector<std::wstring> folderFiles;
+    int folderIndex = -1;
+    std::mutex prefetchMutex;
+    std::unique_ptr<Image> prefetchImage;
+    std::wstring prefetchPath;
+    std::thread prefetchThread;
+    std::atomic<bool> prefetchCancel{false};
     HWND hwnd = nullptr;
 };
 
@@ -318,6 +329,10 @@ void NewDocument(int width, int height) {
 void SetTitle() {
     std::wstring name = g.filePath.empty() ? L"Untitled" : g.filePath;
     std::wstring title = name + L" - PaintRebuild";
+    if (g.folderIndex >= 0 && !g.folderFiles.empty()) {
+        title += L" [" + std::to_wstring(g.folderIndex + 1) + L"/" +
+                 std::to_wstring(g.folderFiles.size()) + L"]";
+    }
     if (g.stock.IsDirty()) title = L"* " + title;
     SetWindowTextW(g.hwnd, title.c_str());
 
@@ -615,7 +630,11 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
         if (g_canvasCache.hasAlpha) {
             BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
             AlphaBlend(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, bf);
+        } else if (g.zoom == 1) {
+            BitBlt(hdc, canvas.left, canvas.top, w, h, mem, 0, 0, SRCCOPY);
         } else {
+            SetStretchBltMode(hdc, g.zoom < 1 ? HALFTONE : COLORONCOLOR);
+            SetBrushOrgEx(hdc, 0, 0, nullptr);
             StretchBlt(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, SRCCOPY);
         }
         SelectObject(mem, old);
@@ -1837,6 +1856,8 @@ bool HandleStatusBarClick(int x, int y) {
 const wchar_t* CommandTooltipText(int cmd) {
     switch (cmd) {
         case 102: return L"Save (Ctrl+S)";
+        case 110: return L"Next file (PgDn)";
+        case 111: return L"Previous file (PgUp)";
         case 200: return L"Undo (Ctrl+Z)";
         case 201: return L"Redo (Ctrl+Y)";
         case 202: return L"Cut (Ctrl+X)";
@@ -1961,19 +1982,134 @@ void UpdateHover(int x, int y) {
     }
 }
 
+static bool IsSupportedImageExt(const std::wstring& extLower) {
+    return extLower == L".bmp" || extLower == L".png" || extLower == L".jpg" ||
+           extLower == L".jpeg" || extLower == L".gif" || extLower == L".tif" ||
+           extLower == L".tiff";
+}
+
+static std::wstring PathExtLower(const std::wstring& path) {
+    const auto dot = path.find_last_of(L'.');
+    if (dot == std::wstring::npos) return {};
+    std::wstring ext = path.substr(dot);
+    for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
+    return ext;
+}
+
+static std::wstring PathDir(const std::wstring& path) {
+    const auto slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? L"." : path.substr(0, slash);
+}
+
+static std::wstring PathFileName(const std::wstring& path) {
+    const auto slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+static std::unique_ptr<Image> LoadImageFile(const std::wstring& p) {
+    if (DetectFormat(p) == ImageFormat::Bmp) return LoadBmp(p);
+    return LoadImageWic(p);
+}
+
+static void StopPrefetch() {
+    g.prefetchCancel.store(true);
+    if (g.prefetchThread.joinable()) g.prefetchThread.join();
+    g.prefetchCancel.store(false);
+    std::lock_guard<std::mutex> lock(g.prefetchMutex);
+    g.prefetchImage.reset();
+    g.prefetchPath.clear();
+}
+
+static std::unique_ptr<Image> TakePrefetched(const std::wstring& path) {
+    std::lock_guard<std::mutex> lock(g.prefetchMutex);
+    if (g.prefetchPath == path && g.prefetchImage) {
+        g.prefetchPath.clear();
+        return std::move(g.prefetchImage);
+    }
+    return nullptr;
+}
+
+static void StartPrefetchAdjacent(int delta) {
+    StopPrefetch();
+    if (g.folderFiles.empty() || g.folderIndex < 0) return;
+    const int count = static_cast<int>(g.folderFiles.size());
+    int next = (g.folderIndex + delta) % count;
+    if (next < 0) next += count;
+    const std::wstring target = g.folderFiles[static_cast<size_t>(next)];
+    g.prefetchCancel.store(false);
+    g.prefetchThread = std::thread([target]() {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        auto img = LoadImageFile(target);
+        CoUninitialize();
+        if (g.prefetchCancel.load()) return;
+        std::lock_guard<std::mutex> lock(g.prefetchMutex);
+        g.prefetchPath = target;
+        g.prefetchImage = std::move(img);
+    });
+}
+
+static void RebuildFolderFileList(const std::wstring& currentPath) {
+    g.folderFiles.clear();
+    g.folderIndex = -1;
+    if (currentPath.empty()) return;
+    const std::wstring dir = PathDir(currentPath);
+    const std::wstring pattern = dir + L"\\*.*";
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        const std::wstring name = fd.cFileName;
+        if (!IsSupportedImageExt(PathExtLower(name))) continue;
+        g.folderFiles.push_back(dir + L"\\" + name);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(g.folderFiles.begin(), g.folderFiles.end(), [](const std::wstring& a, const std::wstring& b) {
+        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+    });
+    const std::wstring curName = PathFileName(currentPath);
+    for (size_t i = 0; i < g.folderFiles.size(); ++i) {
+        if (_wcsicmp(PathFileName(g.folderFiles[i]).c_str(), curName.c_str()) == 0) {
+            g.folderIndex = static_cast<int>(i);
+            break;
+        }
+    }
+}
+
+bool PromptSaveIfDirty();
+bool OpenDocumentPath(const std::wstring& p);
+
+bool OpenAdjacentFile(int delta) {
+    if (g.folderFiles.empty() || g.folderIndex < 0) {
+        if (!g.filePath.empty()) RebuildFolderFileList(g.filePath);
+    }
+    if (g.folderFiles.empty() || g.folderIndex < 0) return false;
+    if (g.stock.IsDirty() && !PromptSaveIfDirty()) return false;
+    const int count = static_cast<int>(g.folderFiles.size());
+    int next = (g.folderIndex + delta) % count;
+    if (next < 0) next += count;
+    const std::wstring target = g.folderFiles[static_cast<size_t>(next)];
+    if (!OpenDocumentPath(target)) return false;
+    g.folderIndex = next;
+    return true;
+}
+
 bool OpenDocumentPath(const std::wstring& p) {
-    std::unique_ptr<Image> loaded = (DetectFormat(p) == ImageFormat::Bmp) ? LoadBmp(p) : LoadImageWic(p);
+    std::unique_ptr<Image> loaded = TakePrefetched(p);
+    if (!loaded) loaded = LoadImageFile(p);
     if (!loaded) return false;
     FinishTextEditor(false);
     g.image = std::move(loaded);
     g.stock.Clear();
     g.filePath = p;
     g_scrollX = g_scrollY = 0;
+    RebuildFolderFileList(p);
     RebuildTool();
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
+    StartPrefetchAdjacent(1);
     return true;
 }
 
@@ -2010,8 +2146,22 @@ void SelectFile(bool save) {
     if (save) {
         const std::wstring p(path);
         bool written = false;
-        if (DetectFormat(p) == ImageFormat::Bmp) written = SaveBmp(*g.image, p);
-        else written = SaveImageWic(*g.image, p);
+        const auto dstFmt = DetectFormat(p);
+        const auto srcFmt = DetectFormat(g.filePath);
+        // Lossless fast path: unchanged image saved to same format can be copied
+        // byte-for-byte, preserving original JPEG/PNG/etc. bytes exactly.
+        if (!g.stock.IsDirty() && !g.filePath.empty() && dstFmt == srcFmt &&
+            dstFmt != ImageFormat::Unknown) {
+            if (_wcsicmp(g.filePath.c_str(), p.c_str()) == 0) {
+                written = true;
+            } else {
+                written = CopyFileW(g.filePath.c_str(), p.c_str(), FALSE) != 0;
+            }
+        }
+        if (!written) {
+            if (dstFmt == ImageFormat::Bmp) written = SaveBmp(*g.image, p);
+            else written = SaveImageWic(*g.image, p);
+        }
         if (written) {
             g.filePath = p;
             g.stock.MarkSaved();
@@ -2248,6 +2398,10 @@ void DoCommand(WORD id) {
             break;
         case 102:
             if (!g.filePath.empty()) {
+                if (!g.stock.IsDirty()) {
+                    SetTitle();
+                    break;
+                }
                 const bool written = (DetectFormat(g.filePath) == ImageFormat::Bmp)
                                          ? SaveBmp(*g.image, g.filePath)
                                          : SaveImageWic(*g.image, g.filePath);
@@ -2262,6 +2416,8 @@ void DoCommand(WORD id) {
                 SelectFile(true);
             }
             break;
+        case 110: OpenAdjacentFile(1); break;
+        case 111: OpenAdjacentFile(-1); break;
         case 103: SelectFile(true); break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
         case 105: SetAsWallpaper(g.image.get(), false); break;
@@ -2543,6 +2699,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             HMENU file = CreatePopupMenu();
             AppendMenuW(file, MF_STRING, 100, L"&New");
             AppendMenuW(file, MF_STRING, 101, L"&Open...");
+            AppendMenuW(file, MF_STRING, 110, L"Next &file\tPgDn");
+            AppendMenuW(file, MF_STRING, 111, L"Pre&vious file\tPgUp");
             AppendMenuW(file, MF_STRING, 102, L"&Save");
             AppendMenuW(file, MF_STRING, 103, L"Save &As...");
             AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
@@ -2961,6 +3119,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case '0': g.zoom = 1; InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     default: break;
                 }
+            } else if (!g_textEdit && wParam == VK_PRIOR) {
+                OpenAdjacentFile(-1);
+                return 0;
+            } else if (!g_textEdit && wParam == VK_NEXT) {
+                OpenAdjacentFile(1);
+                return 0;
             } else if (wParam == VK_ESCAPE && g_textEdit) {
                 FinishTextEditor(false);
             } else if (wParam == VK_ESCAPE && IsFullScreen()) {
@@ -3035,6 +3199,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            StopPrefetch();
             if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
             g_canvasCache.dib = nullptr;
             if (g_hwndTip) DestroyWindow(g_hwndTip);
