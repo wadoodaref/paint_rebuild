@@ -10,7 +10,7 @@
 
 namespace {
 
-enum class DialogKind { StretchSkew, FlipRotate, Attributes, RotateCustom };
+enum class DialogKind { StretchSkew, FlipRotate, Attributes, RotateCustom, BrightnessContrast };
 
 struct DialogState {
     HWND hwnd = nullptr;
@@ -100,6 +100,14 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                            21, 108, 16, 180, 20);
                 if (g_dialog.values[2]) CheckDlgButton(hwnd, 20, BST_CHECKED);
                 if (g_dialog.values[3]) CheckDlgButton(hwnd, 21, BST_CHECKED);
+            } else if (kind == DialogKind::BrightnessContrast) {
+                AddLabel(hwnd, L"Brightness (-100 to 100)", 16, 24, 170);
+                AddLabel(hwnd, L"Contrast (-100 to 100)", 16, 64, 170);
+                wchar_t buffer[32];
+                swprintf(buffer, 32, L"%d", g_dialog.values[0]);
+                AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 10, 200, 22, 80, 22);
+                swprintf(buffer, 32, L"%d", g_dialog.values[1]);
+                AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 11, 200, 62, 80, 22);
             } else {
                 AddLabel(hwnd, L"Width:", 16, 24, 110);
                 AddLabel(hwnd, L"Height:", 16, 56, 110);
@@ -305,5 +313,15 @@ bool ShowRotateCustomDialog(HWND owner, RotateCustomOptions& options) {
     options.angleDegrees = g_dialog.angleDegrees;
     options.flipHorizontal = g_dialog.values[2] != 0;
     options.flipVertical = g_dialog.values[3] != 0;
+    return true;
+}
+
+bool ShowBrightnessContrastDialog(HWND owner, BrightnessContrastOptions& options) {
+    g_dialog.values[0] = options.brightness;
+    g_dialog.values[1] = options.contrast;
+    if (!RunModal(owner, DialogKind::BrightnessContrast, L"Brightness / Contrast", 320, 220))
+        return false;
+    options.brightness = std::max(-100, std::min(100, g_dialog.values[0]));
+    options.contrast = std::max(-100, std::min(100, g_dialog.values[1]));
     return true;
 }

@@ -51,6 +51,9 @@ public:
     bool HorizontalSkew(int degrees);
     bool VerticalSkew(int degrees);
     void InvertColors();
+    void ToGrayscale();
+    void ToSepia();
+    void AdjustBrightnessContrast(int brightness, int contrast);
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan
     void RefreshTransparency() { RecomputeAlphaFlag(); }
 

@@ -1774,3 +1774,15 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp` - added "Copy to..." (113, saves selection or whole image) in Edit menu; added "Canvas size..." (319, ResizeCanvas via Attributes dialog) in Image menu; tooltip/handler wired.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+
+## 2026-11-30 - Session 116 - Color effects (Grayscale, Sepia, Brightness/Contrast)
+
+**Request:** "read .md files to catchup proceed in adding extra features"
+
+**Change:**
+- `src/core/image.h/.cpp`: added `ToGrayscale()` (BT.601 luminance preserving alpha), `ToSepia()` (clamped sepia tone matrix preserving alpha), and `AdjustBrightnessContrast(brightness, contrast)` (`[-100, 100]` clamped per-channel transform preserving alpha).
+- `src/app/dialogs_win.h/.cpp`: added `BrightnessContrastOptions` and modal `ShowBrightnessContrastDialog` (`Brightness / Contrast`).
+- `src/app/main.cpp`: wired commands `408` (`Grayscale`), `409` (`Sepia`), and `410` (`Brightness / Contrast...`) into the `Image` menu, tooltips, and undoable `WholeImageOperation`; added missing `UpdateRecentFilesMenu()` forward declaration before `NewDocument()`.
+- `src/tests/selftest.cpp`: added `TestColorEffects()` (`157 checks, 0 FAIL`).
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 157 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).

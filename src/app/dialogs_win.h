@@ -23,6 +23,11 @@ struct RotateCustomOptions {
     bool flipVertical = false;
 };
 
+struct BrightnessContrastOptions {
+    int brightness = 0;  // [-100, 100]
+    int contrast = 0;    // [-100, 100]
+};
+
 bool ShowStretchSkewDialog(HWND owner, StretchSkewOptions& options);
 bool ShowFlipRotateDialog(HWND owner, FlipRotateOptions& options);
 // REA: ImagePropertiesDialogViewModel exposes Units, Resolution,
@@ -30,3 +35,4 @@ bool ShowFlipRotateDialog(HWND owner, FlipRotateOptions& options);
 bool ShowAttributesDialog(HWND owner, int& width, int& height,
                           int& dpiX, int& dpiY, int& unitIndex);
 bool ShowRotateCustomDialog(HWND owner, RotateCustomOptions& options);
+bool ShowBrightnessContrastDialog(HWND owner, BrightnessContrastOptions& options);

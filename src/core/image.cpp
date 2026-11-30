@@ -258,6 +258,47 @@ void Image::InvertColors() {
     for (auto& pixel : pixels_) pixel = Invert(Color{pixel}).argb;
 }
 
+void Image::ToGrayscale() {
+    touch();
+    for (auto& pixel : pixels_) {
+        const Color c{pixel};
+        const std::uint8_t y = static_cast<std::uint8_t>(
+            (77 * Red(c) + 150 * Green(c) + 29 * Blue(c)) >> 8);
+        pixel = MakeColor(y, y, y, Alpha(c)).argb;
+    }
+}
+
+void Image::ToSepia() {
+    touch();
+    auto clamp8 = [](int v) -> std::uint8_t {
+        return static_cast<std::uint8_t>(std::max(0, std::min(255, v)));
+    };
+    for (auto& pixel : pixels_) {
+        const Color c{pixel};
+        const int r = Red(c), g = Green(c), b = Blue(c);
+        const int nr = (393 * r + 769 * g + 189 * b) / 1000;
+        const int ng = (349 * r + 686 * g + 168 * b) / 1000;
+        const int nb = (272 * r + 534 * g + 131 * b) / 1000;
+        pixel = MakeColor(clamp8(nr), clamp8(ng), clamp8(nb), Alpha(c)).argb;
+    }
+}
+
+void Image::AdjustBrightnessContrast(int brightness, int contrast) {
+    touch();
+    const int b = std::max(-100, std::min(100, brightness));
+    const int c = std::max(-100, std::min(100, contrast));
+    const double factor = (259.0 * (c + 255.0)) / (255.0 * (259.0 - c));
+    const double offset = b * 2.55;
+    auto adj = [&](std::uint8_t ch) -> std::uint8_t {
+        const double v = factor * (ch - 128.0) + 128.0 + offset;
+        return static_cast<std::uint8_t>(std::max<long>(0, std::min<long>(255, std::lround(v))));
+    };
+    for (auto& pixel : pixels_) {
+        const Color px{pixel};
+        pixel = MakeColor(adj(Red(px)), adj(Green(px)), adj(Blue(px)), Alpha(px)).argb;
+    }
+}
+
 void Image::RecomputeAlphaFlag() {
     hasAlpha_ = false;
     for (const auto pixel : pixels_) {

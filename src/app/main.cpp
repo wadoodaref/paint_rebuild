@@ -386,6 +386,8 @@ void RebuildTool() {
     else if (g_activeRibbonTab == 3) g_activeRibbonTab = 0;
 }
 
+void UpdateRecentFilesMenu();
+
 void NewDocument(int width, int height) {
     FinishTextEditor(false);
     g.image = Image::Create(Size{width, height}, g_transparentCanvas ? MakeColor(0, 0, 0, 0) : MakeColor(255, 255, 255, 255));
@@ -398,6 +400,7 @@ void NewDocument(int width, int height) {
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());
     InvalidateRect(g.hwnd, nullptr, TRUE);
+    UpdateRecentFilesMenu();
 }
 
 void SetTitle() {
@@ -1991,6 +1994,9 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 310: return L"Thumbnail";
         case 108: return L"Print preview";
         case 400: return L"Invert colors";
+        case 408: return L"Grayscale";
+        case 409: return L"Sepia";
+        case 410: return L"Brightness / Contrast";
         case 404: return L"Image properties";
         case 319: return L"Canvas size";
         default: break;
@@ -2342,12 +2348,16 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 107, L"&Print...");
     AppendMenuW(file, MF_STRING, 108, L"Print &Preview");
     AppendMenuW(file, MF_STRING, 109, L"Page set&up...");
+    if (!g.filePath.empty()) {
+        AppendMenuW(file, MF_STRING, 115, L"Open file &location");
+    }
     if (!g_recentFiles.empty()) {
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         for (int i = 0; i < static_cast<int>(g_recentFiles.size()) && i < kMaxRecentFiles; ++i) {
             const std::wstring label = L"&" + std::to_wstring(i + 1) + L" " + g_recentFiles[i];
             AppendMenuW(file, MF_STRING, kRecentFileCmdBase + i, label.c_str());
         }
+        AppendMenuW(file, MF_STRING, 114, L"Clear recent files");
     }
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 104, L"E&xit");
@@ -2811,6 +2821,17 @@ void DoCommand(WORD id) {
             }
             break;
         }
+        case 114:
+            g_recentFiles.clear();
+            SaveRecentFiles();
+            UpdateRecentFilesMenu();
+            break;
+        case 115:
+            if (!g.filePath.empty()) {
+                std::wstring args = L"/select,\"" + g.filePath + L"\"";
+                ShellExecuteW(g.hwnd, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+            }
+            break;
         case 103: SelectFile(true); break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
         case 105: SetAsWallpaper(g.image.get(), false); break;
@@ -2977,11 +2998,44 @@ void DoCommand(WORD id) {
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
         }
-        case 400: WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.InvertColors(); }); break;
+        case 400: {
+            Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
+            if (r.w > 0 && r.h > 0 && !SelectionIsInverted()) {
+                auto* freeSel = dynamic_cast<FreeFormSelectionTool*>(g.tool.get());
+                WholeImageOperation(OperationKind::InvertColors, [&](Image& image) {
+                    for (int y = r.y; y < r.y + r.h; ++y)
+                        for (int x = r.x; x < r.x + r.w; ++x) {
+                            if (freeSel && freeSel->Points().size() >= 3 && !PointInPolygon(Point{x, y}, freeSel->Points()))
+                                continue;
+                            Color c = image.GetPixel(Point{x, y});
+                            image.SetPixel(Point{x, y}, MakeColor(255 - Red(c), 255 - Green(c), 255 - Blue(c), Alpha(c)));
+                        }
+                });
+            } else {
+                WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.InvertColors(); });
+            }
+            break;
+        }
         case 401:
             if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
+        case 408:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.ToGrayscale(); });
+            break;
+        case 409:
+            WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.ToSepia(); });
+            break;
+        case 410: {
+            BrightnessContrastOptions bc;
+            if (!ShowBrightnessContrastDialog(g.hwnd, bc)) break;
+            if (bc.brightness != 0 || bc.contrast != 0) {
+                WholeImageOperation(OperationKind::InvertColors, [bc](Image& i) {
+                    i.AdjustBrightnessContrast(bc.brightness, bc.contrast);
+                });
+            }
+            break;
+        }
         case 402:
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
@@ -3187,6 +3241,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING, 310, L"&Thumbnail");
             HMENU imageMenu = CreatePopupMenu();
             AppendMenuW(imageMenu, MF_STRING, 400, L"&Invert Colors");
+            AppendMenuW(imageMenu, MF_STRING, 408, L"&Grayscale");
+            AppendMenuW(imageMenu, MF_STRING, 409, L"&Sepia");
+            AppendMenuW(imageMenu, MF_STRING, 410, L"&Brightness / Contrast...");
             AppendMenuW(imageMenu, MF_STRING, 401, L"Flip &Horizontal");
             AppendMenuW(imageMenu, MF_STRING, 402, L"Flip &Vertical");
             AppendMenuW(imageMenu, MF_STRING, 403, L"Rotate &90°");
@@ -3591,6 +3648,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         if (g.tool) { g.tool->OnCancel(); g.drawing = false; InvalidateRect(hwnd, nullptr, TRUE); }
                         return 0;
                     case 'G': DoCommand(304); return 0;
+                    case 'I': DoCommand(400); return 0;
                     case 'N': DoCommand(100); return 0;
                     case 'O': DoCommand(101); return 0;
                     case 'E': DoCommand(404); return 0;

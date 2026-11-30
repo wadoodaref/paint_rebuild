@@ -504,6 +504,28 @@ static void TestPointInPolygon() {
     CHECK(!PointInPolygon(Point{10, 10}, std::vector<Point>{}));
 }
 
+static void TestColorEffects() {
+    auto img = Image::Create(Size{4, 4});
+    img->SetPixel(Point{0, 0}, MakeColor(200, 100, 50, 200));
+    img->ToGrayscale();
+    const Color gray = img->GetPixel(Point{0, 0});
+    CHECK(Red(gray) == Green(gray) && Green(gray) == Blue(gray));
+    CHECK(Alpha(gray) == 200);
+
+    auto sep = Image::Create(Size{2, 2});
+    sep->SetPixel(Point{0, 0}, MakeColor(100, 150, 200, 255));
+    sep->ToSepia();
+    const Color s = sep->GetPixel(Point{0, 0});
+    CHECK(Red(s) >= Green(s) && Green(s) >= Blue(s));
+
+    auto bc = Image::Create(Size{2, 2});
+    bc->SetPixel(Point{0, 0}, MakeColor(100, 100, 100, 255));
+    bc->AdjustBrightnessContrast(20, 0);
+    CHECK(Red(bc->GetPixel(Point{0, 0})) > 100);
+    bc->AdjustBrightnessContrast(-40, 0);
+    CHECK(Red(bc->GetPixel(Point{0, 0})) < 120);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -523,6 +545,7 @@ int main() {
     TestShapes();
     TestFidelityTools();
     TestShapeBrushStyles();
+    TestColorEffects();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
