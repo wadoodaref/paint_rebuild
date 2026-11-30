@@ -2007,7 +2007,39 @@ static std::wstring PathFileName(const std::wstring& path) {
     return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
+struct DecodedCacheEntry {
+    std::wstring path;
+    std::unique_ptr<Image> image;
+    unsigned long long tick = 0;
+};
+static std::vector<DecodedCacheEntry> g_decodeCache;
+
+static std::unique_ptr<Image> TakeCachedImage(const std::wstring& p) {
+    for (auto& e : g_decodeCache) {
+        if (_wcsicmp(e.path.c_str(), p.c_str()) == 0 && e.image) {
+            e.tick = GetTickCount64();
+            return std::make_unique<Image>(*e.image);
+        }
+    }
+    return nullptr;
+}
+
+static void PutCachedImage(const std::wstring& p, std::unique_ptr<Image> img) {
+    if (!img || p.empty()) return;
+    for (auto it = g_decodeCache.begin(); it != g_decodeCache.end(); ++it) {
+        if (_wcsicmp(it->path.c_str(), p.c_str()) == 0) { g_decodeCache.erase(it); break; }
+    }
+    DecodedCacheEntry e;
+    e.path = p;
+    e.image = std::move(img);
+    e.tick = GetTickCount64();
+    g_decodeCache.push_back(std::move(e));
+    constexpr size_t kMaxCache = 6;
+    while (g_decodeCache.size() > kMaxCache) g_decodeCache.erase(g_decodeCache.begin());
+}
+
 static std::unique_ptr<Image> LoadImageFile(const std::wstring& p) {
+    if (auto cached = TakeCachedImage(p)) return cached;
     if (DetectFormat(p) == ImageFormat::Bmp) return LoadBmp(p);
     return LoadImageWic(p);
 }
@@ -2100,11 +2132,15 @@ bool OpenDocumentPath(const std::wstring& p) {
     if (!loaded) loaded = LoadImageFile(p);
     if (!loaded) return false;
     FinishTextEditor(false);
+    if (g.image && !g.filePath.empty() && !g.stock.IsDirty()) {
+        PutCachedImage(g.filePath, std::make_unique<Image>(*g.image));
+    }
     g.image = std::move(loaded);
     g.stock.Clear();
     g.filePath = p;
     g_scrollX = g_scrollY = 0;
     RebuildFolderFileList(p);
+    PutCachedImage(p, std::make_unique<Image>(*g.image));
     RebuildTool();
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());

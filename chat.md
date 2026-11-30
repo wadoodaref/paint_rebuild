@@ -1708,3 +1708,9 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp` - clean supported JPEG Rotate Right 90 (403) and Rotate Left 90 (9221) now use `JpegLosslessTransform` (90/270 CW/CCW mapping verified by block-position math); fallback to pixel path.
 
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
+
+## 2026-11-30 - Session 105 - LRU decoded-image cache for fast browse
+
+**Change:** `src/app/main.cpp` - added small decoded-image LRU cache (6 entries) used by `LoadImageFile`/`OpenDocumentPath`; clean current image is cached before navigation and loaded images are cached, making PgDn/PgUp back-and-forth near-instant after first decode.
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.
