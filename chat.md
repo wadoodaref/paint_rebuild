@@ -1556,5 +1556,5 @@ accessibility/read-mode) have no Paint command and stay staged as evidence.
 **Verification:** MinGW build clean, `pr_selftest.exe` 142 checks 0 FAIL;
 `PrintWindow` capture confirms the wired glyphs render.
 
-**Commit:** (pending)
+**Commit:** 4079401
 
