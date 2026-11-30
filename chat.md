@@ -1808,3 +1808,13 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: added `TestMoreImageEffects()` (`163 checks, 0 FAIL`).
 
 **Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 163 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).
+
+## 2026-12-01 - Session 119 - Print Preview polish, module audit, and handoff sync
+
+**Request:** "proceed module by module , donot stop till finished all"
+
+**Change:** audited remaining core/app modules (`operation.h`, `project.cpp`, `print_win.cpp`, `recovery.cpp`) and completed final polish:
+- `src/app/print_win.cpp`: applied `Segoe UI` ClearType font to Print Preview's `Page 1 of 1` label and added `Esc` key handling to close the Print Preview window.
+- `HANDOFF_CONTINUATION_PROMPT.md`: updated verified selftest count to `163 checks, 0 FAIL` and documented Sessions 72–119 additions.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe` 163 checks, 0 FAIL; GUI smoke launched `paintrebuild.exe` (`alive=True`).

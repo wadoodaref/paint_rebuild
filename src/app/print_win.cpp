@@ -47,12 +47,25 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
                 const int h = std::max(1, static_cast<int>(g_previewImage->height() * scale));
                 DrawImageToDC(hdc, *g_previewImage, page.left + 20, page.top + 20, w, h);
             }
+            static HFONT pfont = CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+                                             0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            HGDIOBJ oldFont = SelectObject(hdc, pfont);
+            SetBkMode(hdc, TRANSPARENT);
             const wchar_t* label = L"Page 1 of 1";
-            TextOutW(hdc, (client.right - 80) / 2, client.bottom - 18, label,
+            TextOutW(hdc, (client.right - 70) / 2, client.bottom - 20, label,
                      static_cast<int>(wcslen(label)));
+            SelectObject(hdc, oldFont);
             EndPaint(hwnd, &ps);
             return 0;
         }
+        case WM_KEYDOWN:
+            if (wParam == VK_ESCAPE) {
+                g_preview = nullptr;
+                g_previewImage = nullptr;
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            return 0;
         case WM_CLOSE:
             g_preview = nullptr;
             g_previewImage = nullptr;
