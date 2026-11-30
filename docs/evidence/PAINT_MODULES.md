@@ -404,3 +404,12 @@ are external PNG assets in `assets\icons`, copied here under owner permission.
 Twelve PowerPoint-side glyphs (`ppt_*.png`) were vendored for the new tabbed
 ribbon. Style metrics (`#F3F2F1` ribbon, `#605E5C` group text, Segoe UI 11/10pt)
 were re-declared in our own theme; no sibling code/LICENCE was copied.
+
+**Modern tabbed ribbon (2026-11-30, Session 92):** the ribbon now has
+Home / Image / View / Text tabs, each building its own command groups below:
+Home keeps Clipboard/Selection/Tools/Brushes/Shapes/Size; Image exposes
+Crop/Rotate/Flip/Resize/Invert/Properties; View exposes zoom presets, Grid,
+Rulers, Ribbon, Full screen, Thumbnail and Print preview; Text is contextual.
+Command-bar icons were enlarged (compact 16->20, icon-only 20->24, labelled
+24->28 px) using the exact-size source PNGs. Verified with PrintWindow captures
+of all four tabs.

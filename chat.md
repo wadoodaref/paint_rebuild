@@ -1509,3 +1509,20 @@ permission; re-declared its measured ribbon metrics in our own theme.
 
 **Commit:** df8485b7f7a861e99ba5af952eca2e02f14f2563
 
+
+
+## 2026-11-30 - Session 92 - Modern tabbed ribbon with per-tab icons
+
+**Change:** expanded the ribbon to Home / Image / View / Text tabs. Each tab now
+builds its own command groups: Home (clipboard, selection, tools, brushes,
+shapes, size), Image (crop, rotate, flip, resize, invert, properties), View
+(zoom presets, grid, rulers, ribbon, full screen, thumbnail, print preview) and
+the contextual Text tab. All commands draw at larger icon sizes from the
+exact-size source PNG set, with sibling PowerPoint glyphs used on View/Image.
+
+**Verification:** MSVC build 0 warnings/0 errors (both targets); `pr_selftest.exe`
+142 checks, 0 FAIL; PrintWindow captures confirm Home, Image, View and Text tabs
+render their own ribbons correctly.
+
+**Commit:** 036999f8286c629a2e09847e422ae64af3a11241
+

@@ -47,7 +47,7 @@ constexpr int kLeftPanelWidth = 52;
 constexpr int kRulerSize = 20;
 
 bool g_commandBarVisible = true;
-int g_activeRibbonTab = 0;  // 0 = Home, 1 = View
+int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text
 HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
 HWND g_hwndTip = nullptr;   // ribbon command tooltip
@@ -284,6 +284,8 @@ void RebuildTool() {
         g.tool->SetOpacity(g_opacityPercent / 100.0);
         g.tool->SetShapeStyles(g_outlineStyle, g_fillStyle);
     }
+    if (g.toolKind == PaintToolKind::Text) g_activeRibbonTab = 3;
+    else if (g_activeRibbonTab == 3) g_activeRibbonTab = 0;
 }
 
 void NewDocument(int width, int height) {
@@ -644,12 +646,12 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
 
     if (icon) {
         if (compactHoriz) {
-            const int isz = ScaledIconSize(16);
+            const int isz = ScaledIconSize(20);
             DrawIconAtSize(hdc, icon, r.left + 5, r.top + (bh - isz) / 2, isz);
         } else {
-            const int isz = ScaledIconSize(iconOnly ? 20 : 24);
+            const int isz = ScaledIconSize(iconOnly ? 24 : 28);
             const int ix = r.left + (bw - isz) / 2;
-            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 10);
+            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : 12);
             DrawIconAtSize(hdc, icon, ix, iy, isz);
         }
     }
@@ -657,17 +659,17 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
         if (compactHoriz) {
-            RECT tr{r.left + 24, r.top, r.right - (dropdown ? 11 : 4), r.bottom};
+            RECT tr{r.left + 30, r.top, r.right - (dropdown ? 11 : 4), r.bottom};
             DrawTextW(hdc, label, -1, &tr,
                       DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         } else {
-            RECT tr{r.left + 2, r.top + 38, r.right - 2, r.bottom - 4};
+            RECT tr{r.left + 2, r.top + 44, r.right - 2, r.bottom - 4};
             DrawTextW(hdc, label, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         }
     }
     if (dropdown) {
         const int cx = r.right - 8;
-        const int cy = compactHoriz ? (r.top + bh / 2) : (r.top + 52);
+        const int cy = compactHoriz ? (r.top + bh / 2) : (r.top + 58);
         POINT pts[3] = {{cx - 3, cy - 1}, {cx + 3, cy - 1}, {cx, cy + 2}};
         const COLORREF arrowCol = enabled ? ui_theme::kGroupText : ui_theme::kDisabledText;
         HBRUSH ar = CreateSolidBrush(arrowCol);
@@ -719,6 +721,7 @@ void ApplySelectionDragPreview(int dx, int dy) {
 CommandLayout BuildCommandLayout() {
     CommandLayout L;
     const int top = CommandBarTop() + 4;
+    const int tab = g_activeRibbonTab;  // 0 Home, 1 Image, 2 View, 3 Text
     const bool hasSel = HasActiveSelection();
     int x = 8;
 
@@ -752,6 +755,7 @@ CommandLayout BuildCommandLayout() {
     L.groups.push_back({L"Clipboard", qatLeft, x});
     x += 6;
 
+    if (tab == 0) {
     // Selection group
     const int selLeft = x;
     const bool selActive = (g.toolKind == PaintToolKind::Selection ||
@@ -785,8 +789,41 @@ CommandLayout BuildCommandLayout() {
     x += 118;
     L.groups.push_back({L"Tools", toolsLeft, x});
     x += 6;
+    }  // tab == Home
 
-    if (g.toolKind == PaintToolKind::Text) {
+    if (tab == 1) {
+        // Image tab: large image-operation buttons with sibling-style glyphs.
+        const int imgLeft = x;
+        addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "select.png", false, false, hasSel);
+        addBtn(x + 72, top + 4, 72, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
+        addBtn(x + 72, top + 42, 72, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
+        addBtn(x + 148, top + 4, 64, 72, 405, L"Resize", "resize.png");
+        addBtn(x + 216, top + 4, 64, 72, 400, L"Invert", "ms_palette.png");
+        addBtn(x + 284, top + 4, 76, 72, 404, L"Properties", "ppt_show.png");
+        x += 368;
+        L.groups.push_back({L"Image", imgLeft, x});
+        x += 6;
+    }
+
+    if (tab == 2) {
+        // View tab: zoom, grid/rulers, window modes and print preview.
+        const int viewLeft = x;
+        addBtn(x + 4, top + 4, 56, 34, 300, L"100%", "ppt_zoom.png");
+        addBtn(x + 4, top + 42, 56, 34, 301, L"200%", "ppt_zoom.png");
+        addBtn(x + 64, top + 4, 56, 34, 302, L"400%", "ppt_zoom.png");
+        addBtn(x + 64, top + 42, 56, 34, 303, L"800%", "ppt_zoom.png");
+        addBtn(x + 124, top + 4, 64, 34, 304, L"Grid", "ppt_show_hide.png", g.showGrid);
+        addBtn(x + 124, top + 42, 64, 34, 307, L"Rulers", "ppt_find.png", g_rulerVisible);
+        addBtn(x + 192, top + 4, 72, 34, 308, L"Ribbon", "ppt_show.png", g_commandBarVisible);
+        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "ppt_read_mode.png", IsFullScreen());
+        addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "ppt_pages.png", IsThumbnailVisible());
+        addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "ppt_screenshot.png");
+        x += 348;
+        L.groups.push_back({L"View", viewLeft, x});
+        x += 6;
+    }
+
+    if (tab == 3) {
         // Paint shows a contextual Text tab in place of Brushes/Shapes/Size.
         const int textLeft = x;
         L.textToolbar = RECT{x + 2, top + 2, x + 306, top + 88};
@@ -813,7 +850,7 @@ CommandLayout BuildCommandLayout() {
         x += 306;
         L.groups.push_back({L"Text", textLeft, x});
         x += 6;
-    } else {
+    } else if (tab == 0) {
         // Brushes group
         const int brushLeft = x;
         const bool brushActive = (g.toolKind == PaintToolKind::Brush ||
@@ -948,10 +985,16 @@ RECT MenuItemRect(int index) {
     return RECT{left, 0, left + 46, kMenuBarHeight};
 }
 RECT HomeTabRect() {
-    return RECT{8, kMenuBarHeight, 76, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{8, kMenuBarHeight, 80, kMenuBarHeight + kRibbonTabHeight};
+}
+RECT ImageTabRect() {
+    return RECT{84, kMenuBarHeight, 156, kMenuBarHeight + kRibbonTabHeight};
 }
 RECT ViewTabRect() {
-    return RECT{80, kMenuBarHeight, 148, kMenuBarHeight + kRibbonTabHeight};
+    return RECT{160, kMenuBarHeight, 232, kMenuBarHeight + kRibbonTabHeight};
+}
+RECT TextTabRect() {
+    return RECT{236, kMenuBarHeight, 308, kMenuBarHeight + kRibbonTabHeight};
 }
 
 void DrawRibbonTabs(HDC hdc) {
@@ -1001,7 +1044,9 @@ void DrawRibbonTabs(HDC hdc) {
         DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     };
     drawTab(HomeTabRect(), L"Home", g_activeRibbonTab == 0);
-    drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 1);
+    drawTab(ImageTabRect(), L"Image", g_activeRibbonTab == 1);
+    drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 2);
+    drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3);
 
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
@@ -1542,16 +1587,13 @@ bool HandleRibbonTabClick(int x, int y) {
         }
         return true;
     }
-    if (HitRect(HomeTabRect(), x, y)) {
-        g_activeRibbonTab = 0;
-        InvalidateRect(g.hwnd, nullptr, FALSE);
-        return true;
-    }
-    if (HitRect(ViewTabRect(), x, y)) {
-        g_activeRibbonTab = 1;
-        DoCommand(307);  // View tab toggles the rulers, like Paint's View menu.
-        InvalidateRect(g.hwnd, nullptr, TRUE);
-        return true;
+    const RECT tabRects[] = {HomeTabRect(), ImageTabRect(), ViewTabRect(), TextTabRect()};
+    for (int i = 0; i < 4; ++i) {
+        if (HitRect(tabRects[i], x, y)) {
+            g_activeRibbonTab = i;
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+            return true;
+        }
     }
     return true;  // consume clicks on the tab strip background
 }
@@ -1725,6 +1767,18 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9331: return L"Center";
         case 9332: return L"Align right";
         case 501: return L"Edit colors";
+        case 300: return L"Zoom 100%";
+        case 301: return L"Zoom 200%";
+        case 302: return L"Zoom 400%";
+        case 303: return L"Zoom 800%";
+        case 304: return L"Show grid";
+        case 307: return L"Rulers";
+        case 308: return L"Ribbon";
+        case 309: return L"Full screen";
+        case 310: return L"Thumbnail";
+        case 108: return L"Print preview";
+        case 400: return L"Invert colors";
+        case 404: return L"Image properties";
         default: break;
     }
     if (cmd >= 600 && cmd <= 619) return L"Shape";
