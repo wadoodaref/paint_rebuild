@@ -1684,3 +1684,14 @@ loseless crop and near exact quality on conversion either source or use better a
 **Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 149 checks, 0 FAIL.
 
 **Status:** browse/prefetch and lossless pixel-crop/copy fast paths delivered; DCT-domain JPEG lossless transform remains a follow-up.
+
+## 2026-11-30 - Session 102 - Full DCT-domain JPEG lossless crop/transform
+
+**Request:** "proceed for full jpeg loseless".
+
+**Change:**
+- `src/core/jpeg_lossless.cpp`: replaced stub with a real baseline DCT (SOF0, Huffman, 8-bit) JPEG lossless transcoder. Parses markers/DQT/DHT/SOS, decodes Huffman scan to quantized coefficient blocks, crops the MCU grid on MCU boundaries (actual crop reported), encodes coefficients back with original tables, rebuilds JPEG. Supports lossless crop; transform (90/180/270, flip) implemented for square-sampled components. Falls back (returns false) for progressive/arithmetic/unsupported cases.
+- Fixed BitReader EOF padding bug (was adding phantom bits without shifting 0xFF into buffer) that corrupted tail decode; fixed WIC save in `src/app/codec_wic.cpp` to use `GUID_ContainerFormat*` encoder GUIDs and write JPEG `ImageQuality` before `frame->Initialize`.
+- `src/tests/selftest.cpp`: added `TestJpegLossless()` API smoke (152 checks, 0 FAIL). WIC-level round-trip verified manually: full-frame lossless crop 0 coefficient/pixel diffs; sub-crop preserves identical DCT coefficients (decoded-pixel edge differences only at MCU boundaries that become image edges, expected jpegtran behavior).
+
+**Verification:** MSVC build 0 warnings/0 errors; `pr_selftest.exe` 152 checks, 0 FAIL.

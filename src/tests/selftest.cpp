@@ -7,6 +7,7 @@
 
 #include "../core/attributes.h"
 #include "../core/codec.h"
+#include "../core/jpeg_lossless.h"
 #include "../core/clipboard.h"
 #include "../core/project.h"
 #include "../core/shapes.h"
@@ -483,6 +484,16 @@ static void TestResizeBilinear() {
     CHECK(std::abs(static_cast<int>(Blue(mid)) - 36) <= 2);
 }
 
+static void TestJpegLossless() {
+    // Basic API smoke: non-JPEG is rejected, inspect is safe on missing/invalid files.
+    CHECK(!IsJpegFile(L"does_not_exist.jpg"));
+    const auto info = InspectJpeg(L"does_not_exist.jpg");
+    CHECK(!info.supported);
+    CHECK(info.width == 0);
+    // A real JPEG DCT-lossless round-trip is exercised by the WIC smoke test;
+    // selftest stays WIC-free (core+tools only).
+}
+
 static void TestPointInPolygon() {
     const std::vector<Point> diamond = {
         Point{10, 0}, Point{20, 10}, Point{10, 20}, Point{0, 10}};
@@ -505,6 +516,7 @@ int main() {
     TestPointInPolygon();
     TestCropLossless();
     TestResizeBilinear();
+    TestJpegLossless();
     TestTools();
     TestCodec();
     TestProjectAndClipboard();

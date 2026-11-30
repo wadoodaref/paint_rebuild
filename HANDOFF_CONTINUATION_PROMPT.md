@@ -42,12 +42,12 @@ push).
   clipboard, Paint 11 Win32 shell (dynamic command bar, 8×3 shape gallery,
   selectable Color 1/2, responsive draggable Size/Opacity/Zoom sliders,
   margin rulers, centered/pannable canvas), modal `Segoe UI` dialogs, and
-  autorecovery. `pr_selftest.exe`: 142 checks, 0 FAIL (all Sessions 49–84 verified). Sessions 72–82 added
-   REA-backed workflow fidelity (dirty tracking, recovery cleanup, mask-style
-   inverted selection, tolerance slider, image properties units/resolution,
-   page setup, text alignment), exact-size source icons from Paint 11 SVGs and
-   installed MSPaint 6.2410 dial glyphs, narrow-window layout scaling, and a
-   reproducible portable build.
+  autorecovery. `pr_selftest.exe`: 152 checks, 0 FAIL. Sessions 72-102 added
+  REA-backed workflow fidelity, exact-size source icons, narrow-window layout
+  scaling, portable builds, modern tabbed ribbon, fast canvas DIB cache
+  (revision-keyed, premultiplied alpha, 1:1 BitBlt/HALFTONE zoom), file
+  browse/prefetch (PgDn/PgUp), lossless unchanged-save byte copy, and baseline
+  DCT-domain JPEG lossless crop/transform with WIC save fixes.
 - Explicitly out of scope by user instruction: copied licence/NOTICE files and
   cloud/AI/provenance/telemetry modules (observed in REA, never implemented).
 - MSVC 14.44 auto-detected from
@@ -68,7 +68,7 @@ push).
 ## Build & verify
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1   # builds selftest + app
-build\pr_selftest.exe                                # 142 checks, 0 FAIL
+build\pr_selftest.exe                                # 152 checks, 0 FAIL
 build\paintrebuild.exe                              # GUI smoke verified
 powershell -ExecutionPolicy Bypass -File run.ps1
 ```
@@ -97,3 +97,4 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 - REA locator for this machine: `tools\rea\locate_paint.ps1 -Json`.
 
 - **Completion:** all planned stages and documented REA-mapped modules are finished; remaining differences from Paint 11 are WinUI3/GDI visual limits and evidence-only unknowns (exact palette RGB literals and numeric command IDs), recorded as such in `docs/evidence/PAINT_MODULES.md`.
+- **Session 102 (JPEG lossless):** baseline DCT-domain lossless crop/transform in `src/core/jpeg_lossless.cpp` (SOF0 Huffman, MCU-aligned crop, coefficient-preserving; MCU-edge decode upsampling difference is expected jpegtran behavior). WIC save fixed to container-format GUIDs and pre-initialize JPEG quality.

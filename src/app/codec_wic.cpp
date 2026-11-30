@@ -18,11 +18,11 @@ namespace {
 bool EncoderClsid(const std::wstring& path, CLSID& clsid) {
     const auto ext = DetectFormat(path);
     switch (ext) {
-        case ImageFormat::Png:  clsid = CLSID_WICPngEncoder;  return true;
-        case ImageFormat::Jpeg: clsid = CLSID_WICJpegEncoder; return true;
-        case ImageFormat::Gif:  clsid = CLSID_WICGifEncoder;  return true;
-        case ImageFormat::Tiff: clsid = CLSID_WICTiffEncoder; return true;
-        case ImageFormat::Bmp:  clsid = CLSID_WICBmpEncoder;  return true;
+        case ImageFormat::Png:  clsid = GUID_ContainerFormatPng;  return true;
+        case ImageFormat::Jpeg: clsid = GUID_ContainerFormatJpeg; return true;
+        case ImageFormat::Gif:  clsid = GUID_ContainerFormatGif;  return true;
+        case ImageFormat::Tiff: clsid = GUID_ContainerFormatTiff; return true;
+        case ImageFormat::Bmp:  clsid = GUID_ContainerFormatBmp;  return true;
         default: return false;
     }
 }
@@ -90,9 +90,9 @@ bool SaveImageWic(const Image& image, const std::wstring& path) {
     if (FAILED(factory->CreateEncoder(encoderClsid, nullptr, &encoder))) goto cleanup;
     if (FAILED(encoder->Initialize(stream, WICBitmapEncoderNoCache))) goto cleanup;
     if (FAILED(encoder->CreateNewFrame(&frame, &properties))) goto cleanup;
-    if (FAILED(frame->Initialize(properties))) goto cleanup;
     // Encode JPEG at maximum quality so conversion stays visually near-exact.
-    if (DetectFormat(path) == ImageFormat::Jpeg) {
+    // Property must be written before frame->Initialize.
+    if (DetectFormat(path) == ImageFormat::Jpeg && properties) {
         PROPBAG2 prop{};
         static wchar_t qualityName[] = L"ImageQuality";
         prop.pstrName = qualityName;
@@ -101,6 +101,7 @@ bool SaveImageWic(const Image& image, const std::wstring& path) {
         value.fltVal = 1.0f;
         properties->Write(1, &prop, &value);
     }
+    if (FAILED(frame->Initialize(properties))) goto cleanup;
     if (FAILED(frame->SetSize(static_cast<UINT>(image.width()), static_cast<UINT>(image.height()))))
         goto cleanup;
     {
