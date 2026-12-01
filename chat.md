@@ -2073,3 +2073,9 @@ loseless crop and near exact quality on conversion either source or use better a
 **Finding:** Save is Paint 11's own `Save.svg` (ui-assets has only 49 files). Undo/Redo/Cut/Copy/Paste are Segoe Fluent Icons font glyphs in Paint, so no SVG exists. The Word/Excel rebuild icons are small cutouts from Word ribbon screenshots (paste 27x30, copy 16x16, cut 10x16), coloured, so they clash with Paint's monochrome set. User chose to keep Paint's own look.
 
 **Change:** `icons.cpp`: Undo/Redo glyphs are emboldened (second pass 1 px offset); disabled grey 176 -> 150. Verified by a window-only capture. Tab hover box verified (bordered rounded box on hovered tab).
+
+## 2026-12-02 - Session 145 - screenshot/ folder
+
+**Request:** create a screenshot folder with screenshots of the source's pages/tabs.
+
+**Done:** `screenshot/source/paint_main_window.png` (real Paint 11, window-only) and `screenshot/rebuild/tab_{home,image,view,text}.png`. Real Paint's popup menus/flyouts are not captured: an attempt using real mouse clicks and a screen-region copy landed on another application's window instead of Paint, so those captures were discarded (no files kept).
