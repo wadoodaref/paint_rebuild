@@ -2091,3 +2091,7 @@ Real Paint driven with computer-use (user approved access to Paint only). Added 
 ## 2026-12-02 - Session 148 - Settings and Layers captures
 
 User supplied captures of Paint's Settings page and Layers panel (scripted clicks could not open them); cropped to the Paint window and added to `screenshot/source/` (`settings_page.png`, `layers_panel.png`). Source set is now complete.
+
+## 2026-12-02 - Session 149 - Edit colors dialog capture
+
+User supplied a capture of Paint's Edit colors dialog; cropped to the Paint window and added as `screenshot/source/edit_colors_dialog.png`.
