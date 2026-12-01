@@ -148,7 +148,7 @@ bool ParseJpeg(const std::vector<std::uint8_t>& b, JpegInfo& info, HuffTables& t
         if (m == 0xC0 || m == 0xC1 || m == 0xC2) {
             info.sofMarker = m;
             info.progressive = (m == 0xC2);
-            info.arithmetic = (m != 0xC0);
+            info.arithmetic = false;
             if (plen < 6) return false;
             info.precision = p[0];
             info.height = BE16(p + 1);
@@ -229,8 +229,8 @@ bool ParseJpeg(const std::vector<std::uint8_t>& b, JpegInfo& info, HuffTables& t
 }
 
 bool IsSupported(const JpegInfo& info) {
-    if (info.sofMarker != 0xC0) return false;
-    if (info.progressive || info.arithmetic) return false;
+    if (info.sofMarker != 0xC0 && info.sofMarker != 0xC2) return false;
+    if (info.arithmetic) return false;
     if (info.precision != 8) return false;
     if (info.comps.empty() || info.comps.size() > 4) return false;
     for (const auto& c : info.comps) {
@@ -576,6 +576,360 @@ static bool EncodeMCUs(const McuGrid& grid, const JpegInfo& info, const HuffEncT
     return true;
 }
 
+// ---- Progressive JPEG (SOF2) coefficient decoder ------------------------------
+// Accumulates every scan (DC/AC first + refinement passes) into the same McuGrid the
+// baseline path uses; the file is then written back as a baseline JPEG with the
+// standard Huffman tables. The DCT coefficients are never touched, so this is lossless.
+
+// Bit reader that never fails at a marker: it feeds zero bits instead (like libjpeg),
+// so restart / end-of-scan boundaries are handled by the caller.
+struct PBits {
+    const std::uint8_t* d = nullptr;
+    size_t n = 0, pos = 0;
+    std::uint32_t buf = 0;
+    int bits = 0;
+    bool marker = false;
+    void fill() {
+        while (bits <= 24) {
+            std::uint8_t b = 0;
+            if (!marker && pos < n) {
+                b = d[pos++];
+                if (b == 0xFF) {
+                    if (pos < n && d[pos] == 0x00) ++pos;
+                    else { --pos; marker = true; b = 0; }
+                }
+            } else {
+                marker = true;
+            }
+            buf = (buf << 8) | b;
+            bits += 8;
+        }
+    }
+    unsigned get(int k) {
+        if (k == 0) return 0;
+        if (bits < k) fill();
+        bits -= k;
+        return (buf >> bits) & ((1u << k) - 1u);
+    }
+    int bit() { return static_cast<int>(get(1)); }
+    // Align to the next restart marker and reset the reader.
+    bool restart() {
+        bits = 0; buf = 0;
+        marker = false;
+        while (pos + 1 < n && !(d[pos] == 0xFF && d[pos + 1] >= 0xD0 && d[pos + 1] <= 0xD7)) {
+            if (d[pos] == 0xFF && d[pos + 1] != 0x00 && d[pos + 1] != 0xFF) return false;  // other marker
+            ++pos;
+        }
+        if (pos + 1 >= n) return false;
+        pos += 2;
+        return true;
+    }
+};
+
+static int PDecodeHuff(PBits& br, const HuffTable& t, bool& err) {
+    if (!t.present) { err = true; return 0; }
+    int code = 0;
+    for (int i = 0; i < 16; ++i) {
+        code = (code << 1) | br.bit();
+        if (t.maxcode[i] >= 0 && code <= t.maxcode[i]) {
+            const int idx = t.valptr[i] + code - t.mincode[i];
+            if (idx < 0 || idx >= static_cast<int>(t.huffval.size())) { err = true; return 0; }
+            return t.huffval[static_cast<size_t>(idx)];
+        }
+    }
+    err = true;
+    return 0;
+}
+
+static int PReceiveExtend(PBits& br, int s) {
+    if (s == 0) return 0;
+    const int v = static_cast<int>(br.get(s));
+    return v < (1 << (s - 1)) ? v - ((1 << s) - 1) : v;
+}
+
+static bool DecodeProgressiveMCUs(const std::vector<std::uint8_t>& b, const JpegInfo& info, McuGrid& grid) {
+    grid.mcuW = (info.width + info.maxHSamp * 8 - 1) / (info.maxHSamp * 8);
+    grid.mcuH = (info.height + info.maxVSamp * 8 - 1) / (info.maxVSamp * 8);
+    grid.comps = static_cast<int>(info.comps.size());
+    grid.compH.resize(grid.comps); grid.compV.resize(grid.comps);
+    grid.blocks.assign(grid.comps, {});
+    for (int c = 0; c < grid.comps; ++c) {
+        grid.compH[c] = info.comps[c].hSamp;
+        grid.compV[c] = info.comps[c].vSamp;
+        Block zero; zero.fill(0);
+        grid.blocks[c].assign(static_cast<size_t>(grid.mcuW) * grid.mcuH * grid.compH[c] * grid.compV[c], zero);
+    }
+    HuffTables tables;
+    int restartInterval = 0;
+    bool sawScan = false;
+    size_t i = 2;
+    while (i + 3 < b.size()) {
+        if (b[i] != 0xFF) { ++i; continue; }
+        while (i < b.size() && b[i] == 0xFF) ++i;
+        if (i >= b.size()) break;
+        const std::uint8_t m = b[i++];
+        if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7) || m == 0x00) continue;
+        if (m == 0xD9) break;
+        if (i + 1 >= b.size()) return false;
+        const size_t len = BE16(&b[i]);
+        if (len < 2 || i + len > b.size()) return false;
+        const std::uint8_t* p = &b[i + 2];
+        const size_t plen = len - 2;
+        if (m == 0xC4) {
+            if (!ParseDHT(p, plen, tables)) return false;
+            i += len;
+        } else if (m == 0xDD) {
+            if (plen >= 2) restartInterval = BE16(p);
+            i += len;
+        } else if (m == 0xDA) {
+            if (plen < 1) return false;
+            const int ns = p[0];
+            if (ns < 1 || ns > 4 || plen < static_cast<size_t>(1 + ns * 2 + 3)) return false;
+            int sc[4], sdc[4], sac[4];
+            for (int s = 0; s < ns; ++s) {
+                const int id = p[1 + s * 2];
+                const int td = p[2 + s * 2];
+                sc[s] = -1;
+                for (int c = 0; c < grid.comps; ++c) if (info.comps[static_cast<size_t>(c)].id == id) sc[s] = c;
+                if (sc[s] < 0) return false;
+                sdc[s] = (td >> 4) & 0xF; sac[s] = td & 0xF;
+                if (sdc[s] > 3 || sac[s] > 3) return false;
+            }
+            const int Ss = p[1 + ns * 2], Se = p[2 + ns * 2];
+            const int Ah = (p[3 + ns * 2] >> 4) & 0xF, Al = p[3 + ns * 2] & 0xF;
+            if (Ss > Se || Se > 63 || (Ss == 0 && Se != 0 && false)) return false;
+            if (Ss > 0 && ns != 1) return false;       // AC scans are single-component
+            size_t dataStart = i + len;
+            size_t dataEnd = dataStart;
+            while (dataEnd + 1 < b.size()) {            // find the next real marker
+                if (b[dataEnd] == 0xFF && b[dataEnd + 1] != 0x00 && !(b[dataEnd + 1] >= 0xD0 && b[dataEnd + 1] <= 0xD7) &&
+                    b[dataEnd + 1] != 0xFF)
+                    break;
+                ++dataEnd;
+            }
+            if (dataEnd + 1 >= b.size()) dataEnd = b.size();
+
+            PBits br; br.d = b.data() + dataStart; br.n = dataEnd - dataStart;
+            bool err = false;
+            int pred[4] = {0, 0, 0, 0};
+            int eobrun = 0;
+            int mcuCount = 0;
+
+            auto handleRestart = [&]() -> bool {
+                if (restartInterval > 0 && mcuCount > 0 && (mcuCount % restartInterval) == 0) {
+                    if (!br.restart()) return false;
+                    pred[0] = pred[1] = pred[2] = pred[3] = 0;
+                    eobrun = 0;
+                }
+                return true;
+            };
+
+            auto decodeBlock = [&](Block& blk, int s) {
+                int16_t* co = blk.data();
+                if (Ss == 0) {
+                    if (Ah == 0) {
+                        const int t = PDecodeHuff(br, tables.dc[sdc[s]], err);
+                        const int diff = PReceiveExtend(br, t);
+                        pred[s] += diff;
+                        co[0] = static_cast<int16_t>(pred[s] * (1 << Al));
+                    } else if (br.bit()) {
+                        co[0] = static_cast<int16_t>(co[0] | (1 << Al));
+                    }
+                } else if (Ah == 0) {                                   // AC first
+                    if (eobrun > 0) { --eobrun; return; }
+                    for (int k = Ss; k <= Se && !err; ++k) {
+                        const int rs = PDecodeHuff(br, tables.ac[sac[s]], err);
+                        const int r = rs >> 4, sz = rs & 15;
+                        if (sz) {
+                            k += r;
+                            if (k > 63) { err = true; return; }
+                            co[kZigZag[k]] = static_cast<int16_t>(PReceiveExtend(br, sz) * (1 << Al));
+                        } else if (r == 15) {
+                            k += 15;
+                        } else {
+                            eobrun = 1 << r;
+                            if (r) eobrun += static_cast<int>(br.get(r));
+                            --eobrun;
+                            break;
+                        }
+                    }
+                } else {                                                // AC refine
+                    const int p1 = 1 << Al, m1 = -(1 << Al);
+                    int k = Ss;
+                    if (eobrun == 0) {
+                        for (; k <= Se && !err; ++k) {
+                            const int rs = PDecodeHuff(br, tables.ac[sac[s]], err);
+                            int r = rs >> 4, sz = rs & 15, val = 0;
+                            if (sz) {
+                                val = br.bit() ? p1 : m1;
+                            } else if (r != 15) {
+                                eobrun = 1 << r;
+                                if (r) eobrun += static_cast<int>(br.get(r));
+                                break;
+                            }
+                            do {
+                                int16_t& c = co[kZigZag[k]];
+                                if (c != 0) {
+                                    if (br.bit() && (c & p1) == 0) c = static_cast<int16_t>(c + (c >= 0 ? p1 : m1));
+                                } else if (--r < 0) {
+                                    break;
+                                }
+                                ++k;
+                            } while (k <= Se);
+                            if (val && k <= 63) co[kZigZag[k]] = static_cast<int16_t>(val);
+                        }
+                    }
+                    if (eobrun > 0) {
+                        for (; k <= Se; ++k) {
+                            int16_t& c = co[kZigZag[k]];
+                            if (c != 0 && br.bit() && (c & p1) == 0) c = static_cast<int16_t>(c + (c >= 0 ? p1 : m1));
+                        }
+                        --eobrun;
+                    }
+                }
+            };
+
+            if (ns == 1) {                                  // non-interleaved: the component's own block grid
+                const int c = sc[0];
+                const Component& comp = info.comps[static_cast<size_t>(c)];
+                const int cw = (info.width * comp.hSamp + info.maxHSamp - 1) / info.maxHSamp;
+                const int ch = (info.height * comp.vSamp + info.maxVSamp - 1) / info.maxVSamp;
+                const int bw = (cw + 7) / 8, bh = (ch + 7) / 8;
+                for (int by = 0; by < bh && !err; ++by) {
+                    for (int bx = 0; bx < bw && !err; ++bx) {
+                        if (!handleRestart()) return false;
+                        const size_t mcuIndex = static_cast<size_t>(by / comp.vSamp) * grid.mcuW + (bx / comp.hSamp);
+                        const size_t local = static_cast<size_t>(by % comp.vSamp) * comp.hSamp + (bx % comp.hSamp);
+                        decodeBlock(grid.blocks[static_cast<size_t>(c)][mcuIndex * (comp.hSamp * comp.vSamp) + local], 0);
+                        ++mcuCount;
+                    }
+                }
+            } else {                                        // interleaved (DC only)
+                for (int my = 0; my < grid.mcuH && !err; ++my) {
+                    for (int mx = 0; mx < grid.mcuW && !err; ++mx) {
+                        if (!handleRestart()) return false;
+                        for (int s = 0; s < ns; ++s) {
+                            const int c = sc[s];
+                            const Component& comp = info.comps[static_cast<size_t>(c)];
+                            for (int vy = 0; vy < comp.vSamp; ++vy)
+                                for (int vx = 0; vx < comp.hSamp; ++vx) {
+                                    const size_t mcuIndex = static_cast<size_t>(my) * grid.mcuW + mx;
+                                    const size_t local = static_cast<size_t>(vy) * comp.hSamp + vx;
+                                    decodeBlock(grid.blocks[static_cast<size_t>(c)][mcuIndex * (comp.hSamp * comp.vSamp) + local], s);
+                                }
+                        }
+                        ++mcuCount;
+                    }
+                }
+            }
+            if (err) return false;
+            sawScan = true;
+            i = dataEnd;
+        } else {
+            i += len;
+        }
+    }
+    return sawScan;
+}
+
+static bool DecodeCoefficients(const std::vector<std::uint8_t>& b, const JpegInfo& info,
+                               const HuffTables& tables, McuGrid& grid) {
+    return info.progressive ? DecodeProgressiveMCUs(b, info, grid) : DecodeMCUs(b, info, tables, grid);
+}
+
+// ---- Standard (Annex K) Huffman tables for writing baseline output -------------
+static const std::uint8_t kStdDcLumBits[16] = {0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+static const std::uint8_t kStdDcChrBits[16] = {0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0};
+static const std::uint8_t kStdDcVals[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+static const std::uint8_t kStdAcLumBits[16] = {0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7d};
+static const std::uint8_t kStdAcLumVals[162] = {
+    0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07,
+    0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xa1, 0x08, 0x23, 0x42, 0xb1, 0xc1, 0x15, 0x52, 0xd1, 0xf0,
+    0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0a, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x25, 0x26, 0x27, 0x28,
+    0x29, 0x2a, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
+    0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
+    0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89,
+    0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7,
+    0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3, 0xc4, 0xc5,
+    0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda, 0xe1, 0xe2,
+    0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa};
+static const std::uint8_t kStdAcChrBits[16] = {0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77};
+static const std::uint8_t kStdAcChrVals[162] = {
+    0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71,
+    0x13, 0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xa1, 0xb1, 0xc1, 0x09, 0x23, 0x33, 0x52, 0xf0,
+    0x15, 0x62, 0x72, 0xd1, 0x0a, 0x16, 0x24, 0x34, 0xe1, 0x25, 0xf1, 0x17, 0x18, 0x19, 0x1a, 0x26,
+    0x27, 0x28, 0x29, 0x2a, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3a, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+    0x49, 0x4a, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68,
+    0x69, 0x6a, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
+    0x88, 0x89, 0x8a, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9a, 0xa2, 0xa3, 0xa4, 0xa5,
+    0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xb2, 0xb3, 0xb4, 0xb5, 0xb6, 0xb7, 0xb8, 0xb9, 0xba, 0xc2, 0xc3,
+    0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8, 0xd9, 0xda,
+    0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8,
+    0xf9, 0xfa};
+
+// A table is usable only if every symbol the encoder can emit has a code.
+static bool TableComplete(const HuffEnc& e, bool dc) {
+    if (!e.present) return false;
+    if (dc) { for (int s = 0; s <= 11; ++s) if (e.size[static_cast<size_t>(s)] == 0) return false; return true; }
+    if (e.size[0x00] == 0 || e.size[0xF0] == 0) return false;
+    for (int r = 0; r < 16; ++r)
+        for (int s = 1; s <= 10; ++s)
+            if (e.size[static_cast<size_t>((r << 4) | s)] == 0) return false;
+    return true;
+}
+
+struct StdTableSet {
+    std::vector<std::uint8_t> dht;   // DHT segments (marker + length + payload) ready to write
+    bool ok = false;
+};
+
+// Fills `enc` slots 0 (luma) and 1 (chroma) and returns the DHT bytes describing them.
+static StdTableSet MakeStandardTables(HuffEncTables& enc) {
+    StdTableSet out;
+    const std::uint8_t* bitsets[4] = {kStdDcLumBits, kStdAcLumBits, kStdDcChrBits, kStdAcChrBits};
+    const std::uint8_t* valsets[4] = {kStdDcVals, kStdAcLumVals, kStdDcVals, kStdAcChrVals};
+    const int counts[4] = {12, 162, 12, 162};
+    for (int t = 0; t < 4; ++t) {
+        const bool dc = (t % 2 == 0);
+        const int id = t / 2;
+        HuffEnc& e = dc ? enc.dc[static_cast<size_t>(id)] : enc.ac[static_cast<size_t>(id)];
+        if (!BuildEncTable(bitsets[t], valsets[t], counts[t], e) || !TableComplete(e, dc)) return out;
+        out.dht.push_back(0xFF); out.dht.push_back(0xC4);
+        PutBE16(out.dht, static_cast<std::uint16_t>(2 + 1 + 16 + counts[t]));
+        out.dht.push_back(static_cast<std::uint8_t>((dc ? 0 : 0x10) | id));
+        out.dht.insert(out.dht.end(), bitsets[t], bitsets[t] + 16);
+        out.dht.insert(out.dht.end(), valsets[t], valsets[t] + counts[t]);
+    }
+    out.ok = true;
+    return out;
+}
+
+// Baseline scan header for components 0..n-1 using table 0 (first comp) / 1 (others).
+static std::vector<std::uint8_t> MakeBaselineSos(const JpegInfo& info) {
+    std::vector<std::uint8_t> s;
+    s.push_back(0xFF); s.push_back(0xDA);
+    PutBE16(s, static_cast<std::uint16_t>(6 + 2 * info.comps.size()));
+    s.push_back(static_cast<std::uint8_t>(info.comps.size()));
+    for (size_t c = 0; c < info.comps.size(); ++c) {
+        s.push_back(static_cast<std::uint8_t>(info.comps[c].id));
+        const int t = c == 0 ? 0 : 1;
+        s.push_back(static_cast<std::uint8_t>((t << 4) | t));
+    }
+    s.push_back(0); s.push_back(63); s.push_back(0);
+    return s;
+}
+
+// Turns the info of a progressive source into the info of the baseline file we write.
+static void MakeBaselineInfo(JpegInfo& info) {
+    info.sofMarker = 0xC0;
+    info.progressive = false;
+    for (size_t c = 0; c < info.comps.size(); ++c) {
+        info.comps[c].dcTable = c == 0 ? 0 : 1;
+        info.comps[c].acTable = c == 0 ? 0 : 1;
+    }
+}
+
 // Offset (in b) of the 2-byte EXIF orientation value, or 0 when absent.
 // Walks the marker segments up to SOS; works on partial buffers.
 static size_t FindExifOrientationOffset(const std::vector<std::uint8_t>& b, bool* little) {
@@ -618,8 +972,32 @@ static void ResetExifOrientationInBuffer(std::vector<std::uint8_t>& out) {
     out[off + 1] = le ? 0 : 1;
 }
 
+// A 90/270 degree rotation transposes every DCT block, so the quantisation tables must be
+// transposed with it (jpegtran does the same); symmetric tables are unchanged by this.
+static void TransposeDqtSegment(std::uint8_t* p, size_t plen) {
+    size_t q = 0;
+    while (q < plen) {
+        const int prec = (p[q] >> 4) & 0xF;
+        const size_t bytes = prec ? 2 : 1;
+        if (q + 1 + 64 * bytes > plen) return;
+        std::uint8_t* t = p + q + 1;
+        int posOf[64];
+        for (int k = 0; k < 64; ++k) posOf[kZigZag[k]] = k;
+        std::uint8_t tmp[128];
+        for (int k = 0; k < 64; ++k) {
+            const int n = kZigZag[k];
+            const int nt = (n % 8) * 8 + (n / 8);
+            const int from = posOf[nt];
+            for (size_t b = 0; b < bytes; ++b) tmp[k * bytes + b] = t[from * bytes + b];
+        }
+        std::memcpy(t, tmp, 64 * bytes);
+        q += 1 + 64 * bytes;
+    }
+}
+
 static std::vector<std::uint8_t> BuildJpeg(const std::vector<std::uint8_t>& src, const JpegInfo& srcInfo,
-                                            const JpegInfo& newInfo, const std::vector<std::uint8_t>& scanData) {
+                                            const JpegInfo& newInfo, const std::vector<std::uint8_t>& scanData,
+                                            bool transposeQuant = false) {
     std::vector<std::uint8_t> out;
     out.reserve(src.size());
     // SOI
@@ -657,8 +1035,15 @@ static std::vector<std::uint8_t> BuildJpeg(const std::vector<std::uint8_t>& src,
             wroteSOF = true;
         } else if (m == 0xDD) {
             // drop DRI (restart interval) - we re-encode without restarts for simplicity
+        } else if (m == 0xC4 && srcInfo.progressive) {
+            // progressive DHTs describe the original scans; baseline output gets the standard tables
         } else {
+            const size_t segStart = out.size();
             out.insert(out.end(), src.begin() + mpos, src.begin() + i + len);
+            if (m == 0xDB && transposeQuant) {
+                // marker bytes (mpos..i) precede the 2-byte length; payload starts after them
+                TransposeDqtSegment(out.data() + segStart + (i - mpos) + 2, len - 2);
+            }
             // The pixels are written in display orientation by the caller's recipe;
             // keep the file consistent for every other viewer.
             if (m == 0xE1) ResetExifOrientationInBuffer(out);
@@ -667,8 +1052,17 @@ static std::vector<std::uint8_t> BuildJpeg(const std::vector<std::uint8_t>& src,
     }
     if (!wroteSOF) return {};
 
+    if (srcInfo.progressive) {
+        HuffEncTables unused;
+        const StdTableSet std_tables = MakeStandardTables(unused);
+        if (!std_tables.ok) return {};
+        out.insert(out.end(), std_tables.dht.begin(), std_tables.dht.end());
+        const auto sos = MakeBaselineSos(newInfo);
+        out.insert(out.end(), sos.begin(), sos.end());
+    } else {
     // write SOS header (reuse original SOS, but ensure no restart interval in scan)
     out.insert(out.end(), src.begin() + srcInfo.sosPos, src.begin() + srcInfo.sosPos + srcInfo.sosLen);
+    }
     // write scan data
     out.insert(out.end(), scanData.begin(), scanData.end());
     // EOI
@@ -683,7 +1077,8 @@ bool JpegLosslessCrop(const std::wstring& srcPath, const std::wstring& dstPath,
     JpegInfo info; HuffTables tables;
     if (!ParseJpeg(b, info, tables) || !IsSupported(info)) return false;
     HuffEncTables enc;
-    if (!BuildAllEncTables(b, enc)) return false;
+    if (info.progressive) { if (!MakeStandardTables(enc).ok) return false; }
+    else if (!BuildAllEncTables(b, enc)) return false;
 
     const int mcuWpx = info.maxHSamp * 8;
     const int mcuHpx = info.maxVSamp * 8;
@@ -705,7 +1100,7 @@ bool JpegLosslessCrop(const std::wstring& srcPath, const std::wstring& dstPath,
     const int newMcuH = std::max(1, mcuY1 - mcuY0);
 
     McuGrid grid;
-    if (!DecodeMCUs(b, info, tables, grid)) return false;
+    if (!DecodeCoefficients(b, info, tables, grid)) return false;
 
     McuGrid out;
     out.mcuW = newMcuW; out.mcuH = newMcuH; out.comps = grid.comps;
@@ -727,6 +1122,7 @@ bool JpegLosslessCrop(const std::wstring& srcPath, const std::wstring& dstPath,
     }
 
     JpegInfo newInfo = info;
+    if (info.progressive) MakeBaselineInfo(newInfo);
     newInfo.width = newMcuW * mcuWpx;
     newInfo.height = newMcuH * mcuHpx;
     // Clamp to original image bounds at right/bottom edge if crop extended past image
@@ -761,9 +1157,10 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     JpegInfo info; HuffTables tables;
     if (!ParseJpeg(b, info, tables) || !IsSupported(info)) return false;
     HuffEncTables enc;
-    if (!BuildAllEncTables(b, enc)) return false;
+    if (info.progressive) { if (!MakeStandardTables(enc).ok) return false; }
+    else if (!BuildAllEncTables(b, enc)) return false;
     McuGrid grid;
-    if (!DecodeMCUs(b, info, tables, grid)) return false;
+    if (!DecodeCoefficients(b, info, tables, grid)) return false;
 
     // For simplicity and correctness, we only support transforms that keep MCU
     // grid aligned. 90/270 require mcuWpx==mcuHpx in block terms per component;
@@ -874,6 +1271,7 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     }
 
     JpegInfo newInfo = info;
+    if (info.progressive) MakeBaselineInfo(newInfo);
     if (rotate90) {
         newInfo.width = info.height;
         newInfo.height = info.width;
@@ -881,7 +1279,7 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     newInfo.restartInterval = 0;
     std::vector<std::uint8_t> scanData;
     if (!EncodeMCUs(out, newInfo, enc, scanData)) return false;
-    auto outBytes = BuildJpeg(b, info, newInfo, scanData);
+    auto outBytes = BuildJpeg(b, info, newInfo, scanData, rotate90);
     if (outBytes.empty()) return false;
     return WriteFile(dstPath, outBytes);
 }

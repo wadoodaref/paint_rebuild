@@ -62,11 +62,11 @@ static std::unique_ptr<Image> MakeSource(int w, int h, bool gray) {
 
 struct Case { const char* name; int rot; bool fh, fv; bool crop; };
 
-static void RunSet(const std::wstring& dir, bool gray) {
-    const std::wstring src = dir + L"/ll_src.jpg";
+static void RunSet(const std::wstring& dir, bool gray, const wchar_t* preMade = nullptr) {
+    const std::wstring src = preMade ? dir + L"/" + preMade : dir + L"/ll_src.jpg";
     const std::wstring dst = dir + L"/ll_dst.jpg";
     auto img = MakeSource(160, 112, gray);
-    CHECK(SaveImageWic(*img, src));
+    if (!preMade) CHECK(SaveImageWic(*img, src));
     auto decoded = LoadImageWic(src);
     CHECK(decoded != nullptr);
     CHECK(IsJpegFile(src));
@@ -135,6 +135,8 @@ static void RunSet(const std::wstring& dir, bool gray) {
     }
     DeleteFileW(mid.c_str());
 
+    if (preMade) return;   // pre-made sources are left in place; odd-size check runs on the WIC sets
+
     // An image whose size is not a whole number of MCUs must be refused for
     // mirrored/rotated output instead of shifting its padding into view.
     auto odd = MakeSource(161, 113, gray);
@@ -151,6 +153,9 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring dir = argc > 1 ? argv[1] : L".";
     RunSet(dir, true);
     RunSet(dir, false);
+    // Progressive sources are produced by toolserify_lossless.ps1 (WIC cannot write them).
+    if (GetFileAttributesW((dir + L"/prog_gray.jpg").c_str()) != INVALID_FILE_ATTRIBUTES) RunSet(dir, true, L"prog_gray.jpg");
+    if (GetFileAttributesW((dir + L"/prog_color.jpg").c_str()) != INVALID_FILE_ATTRIBUTES) RunSet(dir, false, L"prog_color.jpg");
     std::printf("lossless_wic_check: %d FAIL\n", g_fail);
     return g_fail == 0 ? 0 : 1;
 }

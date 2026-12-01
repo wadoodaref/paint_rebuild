@@ -1989,3 +1989,15 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: `TestExifOrientation` (all 8 mappings vs formulas, inverse, synthetic LE/BE EXIF parse + patch) -> 235 checks, 0 FAIL.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; real app with a 203x151 4:2:0 JPEG tagged orientation 6: opens as 151x203 portrait; 3 more right-rotations (back to raw) + Save -> 203x151, tag 1, DQT tables byte-identical; 1 right-rotation + trim "Yes" + Save -> 192x144, tag 1, DQT identical. Portable rebuilt.
+
+## 2026-12-01 - Session 137 - Lossless progressive JPEGs + quantisation-table transpose fix (gap 3)
+
+**Request:** "continue until all gaps finished, do not ask each step" - gap 3: progressive JPEGs (very common from the web / phones) fell back to a re-encode on save.
+
+**Change (`src/core/jpeg_lossless.cpp`):**
+- New progressive (SOF2) coefficient decoder: DC/AC first scans, DC/AC refinement, EOB runs, restart intervals, interleaved DC + single-component AC scans; accumulates into the same `McuGrid`; `IsSupported` accepts SOF0 and SOF2 (arithmetic still refused).
+- Progressive sources are written back as baseline with the standard Annex-K Huffman tables (validated complete at runtime; coefficients are never touched) and a fresh baseline SOS; original progressive DHT/SOS are dropped.
+- **Latent bug fixed:** a 90/270 rotation transposes every DCT block, so the DQT tables must be transposed as well (jpegtran does). Symmetric tables (WIC's) hid this; the standard luminance table is asymmetric, so rotated camera/Pillow JPEGs had wrong values (max diff 89 gray / 12 colour). `TransposeDqtSegment` fixes it.
+- `src/tests/lossless_wic_check.cpp` + `tools/verify_lossless.ps1`: progressive gray/colour sources (generated with Pillow when available) run through every rotate/flip/crop case and the exact round trips.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; `tools\verify_lossless.ps1`: 4 sets (baseline + progressive, gray + colour) all 0 FAIL, round trips exact; real app: progressive 160x112 -> rotate right + flip + Save -> 112x160 baseline (SOF0), opens correctly. Portable rebuilt.

@@ -9,6 +9,21 @@ Push-Location $root
 try {
   cmd /c "call `"$vc`" >nul && cl /nologo /EHsc /std:c++17 /O2 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS $src /Fo:build\ /Fe:build\lossless_wic_check.exe /link /SUBSYSTEM:CONSOLE ole32.lib windowscodecs.lib uuid.lib"
   if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+  # Progressive JPEG sources (WIC cannot write them): generated with Pillow when present.
+  $py = @'
+from PIL import Image
+import random, sys
+random.seed(7)
+W, H = 160, 112
+g = Image.new("RGB", (W, H)); c = Image.new("RGB", (W, H))
+for y in range(H):
+    for x in range(W):
+        n = random.randrange(256); v = (x*3 + y*5 + (n >> 1)) & 255
+        g.putpixel((x, y), (v, v, v)); c.putpixel((x, y), (x*255//(W-1), y*255//(H-1), n))
+g.save(sys.argv[1] + "/prog_gray.jpg", progressive=True, quality=85)
+c.save(sys.argv[1] + "/prog_color.jpg", progressive=True, quality=85, subsampling=2)
+'@
+  try { $py | python - $out 2>$null } catch {}
   & (Join-Path $out 'lossless_wic_check.exe') $out
   exit $LASTEXITCODE
 } finally { Pop-Location }
