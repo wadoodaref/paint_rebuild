@@ -2012,3 +2012,11 @@ loseless crop and near exact quality on conversion either source or use better a
 - `tools/verify_lossless.ps1` + `src/tests/lossless_wic_check.cpp`: new sources - baseline restart gray/colour, progressive + restart, 4:2:2, 4:4:4, progressive 4:2:2 (Pillow-generated).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; `tools\verify_lossless.ps1`: 10 sets (baseline, progressive, restart, 4:2:0/4:2:2/4:4:4, gray + colour) all 0 FAIL, round trips exact, rot90/270 within the decoder-upsampling tolerance. Portable rebuilt.
+
+## 2026-12-01 - Session 139 - Docs brought up to date
+
+**Request:** "continue until all gaps finished" - the handoff and README still described the pre-Session-123 state.
+
+**Change:** `HANDOFF_CONTINUATION_PROMPT.md` (Sessions 123-138 summary + remaining limits), `README.md` (selftest count 235).
+
+**Verification:** documentation only; nothing to build.
