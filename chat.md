@@ -1918,3 +1918,13 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp`: the large labelled ribbon buttons (Select, Resize, Brushes, Size, Edit colors ...) now also use `DrawIconFilled`, so their art fills the 30 px box like the icon-only buttons. Small 20 px side-by-side icons (Rotate, Flip, Outline, Fill) are unchanged.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; window-only capture checked; portable rebuilt.
+
+## 2026-12-01 - Session 129 - Stickers (Paint 3D 2D feature)
+
+**Request:** "proceed" (next Paint 3D 2D item: stickers).
+
+**Change:**
+- `src/app/stickers.h/.cpp` (new): 12 anti-aliased vector stickers (Smiley, Heart, Star, Check mark, Cross, Sun, Moon, Cloud, Lightning, Arrow, Flower, Speech bubble) rendered with GDI+ into a transparent ARGB `Image` at any size (128-unit design grid).
+- `src/app/main.cpp`: new Home-tab "Stickers" group/dropdown (cmd 830, items 9500+); a pick renders the sticker (half of the shorter canvas side, 64-256 px) and inserts it through `StartFloatingPaste`, so it is movable/resizable/committable and keeps its transparency.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL (renderer is GUI-side, not in the headless selftest); GUI test on the real app via WM_COMMAND + window-only capture: three stickers pasted, transparency intact, selection handles shown; portable rebuilt.

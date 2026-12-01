@@ -34,6 +34,7 @@
 #include "dialogs_win.h"
 #include "extra_ui.h"
 #include "icons.h"
+#include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
 #include "text_render.h"
@@ -1070,6 +1071,13 @@ CommandLayout BuildCommandLayout() {
         L.groups.push_back({L"Brushes", brushLeft, x});
         x += 6;
 
+        // Stickers group (Paint 3D 2D feature): vector stickers pasted as a floating selection
+        const int stickerLeft = x;
+        addBtn(x + 6, top + 4, 66, 72, 830, L"Stickers", "heart.png", false, true);
+        x += 74;
+        L.groups.push_back({L"Stickers", stickerLeft, x});
+        x += 6;
+
         // Shapes group (8 cols x 3 rows = 24 slots for 23 shapes)
         const int shapesLeft = x;
         L.shapeGrid = RECT{x + 4, top + 4, x + 188, top + 79};
@@ -2084,6 +2092,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 804: return L"Color picker";
         case 805: return L"Zoom";
         case 807: return L"Brushes";
+        case 830: return L"Stickers";
         case 9001: return L"Outline";
         case 9002: return L"Fill";
         case 9003: return L"Size";
@@ -3088,6 +3097,20 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 9400) { double t = static_cast<double>(sel - 9400); g.attributes.SetValue(2, t); if (g.tool) g.tool->SetTolerance(t); InvalidateRect(g.hwnd, nullptr, TRUE); }
+        return;
+    }
+    if (id == 830) {
+        HMENU m = CreatePopupMenu();
+        for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9500 + i, StickerName(i));
+        POINT pt; GetCursorPos(&pt);
+        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        DestroyMenu(m);
+        if (sel >= 9500 && sel < 9500 + kStickerCount) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 9500 && id < 9500 + kStickerCount) {
+        const int side = std::max(64, std::min(256, std::min(g.image->width(), g.image->height()) / 2));
+        if (auto st = RenderSticker(id - 9500, side)) StartFloatingPaste(std::move(st));
         return;
     }
     if (id == 807) {
