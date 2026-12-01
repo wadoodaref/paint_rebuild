@@ -2065,3 +2065,11 @@ loseless crop and near exact quality on conversion either source or use better a
 - Undo / Redo / Cut / Copy / Paste are font glyphs in Paint, not SVG art: they are now drawn as the real Segoe Fluent Icons glyphs (fallback Segoe MDL2 Assets) - vector-sharp at any size, grey when disabled (`SetIconDisabled`).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 243/0 FAIL; window-only captures: Save/Undo/Redo/Cut/Copy/Paste and the shape/tool icons are visibly sharper and larger. Portable rebuilt.
+
+## 2026-12-02 - Session 144 - Icon provenance answer; heavier Undo/Redo glyphs
+
+**Request:** "icons of save, copy paste ?? where is source icons, use also word rebuild / ppt rebuild icons if useful".
+
+**Finding:** Save is Paint 11's own `Save.svg` (ui-assets has only 49 files). Undo/Redo/Cut/Copy/Paste are Segoe Fluent Icons font glyphs in Paint, so no SVG exists. The Word/Excel rebuild icons are small cutouts from Word ribbon screenshots (paste 27x30, copy 16x16, cut 10x16), coloured, so they clash with Paint's monochrome set. User chose to keep Paint's own look.
+
+**Change:** `icons.cpp`: Undo/Redo glyphs are emboldened (second pass 1 px offset); disabled grey 176 -> 150. Verified by a window-only capture. Tab hover box verified (bordered rounded box on hovered tab).

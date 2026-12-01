@@ -155,10 +155,14 @@ bool DrawGlyphIcon(HDC hdc, const GlyphIcon& gi, int x, int y, int size) {
     if (!f) return false;
     HGDIOBJ old = SelectObject(hdc, f);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(176, 176, 176) : RGB(50, 50, 50));
+    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(150, 150, 150) : RGB(50, 50, 50));
     RECT r{x, y, x + size, y + size};
     wchar_t ch[2] = {gi.glyph, 0};
     DrawTextW(hdc, ch, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (gi.glyph == 0xE7A7 || gi.glyph == 0xE7A6) {   // undo / redo arrows are hairline: embolden
+        RECT r2 = r; OffsetRect(&r2, 1, 0);
+        DrawTextW(hdc, ch, 1, &r2, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
     SelectObject(hdc, old);
     return true;
 }
