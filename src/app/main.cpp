@@ -1059,7 +1059,9 @@ CommandLayout BuildCommandLayout() {
                                   g.toolKind == PaintToolKind::Watercolor ||
                                   g.toolKind == PaintToolKind::Marker ||
                                   g.toolKind == PaintToolKind::Crayon ||
-                                  g.toolKind == PaintToolKind::NaturalPencil);
+                                  g.toolKind == PaintToolKind::NaturalPencil ||
+                                  g.toolKind == PaintToolKind::SprayCan ||
+                                  g.toolKind == PaintToolKind::PixelPen);
         const char* brushIcon = (g.toolKind == PaintToolKind::Airbrush) ? "airbrush.png"
                               : (g.toolKind == PaintToolKind::Calligraphic) ? "calligraphy.png"
                               : "brush.png";
@@ -3097,6 +3099,8 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Crayon ? MF_CHECKED : 0), 707, L"Crayon");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Marker ? MF_CHECKED : 0), 706, L"Marker");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::NaturalPencil ? MF_CHECKED : 0), 708, L"Natural pencil");
+        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::SprayCan ? MF_CHECKED : 0), 709, L"Spray can");
+        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PixelPen ? MF_CHECKED : 0), 710, L"Pixel pen");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Watercolor ? MF_CHECKED : 0), 705, L"Watercolour");
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
@@ -3116,11 +3120,12 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
-    if (id >= 700 && id <= 708) {
+    if (id >= 700 && id <= 710) {
         static const PaintToolKind brushTools[] = {
             PaintToolKind::Pencil, PaintToolKind::Brush, PaintToolKind::Airbrush,
             PaintToolKind::Calligraphic, PaintToolKind::OilBrush, PaintToolKind::Watercolor,
-            PaintToolKind::Marker, PaintToolKind::Crayon, PaintToolKind::NaturalPencil};
+            PaintToolKind::Marker, PaintToolKind::Crayon, PaintToolKind::NaturalPencil,
+            PaintToolKind::SprayCan, PaintToolKind::PixelPen};
         g.toolKind = brushTools[id - 700];
         RebuildTool();
         InvalidateRect(g.hwnd, nullptr, TRUE);

@@ -86,6 +86,14 @@ void CStrokeTool::Stamp(const Point& p) {
             if (airbrush_ || kind_ == PaintToolKind::Airbrush) {
                 if ((h % 100u) > 28u) continue;
                 alpha *= 0.65;
+            } else if (kind_ == PaintToolKind::SprayCan) {
+                // Sparse, soft-edged speckle: dense in the middle, thin at the rim.
+                const double dist = std::sqrt(static_cast<double>(dx * dx + dy * dy)) /
+                                    std::max(1, radius + 1);
+                if ((h % 1000u) > static_cast<std::uint32_t>(220.0 * (1.0 - 0.7 * dist))) continue;
+                alpha = std::min(1.0, alpha * 0.9);
+            } else if (kind_ == PaintToolKind::PixelPen) {
+                alpha = (Alpha(c) / 255.0 > 0.0) ? 1.0 : 0.0;  // hard edge, never blended
             } else if (kind_ == PaintToolKind::Crayon) {
                 if ((h % 100u) > 58u) continue;
             } else if (kind_ == PaintToolKind::NaturalPencil) {
@@ -654,6 +662,9 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
         case PaintToolKind::Watercolor:
         case PaintToolKind::NaturalPencil:
             return std::make_unique<CStrokeTool>(context, kind, false, false, false);
+        case PaintToolKind::SprayCan:
+            return std::make_unique<CStrokeTool>(context, kind, false, false, false);
+        case PaintToolKind::PixelPen:
         case PaintToolKind::Marker:
         case PaintToolKind::Crayon:
             return std::make_unique<CStrokeTool>(context, kind, false, true, false);
@@ -704,6 +715,8 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::Marker: return "Marker";
         case PaintToolKind::Crayon: return "Crayon";
         case PaintToolKind::NaturalPencil: return "Natural pencil";
+        case PaintToolKind::SprayCan: return "Spray can";
+        case PaintToolKind::PixelPen: return "Pixel pen";
         case PaintToolKind::Eraser: return "Eraser";
         case PaintToolKind::FloodFill: return "Fill with color";
         case PaintToolKind::PickColor: return "Color picker";

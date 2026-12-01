@@ -1888,3 +1888,14 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp`: icon-only command buttons 24 -> 28 and large buttons 28 -> 30 base px (still DPI-scaled).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 190/0 FAIL; window-only capture checked; portable rebuilt.
+
+## 2026-12-01 - Session 126 - Spray can and Pixel pen brushes (Paint 3D 2D features)
+
+**Request:** "pull, read .md files and proceed" (next item of the Paint 3D 2D feature list).
+
+**Change:**
+- `src/tools/tool.h/.cpp`: new `PaintToolKind::SprayCan` (soft speckle, dense centre / thin rim, deterministic per-stamp noise so undo/redo is exact) and `PaintToolKind::PixelPen` (hard square, no anti-aliasing, always fully opaque); factory + `ToolName`.
+- `src/app/main.cpp`: Brushes dropdown gains "Spray can" (709) and "Pixel pen" (710); brush group highlights for both.
+- `src/tests/selftest.cpp`: `TestSprayAndPixelPen` -> 198 checks, 0 FAIL.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; portable rebuilt. Not GUI-clicked this session (menu wiring reuses the existing 700-range brush command path).

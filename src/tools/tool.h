@@ -26,6 +26,8 @@ enum class PaintToolKind {
     Marker,
     Crayon,
     NaturalPencil,
+    SprayCan,
+    PixelPen,
     Eraser,
     FloodFill,
     PickColor,

@@ -659,6 +659,36 @@ static void TestFeatureRegistry() {
     CHECK(Red(img->GetPixel(Point{0, 0})) == 245);
 }
 
+static void TestSprayAndPixelPen() {
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Red(), bg = palette::White();
+    auto img = Image::Create(Size{40, 40}, palette::White());
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    auto spray = CreatePaintTool(ctx, PaintToolKind::SprayCan);
+    spray->SetThickness(21);
+    spray->OnStylusDown(Point{20, 20});
+    spray->OnStylusUp(Point{20, 20});
+    int painted = 0;
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 40; ++x)
+            if (img->GetPixel(Point{x, y}).argb != palette::White().argb) ++painted;
+    CHECK(painted > 20 && painted < 300);                 // speckle, not a solid disc
+    CHECK(img->GetPixel(Point{0, 0}).argb == palette::White().argb);
+    CHECK(stock.Undo(*img));
+    CHECK(img->GetPixel(Point{20, 20}).argb == palette::White().argb);
+
+    auto pen = CreatePaintTool(ctx, PaintToolKind::PixelPen);
+    pen->SetThickness(3);
+    pen->SetOpacity(0.4);
+    pen->OnStylusDown(Point{10, 10});
+    pen->OnStylusUp(Point{10, 10});
+    CHECK(img->GetPixel(Point{10, 10}).argb == palette::Red().argb);   // hard, opaque
+    CHECK(img->GetPixel(Point{11, 11}).argb == palette::Red().argb);   // square footprint
+    CHECK(img->GetPixel(Point{12, 10}).argb == palette::White().argb);
+    CHECK(std::string(ToolName(PaintToolKind::PixelPen)) == "Pixel pen");
+}
+
 static void TestMagicSelect() {
     // 10x6: left half red, right half blue; a green dot on the left.
     auto img = Image::Create(Size{10, 6}, MakeColor(200, 0, 0, 255));
@@ -728,6 +758,7 @@ int main() {
     TestEditRecipe();
     TestFeatureRegistry();
     TestMagicSelect();
+    TestSprayAndPixelPen();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
