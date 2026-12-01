@@ -2083,3 +2083,7 @@ loseless crop and near exact quality on conversion either source or use better a
 ## 2026-12-02 - Session 146 - screenshot/ is source-only
 
 **Request:** "screenshot of source only". The rebuild captures were removed; `screenshot/source/` holds real Paint captures. Popup menus/flyouts still to do (posted mouse messages do not reach Paint's XAML input, real input is needed).
+
+## 2026-12-02 - Session 147 - source flyout/menu captures
+
+Real Paint driven with computer-use (user approved access to Paint only). Added File/Edit/View menus and brushes/shapes/selection/rotate/flip flyouts to `screenshot/source/`. Settings and Layers did not open; listed in the README. An earlier script that used real mouse clicks hit another application's window (it opened that app's Search dialog); those captures were deleted, and none of that content was kept.
