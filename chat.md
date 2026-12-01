@@ -1968,3 +1968,24 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp`: `MaybeTrimPartialMcu` - before a rotate/flip on a JPEG source whose far edge is a partial block, ask once per file (Yes/No). Yes trims the < 16 px strip from the recipe crop (jpegtran `-trim` behaviour), so the whole chain stays DCT-lossless; No keeps every pixel and the file is re-encoded on save as before.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real-app GUI test on a 203x151 4:2:0 JPEG: Yes -> saved 144x192, DQT tables byte-identical (not re-encoded); No -> 151x203, all pixels kept, re-encoded. Portable rebuilt.
+
+## 2026-12-01 - Session 135 - Raised, bordered active ribbon tab
+
+**Request (mid-task):** "active tab looks weired, it should have some border, look at pdf xchange rebuild project or other siblings or our source".
+
+**Change:** `src/app/main.cpp` `DrawRibbonTabs`: reference `I:\reverse-projects\pdf_xchange_rebuild\src\main.cpp` `DrawTabs` (active tab filled with the ribbon colour, merged into the ribbon). The active tab is now a raised tab: ribbon-colour fill, 1 px `kDivider` border on left/top/right with rounded top corners, open at the bottom (the baseline under the ribbon is skipped beneath it). The thin underline is gone. Hover fill for inactive tabs unchanged.
+
+**Verification:** MSVC 0 warnings/0 errors; window-only capture of the Home tab shows the bordered raised tab.
+
+## 2026-12-01 - Session 136 - EXIF orientation (phone/camera photos no longer open sideways)
+
+**Request:** "proceed biggest gaps first then next till finished" - gap 2 after Session 134: JPEGs with EXIF orientation 2-8 were shown unrotated.
+
+**Change:**
+- `src/core/jpeg_lossless.h/.cpp`: `JpegExifOrientation(path)` / `SetJpegExifOrientation(path, v)` (header-only EXIF walk, both byte orders); lossless output (`BuildJpeg`) resets the copied EXIF orientation to 1, because the DCT engine writes display orientation.
+- `src/core/edit_recipe.h/.cpp`: `RecipeForExifOrientation` (all 8 states) + `InverseExifOrientation`.
+- `src/app/codec_wic.cpp`: `LoadImageWic` returns the upright picture (every load path: open, prefetch, view mode); raw decode kept as `LoadImageWicRaw`.
+- `src/app/main.cpp`: lossless context uses the raw pixels as base and the orientation as recipe state 0, so a later rotate/flip/crop stays DCT-lossless against the original; the identity save path copies the file and resets the tag; the partial-block trim question also runs for crops of an already rotated photo. Unchanged save is still a byte copy (tag kept, still upright everywhere).
+- `src/tests/selftest.cpp`: `TestExifOrientation` (all 8 mappings vs formulas, inverse, synthetic LE/BE EXIF parse + patch) -> 235 checks, 0 FAIL.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; real app with a 203x151 4:2:0 JPEG tagged orientation 6: opens as 151x203 portrait; 3 more right-rotations (back to raw) + Save -> 203x151, tag 1, DQT tables byte-identical; 1 right-rotation + trim "Yes" + Save -> 192x144, tag 1, DQT identical. Portable rebuilt.

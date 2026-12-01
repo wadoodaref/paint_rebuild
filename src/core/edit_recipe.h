@@ -39,6 +39,12 @@ struct EditRecipe {
     std::unique_ptr<Image> Apply(const Image& src) const;
 };
 
+// The recipe that turns raw pixels into the upright picture for an EXIF
+// orientation value (1..8; anything else = identity).
+EditRecipe RecipeForExifOrientation(const Size& rawSize, int orientation);
+// Orientation that undoes `orientation` (6 <-> 8, every other one is its own inverse).
+int InverseExifOrientation(int orientation);
+
 // Lossless JPEG file application: DCT-domain crop then transform.
 // The crop is widened to MCU boundaries; `actual` (optional) receives the
 // recipe really applied. Returns false if unsupported or nothing to do.

@@ -576,6 +576,48 @@ static bool EncodeMCUs(const McuGrid& grid, const JpegInfo& info, const HuffEncT
     return true;
 }
 
+// Offset (in b) of the 2-byte EXIF orientation value, or 0 when absent.
+// Walks the marker segments up to SOS; works on partial buffers.
+static size_t FindExifOrientationOffset(const std::vector<std::uint8_t>& b, bool* little) {
+    size_t i = 2;
+    while (i + 4 <= b.size() && b[i] == 0xFF) {
+        const std::uint8_t m = b[i + 1];
+        if (m == 0xDA || m == 0xD9) return 0;
+        const size_t len = (static_cast<size_t>(b[i + 2]) << 8) | b[i + 3];
+        const size_t seg = i + 4;
+        if (m == 0xE1 && len >= 8 && seg + 6 <= b.size() && std::memcmp(&b[seg], "Exif  ", 6) == 0) {
+            const size_t t = seg + 6;                  // TIFF header
+            if (t + 8 > b.size()) return 0;
+            const bool le = (b[t] == 'I');
+            if (!le && b[t] != 'M') return 0;
+            auto u16 = [&](size_t o) -> size_t { return le ? (b[o] | (b[o + 1] << 8)) : ((b[o] << 8) | b[o + 1]); };
+            auto u32 = [&](size_t o) -> size_t {
+                return le ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (static_cast<size_t>(b[o + 3]) << 24))
+                          : ((static_cast<size_t>(b[o]) << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]);
+            };
+            const size_t ifd = t + u32(t + 4);
+            if (ifd + 2 > b.size()) return 0;
+            const size_t n = u16(ifd);
+            for (size_t e = 0; e < n; ++e) {
+                const size_t ent = ifd + 2 + e * 12;
+                if (ent + 12 > b.size()) return 0;
+                if (u16(ent) == 0x0112) { if (little) *little = le; return ent + 8; }
+            }
+            return 0;
+        }
+        i += 2 + len;
+    }
+    return 0;
+}
+
+static void ResetExifOrientationInBuffer(std::vector<std::uint8_t>& out) {
+    bool le = false;
+    const size_t off = FindExifOrientationOffset(out, &le);
+    if (off == 0 || off + 2 > out.size()) return;
+    out[off] = le ? 1 : 0;
+    out[off + 1] = le ? 0 : 1;
+}
+
 static std::vector<std::uint8_t> BuildJpeg(const std::vector<std::uint8_t>& src, const JpegInfo& srcInfo,
                                             const JpegInfo& newInfo, const std::vector<std::uint8_t>& scanData) {
     std::vector<std::uint8_t> out;
@@ -617,6 +659,9 @@ static std::vector<std::uint8_t> BuildJpeg(const std::vector<std::uint8_t>& src,
             // drop DRI (restart interval) - we re-encode without restarts for simplicity
         } else {
             out.insert(out.end(), src.begin() + mpos, src.begin() + i + len);
+            // The pixels are written in display orientation by the caller's recipe;
+            // keep the file consistent for every other viewer.
+            if (m == 0xE1) ResetExifOrientationInBuffer(out);
         }
         i += len;
     }
@@ -839,6 +884,32 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     auto outBytes = BuildJpeg(b, info, newInfo, scanData);
     if (outBytes.empty()) return false;
     return WriteFile(dstPath, outBytes);
+}
+
+int JpegExifOrientation(const std::wstring& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return 1;
+    std::vector<std::uint8_t> b(262144);
+    f.read(reinterpret_cast<char*>(b.data()), static_cast<std::streamsize>(b.size()));
+    b.resize(static_cast<size_t>(f.gcount()));
+    if (b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return 1;
+    bool le = false;
+    const size_t off = FindExifOrientationOffset(b, &le);
+    if (off == 0 || off + 2 > b.size()) return 1;
+    const int v = le ? (b[off] | (b[off + 1] << 8)) : ((b[off] << 8) | b[off + 1]);
+    return (v >= 1 && v <= 8) ? v : 1;
+}
+
+bool SetJpegExifOrientation(const std::wstring& path, int value) {
+    std::vector<std::uint8_t> b;
+    if (value < 1 || value > 8 || !ReadFile(path, b) || b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8)
+        return false;
+    bool le = false;
+    const size_t off = FindExifOrientationOffset(b, &le);
+    if (off == 0 || off + 2 > b.size()) return false;
+    b[off] = static_cast<std::uint8_t>(le ? value : 0);
+    b[off + 1] = static_cast<std::uint8_t>(le ? 0 : value);
+    return WriteFile(path, b);
 }
 
 }  // namespace pr

@@ -659,6 +659,57 @@ static void TestFeatureRegistry() {
     CHECK(Red(img->GetPixel(Point{0, 0})) == 245);
 }
 
+static void TestExifOrientation() {
+    // raw 3x2 image with unique pixels
+    auto raw = Image::Create(Size{3, 2});
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 3; ++x) raw->SetPixel(Point{x, y}, MakeColor(static_cast<std::uint8_t>(10 * x + y + 1), 0, 0, 255));
+    const int W = 3, H = 2;
+    for (int o = 1; o <= 8; ++o) {
+        auto up = RecipeForExifOrientation(raw->size(), o).Apply(*raw);
+        CHECK(up != nullptr);
+        const bool swap = o >= 5;
+        CHECK(up->width() == (swap ? H : W) && up->height() == (swap ? W : H));
+        bool ok = true;
+        for (int y = 0; y < H && ok; ++y)
+            for (int x = 0; x < W; ++x) {
+                int ux = x, uy = y;                         // where raw (x,y) lands in the upright image
+                switch (o) {
+                    case 2: ux = W - 1 - x; break;
+                    case 3: ux = W - 1 - x; uy = H - 1 - y; break;
+                    case 4: uy = H - 1 - y; break;
+                    case 5: ux = y; uy = x; break;
+                    case 6: ux = H - 1 - y; uy = x; break;
+                    case 7: ux = H - 1 - y; uy = W - 1 - x; break;
+                    case 8: ux = y; uy = W - 1 - x; break;
+                    default: break;
+                }
+                if (up->GetPixel(Point{ux, uy}).argb != raw->GetPixel(Point{x, y}).argb) { ok = false; break; }
+            }
+        CHECK(ok);
+        // inverse really undoes it
+        auto back = RecipeForExifOrientation(up->size(), InverseExifOrientation(o)).Apply(*up);
+        CHECK(back && back->width() == W && back->height() == H &&
+              std::memcmp(back->Bitmap(), raw->Bitmap(), sizeof(std::uint32_t) * W * H) == 0);
+    }
+    // EXIF parse + patch on a minimal synthetic JPEG header (little- and big-endian)
+    for (int be = 0; be < 2; ++be) {
+        std::vector<std::uint8_t> b = {0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22, 'E', 'x', 'i', 'f', 0, 0};
+        if (be) { b.insert(b.end(), {'M', 'M', 0, 0x2A, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0}); }
+        else    { b.insert(b.end(), {'I', 'I', 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0}); }
+        b.insert(b.end(), {0xFF, 0xDA, 0, 2, 0xFF, 0xD9});
+        const std::wstring path = L"exif_test.jpg";
+        {
+            FILE* f = nullptr; _wfopen_s(&f, path.c_str(), L"wb");
+            if (f) { std::fwrite(b.data(), 1, b.size(), f); std::fclose(f); }
+        }
+        CHECK(JpegExifOrientation(path) == 6);
+        CHECK(SetJpegExifOrientation(path, 1) && JpegExifOrientation(path) == 1);
+        std::filesystem::remove(path);
+    }
+    CHECK(JpegExifOrientation(L"does_not_exist.jpg") == 1);
+}
+
 static void TestSprayAndPixelPen() {
     COperationStock stock;
     CAttributeStore attrs;
@@ -759,6 +810,7 @@ int main() {
     TestFeatureRegistry();
     TestMagicSelect();
     TestSprayAndPixelPen();
+    TestExifOrientation();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

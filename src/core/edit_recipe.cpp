@@ -59,6 +59,25 @@ EditRecipe EditRecipe::ForSource(const Size& source) {
     return r;
 }
 
+EditRecipe RecipeForExifOrientation(const Size& rawSize, int orientation) {
+    EditRecipe r = EditRecipe::ForSource(rawSize);
+    switch (orientation) {
+        case 2: r.AddFlipH(); break;
+        case 3: r.AddRotate(2); break;
+        case 4: r.AddFlipV(); break;
+        case 5: r.AddRotate(1); r.AddFlipH(); break;   // transpose
+        case 6: r.AddRotate(1); break;
+        case 7: r.AddRotate(3); r.AddFlipH(); break;   // transverse
+        case 8: r.AddRotate(3); break;
+        default: break;
+    }
+    return r;
+}
+
+int InverseExifOrientation(int orientation) {
+    return orientation == 6 ? 8 : (orientation == 8 ? 6 : orientation);
+}
+
 bool EditRecipe::IsIdentity() const {
     return rotation == 0 && !flipH && !flipV && crop.x == 0 && crop.y == 0 &&
            crop.w == source.w && crop.h == source.h;

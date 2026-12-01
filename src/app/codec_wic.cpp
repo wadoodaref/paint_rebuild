@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "../core/codec.h"
+#include "../core/edit_recipe.h"
+#include "../core/jpeg_lossless.h"
 
 namespace pr {
 namespace {
@@ -29,7 +31,24 @@ bool EncoderClsid(const std::wstring& path, CLSID& clsid) {
 
 }  // namespace
 
+namespace {
+std::unique_ptr<Image> LoadImageWicRaw(const std::wstring& path);
+}
+
+// Decodes and, for JPEGs carrying an EXIF orientation, returns the upright picture
+// (like every modern viewer). The lossless engine keeps the raw pixels separately.
 std::unique_ptr<Image> LoadImageWic(const std::wstring& path) {
+    auto img = LoadImageWicRaw(path);
+    if (!img) return img;
+    const int o = JpegExifOrientation(path);
+    if (o > 1) {
+        if (auto up = RecipeForExifOrientation(img->size(), o).Apply(*img)) return up;
+    }
+    return img;
+}
+
+namespace {
+std::unique_ptr<Image> LoadImageWicRaw(const std::wstring& path) {
     IWICImagingFactory* factory = nullptr;
     IWICBitmapDecoder* decoder = nullptr;
     IWICBitmapFrameDecode* frame = nullptr;
@@ -72,6 +91,7 @@ cleanup:
     if (factory) factory->Release();
     return result;
 }
+}  // namespace
 
 bool SaveImageWic(const Image& image, const std::wstring& path) {
     CLSID encoderClsid;

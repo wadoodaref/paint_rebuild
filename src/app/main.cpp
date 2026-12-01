@@ -1245,8 +1245,10 @@ void DrawRibbonTabs(HDC hdc) {
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
 
-    // Word-style tab: dark label, hover fill, and a thick accent underline on
-    // the active tab (inset from the tab edges), File included.
+    // Raised tab like PDF-XChange / classic Office: the active tab is filled with the
+    // ribbon colour, has a 1 px border on its left/top/right and is open at the
+    // bottom so it merges into the ribbon below (the baseline is skipped under it).
+    RECT activeTab{0, 0, 0, 0};
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active, bool hover) {
         if (hover && !active) {
             HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
@@ -1255,11 +1257,21 @@ void DrawRibbonTabs(HDC hdc) {
             DeleteObject(hb);
         }
         if (active) {
-            HBRUSH acc = CreateSolidBrush(ui_theme::kSliderFill);
-            const int inset = ui_theme::Px(12);
-            RECT line{r.left + inset, r.bottom - ui_theme::Px(3), r.right - inset, r.bottom};
-            FillRect(hdc, &line, acc);
-            DeleteObject(acc);
+            activeTab = r;
+            HBRUSH fb = CreateSolidBrush(ui_theme::kSurfaceTop);
+            RECT fr{r.left, r.top + 2, r.right, r.bottom};
+            FillRect(hdc, &fr, fb);
+            DeleteObject(fb);
+            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+            HGDIOBJ ob = SelectObject(hdc, bp);
+            MoveToEx(hdc, r.left, r.bottom - 1, nullptr);
+            LineTo(hdc, r.left, r.top + 4);
+            LineTo(hdc, r.left + 3, r.top + 2);          // rounded top-left corner
+            LineTo(hdc, r.right - 4, r.top + 2);
+            LineTo(hdc, r.right - 1, r.top + 5);         // rounded top-right corner
+            LineTo(hdc, r.right - 1, r.bottom);
+            SelectObject(hdc, ob);
+            DeleteObject(bp);
         }
         SetTextColor(hdc, ui_theme::kTitleText);
         DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1280,8 +1292,15 @@ void DrawRibbonTabs(HDC hdc) {
 
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
-    MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
-    LineTo(hdc, client.right, kRibbonChromeHeight - 1);
+    if (activeTab.right > activeTab.left) {   // leave a gap so the raised tab opens into the ribbon
+        MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
+        LineTo(hdc, activeTab.left + 1, kRibbonChromeHeight - 1);
+        MoveToEx(hdc, activeTab.right - 1, kRibbonChromeHeight - 1, nullptr);
+        LineTo(hdc, client.right, kRibbonChromeHeight - 1);
+    } else {
+        MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
+        LineTo(hdc, client.right, kRibbonChromeHeight - 1);
+    }
     SelectObject(hdc, old);
     DeleteObject(line);
     SelectObject(hdc, oldFont);
@@ -2308,8 +2327,19 @@ static void EnsureLosslessBase() {
     if (g_ll.base || g_ll.src.empty() || !g.image) return;
     // The live image must still be the untouched decode of the source file.
     if (g.stock.IsDirty() || _wcsicmp(g.filePath.c_str(), g_ll.src.c_str()) != 0) return;
-    g_ll.base = std::make_unique<Image>(*g.image);
-    g_ll.states.push_back(EditRecipe::ForSource(g.image->size()));
+    // EXIF-oriented JPEGs: the live image is the upright picture, the base must be the
+    // raw file pixels (what the DCT engine sees), so undo the orientation exactly.
+    int orient = 1;
+    if (IsJpegFile(g_ll.src)) orient = JpegExifOrientation(g_ll.src);
+    if (orient > 1) {
+        auto raw = RecipeForExifOrientation(g.image->size(), InverseExifOrientation(orient)).Apply(*g.image);
+        if (!raw) return;
+        g_ll.base = std::move(raw);
+        g_ll.states.push_back(RecipeForExifOrientation(g_ll.base->size(), orient));
+    } else {
+        g_ll.base = std::make_unique<Image>(*g.image);
+        g_ll.states.push_back(EditRecipe::ForSource(g.image->size()));
+    }
     if (IsJpegFile(g_ll.src)) {
         const JpegLosslessInfo info = InspectJpeg(g_ll.src);
         if (info.supported) { g_ll.mcuW = info.mcuWidth; g_ll.mcuH = info.mcuHeight; }
@@ -2830,6 +2860,8 @@ static bool TryRecipeCrop(const Rect& viewRect) {
             x1 = std::min(x1, r.source.w);
             y1 = std::min(y1, r.source.h);
             r.crop = Rect{x0, y0, x1 - x0, y1 - y0};
+            // an already rotated/flipped photo (e.g. EXIF-oriented) needs the same trim
+            if (r.rotation != 0 || r.flipH || r.flipV) MaybeTrimPartialMcu(r);
         }
         return true;
     });
@@ -2854,6 +2886,8 @@ static bool SaveDocumentTo(const std::wstring& p) {
             bool ok = false;
             if (r.IsIdentity()) {
                 ok = CopyFileW(g_ll.src.c_str(), tmp.c_str(), FALSE) != 0;
+                // raw pixels == requested view, so any EXIF rotation tag must not apply any more
+                if (ok && JpegExifOrientation(tmp) > 1) ok = SetJpegExifOrientation(tmp, 1);
             } else if (ApplyRecipeToJpeg(g_ll.src, tmp, r, &actual)) {
                 const JpegLosslessInfo out = InspectJpeg(tmp);
                 const Size vs = r.ViewSize();

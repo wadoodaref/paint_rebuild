@@ -39,4 +39,12 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
 // (same bytes) when no pixel edits were made.
 bool IsJpegFile(const std::wstring& path);
 
+// EXIF orientation (1..8, 1 = upright) of a JPEG file; 1 when absent/unreadable
+// or not a JPEG. Reads only the header segments.
+int JpegExifOrientation(const std::wstring& path);
+
+// Rewrites the EXIF orientation value of a JPEG file in place (2 bytes).
+// Returns false when the file has no orientation tag.
+bool SetJpegExifOrientation(const std::wstring& path, int value);
+
 }  // namespace pr
