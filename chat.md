@@ -2079,3 +2079,7 @@ loseless crop and near exact quality on conversion either source or use better a
 **Request:** create a screenshot folder with screenshots of the source's pages/tabs.
 
 **Done:** `screenshot/source/paint_main_window.png` (real Paint 11, window-only) and `screenshot/rebuild/tab_{home,image,view,text}.png`. Real Paint's popup menus/flyouts are not captured: an attempt using real mouse clicks and a screen-region copy landed on another application's window instead of Paint, so those captures were discarded (no files kept).
+
+## 2026-12-02 - Session 146 - screenshot/ is source-only
+
+**Request:** "screenshot of source only". The rebuild captures were removed; `screenshot/source/` holds real Paint captures. Popup menus/flyouts still to do (posted mouse messages do not reach Paint's XAML input, real input is needed).
