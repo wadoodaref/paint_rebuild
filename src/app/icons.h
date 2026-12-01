@@ -19,6 +19,10 @@ Image* GetIcon(const char* fileName);  // by filename, e.g. "rotate.png"
 // avoiding AlphaBlend downscaling blur. Falls back to the base PNG.
 Image* GetIconAtSize(const char* fileName, int size);
 void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size);
+// Like DrawIconAtSize but trims the transparent padding of the glyph and scales
+// it (bicubic) so the visible art fills `size` - used for the small icon-only
+// quick-access / clipboard buttons whose artwork is padded inside its canvas.
+void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size);
 void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size);
 
 }  // namespace pr

@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 #include "../core/codec.h"
+#include "aa_draw.h"
 #include "icons.h"
 
 #ifdef _MSC_VER
@@ -117,6 +118,27 @@ void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
     const int ox = x + (size - target) / 2;
     const int oy = y + (size - target) / 2;
     DrawToolIcon(hdc, *img, ox, oy, target);
+}
+
+void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size) {
+    // Largest shipped variant (<=24px sources) gives GDI+ the most detail to scale from.
+    Image* img = GetIconAtSize(fileName, 24);
+    if (!img) img = GetIcon(fileName);
+    if (!img) return;
+    const int w = img->width(), h = img->height();
+    const std::uint32_t* px = img->Bitmap();
+    int l = w, t = h, r = 0, b = 0;
+    for (int yy = 0; yy < h; ++yy)
+        for (int xx = 0; xx < w; ++xx)
+            if ((px[static_cast<std::size_t>(yy) * w + xx] >> 24) > 8) {
+                l = std::min(l, xx); r = std::max(r, xx + 1);
+                t = std::min(t, yy); b = std::max(b, yy + 1);
+            }
+    if (r <= l || b <= t) { DrawIconAtSize(hdc, fileName, x, y, size); return; }
+    const int cw = r - l, ch = b - t;
+    const int side = std::max(cw, ch);
+    const int dw = std::max(1, cw * size / side), dh = std::max(1, ch * size / side);
+    AaDrawBitmap(hdc, px, w, h, l, t, r, b, x + (size - dw) / 2, y + (size - dh) / 2, dw, dh);
 }
 
 }  // namespace pr

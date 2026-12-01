@@ -74,4 +74,20 @@ void AaRoundRect(HDC hdc, int l, int t, int r, int b, int radius, COLORREF fill,
     }
 }
 
+void AaDrawBitmap(HDC hdc, const void* pixels, int w, int h, int sl, int st, int sr, int sb,
+                  int dx, int dy, int dw, int dh) {
+    AaStartup();
+    if (!g_started || !pixels || w <= 0 || h <= 0 || dw <= 0 || dh <= 0) return;
+    Gdiplus::Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB,
+                        const_cast<BYTE*>(static_cast<const BYTE*>(pixels)));
+    Gdiplus::Graphics g(hdc);
+    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
+    Gdiplus::ImageAttributes ia;
+    ia.SetWrapMode(Gdiplus::WrapModeTileFlipXY);   // no edge halo when scaling a sub-rect
+    g.DrawImage(&bmp, Gdiplus::Rect(dx, dy, dw, dh), sl, st, sr - sl, sb - st,
+                Gdiplus::UnitPixel, &ia);
+}
+
 }  // namespace pr

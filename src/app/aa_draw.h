@@ -19,6 +19,11 @@ void AaEllipse(HDC hdc, int l, int t, int r, int b, COLORREF fill, COLORREF pen,
 void AaRoundRect(HDC hdc, int l, int t, int r, int b, int radius, COLORREF fill, COLORREF pen,
                  float penWidth = 1.0f);
 
+// Smooth (bicubic) draw of a premultiplied top-down BGRA bitmap: the source
+// window [sl,st,sr,sb) of a w x h bitmap is scaled into the box dx,dy,dw,dh.
+void AaDrawBitmap(HDC hdc, const void* pixels, int w, int h, int sl, int st, int sr, int sb,
+                  int dx, int dy, int dw, int dh);
+
 // Optional: call once at startup / shutdown (lazy init otherwise).
 void AaStartup();
 void AaShutdown();

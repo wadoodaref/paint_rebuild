@@ -847,7 +847,8 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
             const int isz = ScaledIconSize(iconOnly ? 28 : 30);
             const int ix = r.left + (bw - isz) / 2;
             const int iy = r.top + (iconOnly ? (bh - isz) / 2 : ui_theme::Px(12));
-            DrawIconAtSize(hdc, icon, ix, iy, isz);
+            if (iconOnly) DrawIconFilled(hdc, icon, ix, iy, isz);
+            else DrawIconAtSize(hdc, icon, ix, iy, isz);
         }
     }
     if (label && !iconOnly) {

@@ -1899,3 +1899,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp`: `TestSprayAndPixelPen` -> 198 checks, 0 FAIL.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; portable rebuilt. Not GUI-clicked this session (menu wiring reuses the existing 700-range brush command path).
+
+## 2026-12-01 - Session 127 - Redrawn (trimmed + smooth-scaled) quick-access / clipboard icons
+
+**Request:** "Redraw icons" (the small clipboard / undo-redo glyphs).
+
+**Change:**
+- `src/app/aa_draw.h/.cpp`: `AaDrawBitmap` - bicubic GDI+ draw of a premultiplied bitmap sub-rect (no edge halo).
+- `src/app/icons.h/.cpp`: `DrawIconFilled` - takes the largest shipped variant (24 px), trims the transparent padding to the glyph's bounding box and scales it to fill the button (aspect kept).
+- `src/app/main.cpp`: icon-only buttons (Save, Undo, Redo, Cut, Copy, Paste) use `DrawIconFilled`; labelled buttons unchanged.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; window-only capture at 125% DPI shows larger, crisp glyphs; portable rebuilt.
