@@ -1960,3 +1960,11 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/stickers.h/.cpp`: Question mark, Warning, Music note and Leaf added (16 stickers total); the Stickers dropdown lists them automatically (ids 9500-9515, size items stay 9520-9522).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real app rendered all four via WM_COMMAND (window-only contact sheet, transparent backgrounds); portable rebuilt.
+
+## 2026-12-01 - Session 134 - Lossless rotate/flip for JPEGs with partial edge blocks (biggest gap)
+
+**Request:** "proceed biggest gaps first then next till finished". Biggest gap found: most camera JPEGs are not a multiple of their 16 px block size, so rotate/flip silently fell back to a re-encode on save.
+
+**Change:** `src/app/main.cpp`: `MaybeTrimPartialMcu` - before a rotate/flip on a JPEG source whose far edge is a partial block, ask once per file (Yes/No). Yes trims the < 16 px strip from the recipe crop (jpegtran `-trim` behaviour), so the whole chain stays DCT-lossless; No keeps every pixel and the file is re-encoded on save as before.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real-app GUI test on a 203x151 4:2:0 JPEG: Yes -> saved 144x192, DQT tables byte-identical (not re-encoded); No -> 151x203, all pixels kept, re-encoded. Portable rebuilt.

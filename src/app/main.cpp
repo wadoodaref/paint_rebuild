@@ -2289,6 +2289,7 @@ struct LosslessCtx {
     std::vector<EditRecipe> states;
     int mcuW = 1;
     int mcuH = 1;
+    int trimAnswer = -1;  // partial-MCU edge: -1 not asked yet, 0 keep pixels (re-encode), 1 trim (lossless)
 };
 static LosslessCtx g_ll;
 static bool SaveDocumentTo(const std::wstring& p);
@@ -2778,8 +2779,36 @@ static bool TryRecipeEdit(OperationKind kind, const std::function<bool(EditRecip
     return true;
 }
 
+// A JPEG whose size is not a multiple of its MCU (usually 16 px) has a partial
+// block at the right/bottom edge. Mirroring or rotating would move that block
+// to the left/top, which cannot be done without re-encoding - unless the
+// partial strip (< 16 px) is trimmed, as jpegtran -trim does. Ask once per file.
+static void MaybeTrimPartialMcu(EditRecipe& r) {
+    if (g_ll.mcuW <= 1 && g_ll.mcuH <= 1) return;
+    const int rx = (r.crop.x + r.crop.w == r.source.w) ? r.source.w % g_ll.mcuW : 0;
+    const int ry = (r.crop.y + r.crop.h == r.source.h) ? r.source.h % g_ll.mcuH : 0;
+    if (rx == 0 && ry == 0) return;
+    if (g_ll.trimAnswer < 0) {
+        wchar_t msg[480];
+        swprintf(msg, 480,
+                 L"This JPEG is %d x %d px, which is not a multiple of its %d x %d px block size."
+                 L"\n\nRotating or flipping it without any quality loss requires trimming up to %d px "
+                 L"from the right and bottom edge."
+                 L"\n\nTrim the edge and keep the file lossless?"
+                 L"\n(No = keep every pixel; the file is re-encoded when saved.)",
+                 r.source.w, r.source.h, g_ll.mcuW, g_ll.mcuH, std::max(rx, ry));
+        g_ll.trimAnswer =
+            MessageBoxW(g.hwnd, msg, L"Lossless rotate / flip", MB_YESNO | MB_ICONQUESTION) == IDYES ? 1 : 0;
+    }
+    if (g_ll.trimAnswer == 1) {
+        r.crop.w -= rx;
+        r.crop.h -= ry;
+    }
+}
+
 static bool TryLosslessJpegTransform(int angleDeg, bool flipH, bool flipV, OperationKind kind) {
     return TryRecipeEdit(kind, [&](EditRecipe& r) {
+        MaybeTrimPartialMcu(r);
         if (angleDeg) r.AddRotate(angleDeg / 90);
         if (flipH) r.AddFlipH();
         if (flipV) r.AddFlipV();
