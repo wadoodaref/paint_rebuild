@@ -177,6 +177,7 @@ bool g_shapeFilled = false;
 bool g_transparentSelection = false;
 bool g_transparentCanvas = false;
 int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
+int g_stickerSize = 1;  // 0 small, 1 medium, 2 large (fraction of the shorter canvas side)
 ShapeBrushStyle g_outlineStyle = ShapeBrushStyle::Color;
 ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
@@ -3104,14 +3105,20 @@ void DoCommand(WORD id) {
     if (id == 830) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9500 + i, StickerName(i));
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        static const wchar_t* const sizeNames[3] = {L"Small size", L"Medium size", L"Large size"};
+        for (int i = 0; i < 3; ++i)
+            AppendMenuW(m, MF_STRING | (g_stickerSize == i ? MF_CHECKED : 0), 9520 + i, sizeNames[i]);
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
-        if (sel >= 9500 && sel < 9500 + kStickerCount) DoCommand(static_cast<WORD>(sel));
+        if (sel >= 9520 && sel <= 9522) g_stickerSize = sel - 9520;
+        else if (sel >= 9500 && sel < 9500 + kStickerCount) DoCommand(static_cast<WORD>(sel));
         return;
     }
     if (id >= 9500 && id < 9500 + kStickerCount) {
-        const int side = std::max(64, std::min(256, std::min(g.image->width(), g.image->height()) / 2));
+        static const int divisor[3] = {5, 3, 2};   // small / medium / large share of the shorter side
+        const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
         // Drop it in the middle of what the user is looking at.
         const RECT vp = ViewportRect();
         const RECT cv = CanvasRect();
