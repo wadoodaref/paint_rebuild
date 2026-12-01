@@ -2902,6 +2902,15 @@ static bool SaveDocumentTo(const std::wstring& p) {
     return dstFmt == ImageFormat::Bmp ? SaveBmp(*g.image, p) : SaveImageWic(*g.image, p);
 }
 
+static int g_armedSticker = -1;   // sticker waiting for a canvas click (-1 = none)
+
+static void PlaceStickerAt(int index, Point center) {
+    static const int divisor[3] = {5, 3, 2};   // small / medium / large share of the shorter side
+    const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
+    if (auto st = RenderSticker(index, side))
+        StartFloatingPaste(std::move(st), Point{center.x - side / 2, center.y - side / 2});
+}
+
 void DoCommand(WORD id) {
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
@@ -3170,7 +3179,7 @@ void DoCommand(WORD id) {
     }
     if (id == 830) {
         HMENU m = CreatePopupMenu();
-        for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9500 + i, StickerName(i));
+        for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9540 + i, StickerName(i));
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         static const wchar_t* const sizeNames[3] = {L"Small size", L"Medium size", L"Large size"};
         for (int i = 0; i < 3; ++i)
@@ -3179,20 +3188,20 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
-        else if (sel >= 9500 && sel < 9500 + kStickerCount) DoCommand(static_cast<WORD>(sel));
+        else if (sel >= 9540 && sel < 9540 + kStickerCount) DoCommand(static_cast<WORD>(sel));
         return;
     }
-    if (id >= 9500 && id < 9500 + kStickerCount) {
-        static const int divisor[3] = {5, 3, 2};   // small / medium / large share of the shorter side
-        const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
-        // Drop it in the middle of what the user is looking at.
+    if (id >= 9540 && id < 9540 + kStickerCount) {      // dropdown pick: arm, the next canvas click places it
+        g_armedSticker = id - 9540;
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id >= 9500 && id < 9500 + kStickerCount) {      // place at the middle of the visible canvas
         const RECT vp = ViewportRect();
         const RECT cv = CanvasRect();
         const int cx = (std::max<LONG>(vp.left, cv.left) + std::min<LONG>(vp.right, cv.right)) / 2;
         const int cy = (std::max<LONG>(vp.top, cv.top) + std::min<LONG>(vp.bottom, cv.bottom)) / 2;
-        const Point c = ToImagePoint(cx, cy);
-        if (auto st = RenderSticker(id - 9500, side))
-            StartFloatingPaste(std::move(st), Point{c.x - side / 2, c.y - side / 2});
+        PlaceStickerAt(id - 9500, ToImagePoint(cx, cy));
         return;
     }
     if (id == 807) {
@@ -3736,6 +3745,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         if (ViewModeMessage(hwnd, message, wParam, lParam, vr)) return vr;
     }
     switch (message) {
+        case WM_SETCURSOR:
+            if (g_armedSticker >= 0 && LOWORD(lParam) == HTCLIENT) {
+                POINT cp; GetCursorPos(&cp); ScreenToClient(hwnd, &cp);
+                if (HitRect(ViewportRect(), cp.x, cp.y)) { SetCursor(LoadCursor(nullptr, IDC_CROSS)); return TRUE; }
+            }
+            return DefWindowProc(hwnd, message, wParam, lParam);
         case WM_LBUTTONDBLCLK: {
             // Double-click on the canvas area: switch to full-screen view mode.
             // The first click of the pair may already have drawn; undo that.
@@ -3929,6 +3944,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const pr::Point p = ToImagePoint(x, y);
             if (p.x < 0 || p.y < 0 || p.x >= g.image->width() || p.y >= g.image->height())
                 return 0;
+            if (g_armedSticker >= 0) {                       // armed sticker: this click places it
+                const int idx = g_armedSticker;
+                g_armedSticker = -1;
+                PlaceStickerAt(idx, p);
+                return 0;
+            }
             if ((g.toolKind == PaintToolKind::Selection ||
                  g.toolKind == PaintToolKind::FreeFormSelection) && HasActiveSelection() &&
                 !SelectionIsInverted()) {
@@ -4276,6 +4297,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             } else if (wParam == VK_F11) {
                 ToggleFullScreen(hwnd);
                 return 0;
+            } else if (wParam == VK_ESCAPE && g_armedSticker >= 0) {
+                g_armedSticker = -1; InvalidateRect(hwnd, nullptr, TRUE);
             } else if (wParam == VK_ESCAPE && g_textEdit) {
                 FinishTextEditor(false);
             } else if (wParam == VK_ESCAPE && IsFullScreen()) {

@@ -2020,3 +2020,15 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `HANDOFF_CONTINUATION_PROMPT.md` (Sessions 123-138 summary + remaining limits), `README.md` (selftest count 235).
 
 **Verification:** documentation only; nothing to build.
+
+## 2026-12-01 - Session 140 - Click-to-place stickers, question-mark stem
+
+**Request:** "proceed with the remaining minor gaps".
+
+**Change:**
+- `src/app/main.cpp`: choosing a sticker in the dropdown now arms it (cmd 9540+n, cross cursor over the canvas); the next canvas click places it centred on the click (`PlaceStickerAt`); Esc cancels. Command 9500+n still places at the centre of the view (scriptable, unchanged).
+- `src/app/stickers.cpp`: the question-mark stem now joins the curve.
+- `HANDOFF_CONTINUATION_PROMPT.md`: remaining-limits line updated.
+- Not done: arithmetic-coded and 12-bit JPEGs still use the normal-encode fallback (very rare in the wild; a full arithmetic decoder was judged not worth the risk).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; real app: arm Question mark + click placed it at the clicked point, Esc disarmed a Cross sticker so a plain click placed nothing; stem joined. Portable rebuilt.

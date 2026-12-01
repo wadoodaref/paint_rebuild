@@ -164,7 +164,8 @@ void Draw(gp::Graphics& g, int index, float S) {
             gp::Pen p(Rgb(255, 255, 255), 12 * u);
             p.SetStartCap(gp::LineCapRound); p.SetEndCap(gp::LineCapRound);
             g.DrawArc(&p, 40 * u, 28 * u, 48 * u, 44 * u, 180.0f, 230.0f);
-            g.DrawLine(&p, 70 * u, 64 * u, 64 * u, 80 * u);
+            g.DrawLine(&p, 82 * u, 64 * u, 64 * u, 74 * u);
+            g.DrawLine(&p, 64 * u, 74 * u, 64 * u, 80 * u);
             gp::SolidBrush w(Rgb(255, 255, 255));
             g.FillEllipse(&w, 56 * u, 92 * u, 16 * u, 16 * u);
             break;
