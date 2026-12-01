@@ -832,9 +832,61 @@ static bool DecodeProgressiveMCUs(const std::vector<std::uint8_t>& b, const Jpeg
     return sawScan;
 }
 
+// Baseline scan with restart markers (DRI): the plain reader cannot resynchronise, this one can.
+static bool DecodeBaselineRestartMCUs(const std::vector<std::uint8_t>& b, const JpegInfo& info,
+                                      const HuffTables& tables, McuGrid& grid) {
+    grid.mcuW = (info.width + info.maxHSamp * 8 - 1) / (info.maxHSamp * 8);
+    grid.mcuH = (info.height + info.maxVSamp * 8 - 1) / (info.maxVSamp * 8);
+    grid.comps = static_cast<int>(info.comps.size());
+    grid.compH.resize(grid.comps); grid.compV.resize(grid.comps);
+    grid.blocks.assign(grid.comps, {});
+    for (int c = 0; c < grid.comps; ++c) {
+        grid.compH[c] = info.comps[c].hSamp;
+        grid.compV[c] = info.comps[c].vSamp;
+        Block zero; zero.fill(0);
+        grid.blocks[c].assign(static_cast<size_t>(grid.mcuW) * grid.mcuH * grid.compH[c] * grid.compV[c], zero);
+    }
+    PBits br; br.d = b.data() + info.scanDataStart; br.n = info.scanDataEnd - info.scanDataStart;
+    std::vector<int> pred(static_cast<size_t>(grid.comps), 0);
+    bool err = false;
+    int count = 0;
+    for (int my = 0; my < grid.mcuH && !err; ++my)
+        for (int mx = 0; mx < grid.mcuW && !err; ++mx) {
+            if (info.restartInterval > 0 && count > 0 && (count % info.restartInterval) == 0) {
+                if (!br.restart()) return false;
+                std::fill(pred.begin(), pred.end(), 0);
+            }
+            ++count;
+            for (int c = 0; c < grid.comps; ++c) {
+                const Component& comp = info.comps[static_cast<size_t>(c)];
+                for (int vy = 0; vy < comp.vSamp; ++vy)
+                    for (int vx = 0; vx < comp.hSamp; ++vx) {
+                        const size_t mcuIndex = static_cast<size_t>(my) * grid.mcuW + mx;
+                        const size_t local = static_cast<size_t>(vy) * comp.hSamp + vx;
+                        Block& blk = grid.blocks[static_cast<size_t>(c)][mcuIndex * (comp.hSamp * comp.vSamp) + local];
+                        const int t = PDecodeHuff(br, tables.dc[comp.dcTable], err);
+                        pred[static_cast<size_t>(c)] += PReceiveExtend(br, t);
+                        blk[0] = static_cast<int16_t>(pred[static_cast<size_t>(c)]);
+                        for (int k = 1; k < 64 && !err;) {
+                            const int rs = PDecodeHuff(br, tables.ac[comp.acTable], err);
+                            const int r = rs >> 4, sz = rs & 15;
+                            if (sz == 0) { if (r == 15) { k += 16; continue; } break; }
+                            k += r;
+                            if (k > 63) { err = true; break; }
+                            blk[kZigZag[k]] = static_cast<int16_t>(PReceiveExtend(br, sz));
+                            ++k;
+                        }
+                    }
+            }
+        }
+    return !err;
+}
+
 static bool DecodeCoefficients(const std::vector<std::uint8_t>& b, const JpegInfo& info,
                                const HuffTables& tables, McuGrid& grid) {
-    return info.progressive ? DecodeProgressiveMCUs(b, info, grid) : DecodeMCUs(b, info, tables, grid);
+    if (info.progressive) return DecodeProgressiveMCUs(b, info, grid);
+    if (info.restartInterval > 0) return DecodeBaselineRestartMCUs(b, info, tables, grid);
+    return DecodeMCUs(b, info, tables, grid);
 }
 
 // ---- Standard (Annex K) Huffman tables for writing baseline output -------------
@@ -1168,13 +1220,6 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     // Implement rotate 180 and flips fully; 90/270 for square MCU grids.
     const bool rotate90 = (angleDeg == 90 || angleDeg == 270);
     const bool rotate180 = (angleDeg == 180);
-    if (rotate90) {
-        // Require all component sampling to produce square block layout in MCU
-        for (int c = 0; c < grid.comps; ++c) {
-            if (grid.compH[c] != grid.compV[c]) return false; // non-square sampling - fallback
-        }
-    }
-
     // Partial edge MCUs would move their padding into the visible area when the
     // grid is mirrored/rotated (jpegtran needs -trim). Refuse so callers use the
     // exact pixel path instead of producing a shifted picture.
@@ -1188,7 +1233,10 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     }
 
     McuGrid out = grid;
-    if (rotate90) { out.mcuW = grid.mcuH; out.mcuH = grid.mcuW; }
+    if (rotate90) {
+        out.mcuW = grid.mcuH; out.mcuH = grid.mcuW;
+        for (int c = 0; c < out.comps; ++c) std::swap(out.compH[c], out.compV[c]);   // e.g. 4:2:2 -> 4:4:0
+    }
     for (int c = 0; c < out.comps; ++c) {
         const int bPerMcu = out.compH[c] * out.compV[c];
         out.blocks[c].assign(static_cast<size_t>(out.mcuW) * out.mcuH * bPerMcu, Block{});
@@ -1242,27 +1290,27 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
         o = tmp;
     };
 
+    // Blocks are placed by component-level block coordinates, which handles every
+    // sampling layout (4:4:4, 4:2:0, 4:2:2, 4:4:0 ...) the same way.
     for (int c = 0; c < grid.comps; ++c) {
-        const int bH = grid.compH[c], bV = grid.compV[c];
+        const int sH = grid.compH[c], sV = grid.compV[c];            // source blocks per MCU
+        const int dH = out.compH[c], dV = out.compV[c];              // destination blocks per MCU
+        const int BW = grid.mcuW * sH, BH = grid.mcuH * sV;          // source blocks across / down
+        const int OW = out.mcuW * dH, OH = out.mcuH * dV;            // destination blocks across / down
         for (int my = 0; my < grid.mcuH; ++my) {
             for (int mx = 0; mx < grid.mcuW; ++mx) {
-                for (int vy = 0; vy < bV; ++vy) {
-                    for (int vx = 0; vx < bH; ++vx) {
-                        int dMx = mx, dMy = my, dVx = vx, dVy = vy;
-                        if (angleDeg == 90) {
-                            dMx = grid.mcuH - 1 - my; dMy = mx;
-                            dVx = bV - 1 - vy; dVy = vx; // assumes square
-                        } else if (angleDeg == 180) {
-                            dMx = grid.mcuW - 1 - mx; dMy = grid.mcuH - 1 - my;
-                            dVx = bH - 1 - vx; dVy = bV - 1 - vy;
-                        } else if (angleDeg == 270) {
-                            dMx = my; dMy = grid.mcuW - 1 - mx;
-                            dVx = vy; dVy = bH - 1 - vx;
-                        }
-                        if (flipH) { dMx = out.mcuW - 1 - dMx; dVx = bH - 1 - dVx; }
-                        if (flipV) { dMy = out.mcuH - 1 - dMy; dVy = bV - 1 - dVy; }
-                        const size_t srcIdx = (static_cast<size_t>(my) * grid.mcuW + mx) * (bH * bV) + static_cast<size_t>(vy) * bH + vx;
-                        const size_t dstIdx = (static_cast<size_t>(dMy) * out.mcuW + dMx) * (bH * bV) + static_cast<size_t>(dVy) * bH + dVx;
+                for (int vy = 0; vy < sV; ++vy) {
+                    for (int vx = 0; vx < sH; ++vx) {
+                        const int bx = mx * sH + vx, by = my * sV + vy;
+                        int nx = bx, ny = by;
+                        if (angleDeg == 90)  { nx = BH - 1 - by; ny = bx; }
+                        else if (angleDeg == 180) { nx = BW - 1 - bx; ny = BH - 1 - by; }
+                        else if (angleDeg == 270) { nx = by; ny = BW - 1 - bx; }
+                        if (flipH) nx = OW - 1 - nx;
+                        if (flipV) ny = OH - 1 - ny;
+                        const size_t srcIdx = (static_cast<size_t>(my) * grid.mcuW + mx) * (sH * sV) + static_cast<size_t>(vy) * sH + vx;
+                        const size_t dstIdx = (static_cast<size_t>(ny / dV) * out.mcuW + (nx / dH)) * (dH * dV) +
+                                              static_cast<size_t>(ny % dV) * dH + (nx % dH);
                         transformBlock(grid.blocks[c][srcIdx], out.blocks[c][dstIdx], angleDeg==90, angleDeg==180, angleDeg==270, flipH, flipV);
                     }
                 }
@@ -1275,6 +1323,8 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     if (rotate90) {
         newInfo.width = info.height;
         newInfo.height = info.width;
+        for (auto& comp : newInfo.comps) std::swap(comp.hSamp, comp.vSamp);
+        std::swap(newInfo.maxHSamp, newInfo.maxVSamp);
     }
     newInfo.restartInterval = 0;
     std::vector<std::uint8_t> scanData;

@@ -2001,3 +2001,14 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/lossless_wic_check.cpp` + `tools/verify_lossless.ps1`: progressive gray/colour sources (generated with Pillow when available) run through every rotate/flip/crop case and the exact round trips.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; `tools\verify_lossless.ps1`: 4 sets (baseline + progressive, gray + colour) all 0 FAIL, round trips exact; real app: progressive 160x112 -> rotate right + flip + Save -> 112x160 baseline (SOF0), opens correctly. Portable rebuilt.
+
+## 2026-12-01 - Session 138 - Lossless JPEGs with restart intervals and 4:2:2 / 4:4:0 rotation (gaps 4 and 5)
+
+**Request:** "continue until all gaps finished, do not ask each step".
+
+**Change (`src/core/jpeg_lossless.cpp`):**
+- Gap 4: baseline JPEGs with a restart interval (DRI) could not be decoded by the lossless path (the old bit reader errors at RSTn markers) and silently fell back to a re-encode. New `DecodeBaselineRestartMCUs` (same marker-tolerant reader as the progressive decoder, resynchronises and resets DC predictors at every restart); output is written without DRI as before.
+- Gap 5: 90/270 rotation of non-square sampling (4:2:2, 4:4:0) was refused. Blocks are now placed by component-level block coordinates, so every layout works; output components swap their H/V sampling factors (4:2:2 <-> 4:4:0) and the SOF is written accordingly.
+- `tools/verify_lossless.ps1` + `src/tests/lossless_wic_check.cpp`: new sources - baseline restart gray/colour, progressive + restart, 4:2:2, 4:4:4, progressive 4:2:2 (Pillow-generated).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; `tools\verify_lossless.ps1`: 10 sets (baseline, progressive, restart, 4:2:0/4:2:2/4:4:4, gray + colour) all 0 FAIL, round trips exact, rot90/270 within the decoder-upsampling tolerance. Portable rebuilt.

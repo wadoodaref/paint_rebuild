@@ -22,6 +22,12 @@ for y in range(H):
         g.putpixel((x, y), (v, v, v)); c.putpixel((x, y), (x*255//(W-1), y*255//(H-1), n))
 g.save(sys.argv[1] + "/prog_gray.jpg", progressive=True, quality=85)
 c.save(sys.argv[1] + "/prog_color.jpg", progressive=True, quality=85, subsampling=2)
+g.save(sys.argv[1] + "/rst_gray.jpg", quality=85, restart_marker_blocks=3)
+c.save(sys.argv[1] + "/rst_color.jpg", quality=85, subsampling=2, restart_marker_blocks=5)
+c.save(sys.argv[1] + "/s422_color.jpg", quality=85, subsampling=1)
+c.save(sys.argv[1] + "/s444_color.jpg", quality=85, subsampling=0)
+c.save(sys.argv[1] + "/prog422_color.jpg", progressive=True, quality=85, subsampling=1)
+c.save(sys.argv[1] + "/prog_rst_color.jpg", progressive=True, quality=85, subsampling=2, restart_marker_blocks=4)
 '@
   try { $py | python - $out 2>$null } catch {}
   & (Join-Path $out 'lossless_wic_check.exe') $out

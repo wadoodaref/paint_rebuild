@@ -156,6 +156,12 @@ int wmain(int argc, wchar_t** argv) {
     // Progressive sources are produced by toolserify_lossless.ps1 (WIC cannot write them).
     if (GetFileAttributesW((dir + L"/prog_gray.jpg").c_str()) != INVALID_FILE_ATTRIBUTES) RunSet(dir, true, L"prog_gray.jpg");
     if (GetFileAttributesW((dir + L"/prog_color.jpg").c_str()) != INVALID_FILE_ATTRIBUTES) RunSet(dir, false, L"prog_color.jpg");
+    // Restart-interval (DRI) sources, baseline and progressive.
+    const struct { const wchar_t* file; bool gray; } more[] = {
+        {L"rst_gray.jpg", true}, {L"rst_color.jpg", false}, {L"prog_rst_color.jpg", false},
+        {L"s422_color.jpg", false}, {L"s444_color.jpg", false}, {L"prog422_color.jpg", false}};
+    for (const auto& m : more)
+        if (GetFileAttributesW((dir + L"/" + m.file).c_str()) != INVALID_FILE_ATTRIBUTES) RunSet(dir, m.gray, m.file);
     std::printf("lossless_wic_check: %d FAIL\n", g_fail);
     return g_fail == 0 ? 0 : 1;
 }
