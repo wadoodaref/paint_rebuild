@@ -1360,4 +1360,40 @@ bool SetJpegExifOrientation(const std::wstring& path, int value) {
     return WriteFile(path, b);
 }
 
+std::vector<std::uint8_t> ReadJpegMetadata(const std::wstring& path) {
+    std::vector<std::uint8_t> b;
+    if (!ReadFile(path, b) || b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return {};
+    std::vector<std::uint8_t> segs = {0xFF, 0xD8};      // keeps FindExifOrientationOffset happy
+    size_t i = 2;
+    while (i + 4 <= b.size() && b[i] == 0xFF) {
+        const std::uint8_t m = b[i + 1];
+        if (m == 0xDA || m == 0xD9) break;
+        const size_t len = (static_cast<size_t>(b[i + 2]) << 8) | b[i + 3];
+        if (len < 2 || i + 2 + len > b.size()) break;
+        const std::uint8_t* pl = &b[i + 4];
+        const size_t pn = len - 2;
+        const bool exif = m == 0xE1 && pn >= 6 && std::memcmp(pl, "Exif  ", 6) == 0;
+        const bool xmp = m == 0xE1 && pn >= 29 && std::memcmp(pl, "http://ns.adobe.com/xap/1.0/", 28) == 0;
+        const bool icc = m == 0xE2 && pn >= 12 && std::memcmp(pl, "ICC_PROFILE ", 12) == 0;
+        if (exif || xmp || icc) segs.insert(segs.end(), b.begin() + i, b.begin() + i + 2 + len);
+        i += 2 + len;
+    }
+    ResetExifOrientationInBuffer(segs);
+    segs.erase(segs.begin(), segs.begin() + 2);
+    return segs;
+}
+
+bool InjectJpegMetadata(const std::wstring& path, const std::vector<std::uint8_t>& segments) {
+    if (segments.empty()) return true;
+    std::vector<std::uint8_t> b;
+    if (!ReadFile(path, b) || b.size() < 4 || b[0] != 0xFF || b[1] != 0xD8) return false;
+    if (JpegExifOrientation(path) != 1 || FindExifOrientationOffset(b, nullptr) != 0) return true;  // already has EXIF
+    size_t at = 2;
+    if (b[2] == 0xFF && b[3] == 0xE0) at = 2 + 2 + ((static_cast<size_t>(b[4]) << 8) | b[5]);      // after JFIF
+    if (at > b.size()) return false;
+    b.insert(b.begin() + at, segments.begin(), segments.end());
+    return WriteFile(path, b);
+}
+
 }  // namespace pr
+

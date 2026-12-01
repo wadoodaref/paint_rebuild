@@ -710,6 +710,37 @@ static void TestExifOrientation() {
     CHECK(JpegExifOrientation(L"does_not_exist.jpg") == 1);
 }
 
+static void TestJpegMetadataKeep() {
+    auto write = [](const std::wstring& path, const std::vector<std::uint8_t>& b) {
+        FILE* f = nullptr; _wfopen_s(&f, path.c_str(), L"wb");
+        if (f) { std::fwrite(b.data(), 1, b.size(), f); std::fclose(f); }
+    };
+    // source: SOI + APP1(Exif, LE, orientation 6) + APP2(ICC) + junk APP4 + SOS/EOI
+    std::vector<std::uint8_t> src = {0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x24, 'E', 'x', 'i', 'f', 0, 0,
+        'I', 'I', 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    src.insert(src.end(), {0xFF, 0xE2, 0x00, 0x10, 'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', 0, 1, 1});
+    src.insert(src.end(), {0xFF, 0xE4, 0x00, 0x04, 9, 9, 0xFF, 0xDA, 0, 2, 0xFF, 0xD9});
+    // destination: SOI + JFIF APP0 + SOS/EOI (what a plain re-encode produces)
+    std::vector<std::uint8_t> dst = {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 'J', 'F', 0xFF, 0xDA, 0, 2, 0xFF, 0xD9};
+    write(L"meta_src.jpg", src); write(L"meta_dst.jpg", dst);
+    const auto meta = ReadJpegMetadata(L"meta_src.jpg");
+    CHECK(!meta.empty() && meta[0] == 0xFF && meta[1] == 0xE1);          // Exif kept first
+    CHECK(InjectJpegMetadata(L"meta_dst.jpg", meta));
+    CHECK(JpegExifOrientation(L"meta_dst.jpg") == 1);                    // tag present and reset to upright
+    std::vector<std::uint8_t> out;
+    { FILE* f = nullptr; _wfopen_s(&f, L"meta_dst.jpg", L"rb"); if (f) { int ch; while ((ch = std::fgetc(f)) != EOF) out.push_back(static_cast<std::uint8_t>(ch)); std::fclose(f); } }
+    auto has = [&](const char* needle, size_t n) {
+        for (size_t i = 0; i + n <= out.size(); ++i) if (std::memcmp(&out[i], needle, n) == 0) return true;
+        return false;
+    };
+    CHECK(has("Exif", 4) && has("ICC_PROFILE", 11));                    // EXIF + ICC survived
+    CHECK(!has("		", 2));                                          // unrelated APP4 not copied
+    CHECK(out[2] == 0xFF && out[3] == 0xE0);                             // JFIF stays first
+    CHECK(InjectJpegMetadata(L"meta_dst.jpg", meta));                    // second call is a no-op
+    CHECK(JpegExifOrientation(L"meta_src.jpg") == 6);                    // source untouched
+    std::filesystem::remove(L"meta_src.jpg"); std::filesystem::remove(L"meta_dst.jpg");
+}
+
 static void TestSprayAndPixelPen() {
     COperationStock stock;
     CAttributeStore attrs;
@@ -811,6 +842,7 @@ int main() {
     TestMagicSelect();
     TestSprayAndPixelPen();
     TestExifOrientation();
+    TestJpegMetadataKeep();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

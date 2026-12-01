@@ -125,13 +125,33 @@ bool SaveImageWic(const Image& image, const std::wstring& path) {
     if (FAILED(frame->SetSize(static_cast<UINT>(image.width()), static_cast<UINT>(image.height()))))
         goto cleanup;
     {
+        // The encoder picks the closest pixel format it supports (JPEG: 24bpp BGR). Never write
+        // raw BGRA into a frame that settled on another format - convert through WIC instead.
         WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
         if (FAILED(frame->SetPixelFormat(&format))) goto cleanup;
         const UINT stride = static_cast<UINT>(image.width()) * 4;
-        if (FAILED(frame->WritePixels(static_cast<UINT>(image.height()), stride,
-                                      stride * static_cast<UINT>(image.height()),
-                                      reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(image.Bitmap())))))
-            goto cleanup;
+        if (IsEqualGUID(format, GUID_WICPixelFormat32bppBGRA)) {
+            if (FAILED(frame->WritePixels(static_cast<UINT>(image.height()), stride,
+                                          stride * static_cast<UINT>(image.height()),
+                                          reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(image.Bitmap())))))
+                goto cleanup;
+        } else {
+            IWICBitmap* bitmap = nullptr;
+            IWICFormatConverter* conv = nullptr;
+            bool wrote = false;
+            if (SUCCEEDED(factory->CreateBitmapFromMemory(
+                    static_cast<UINT>(image.width()), static_cast<UINT>(image.height()),
+                    GUID_WICPixelFormat32bppBGRA, stride, stride * static_cast<UINT>(image.height()),
+                    reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(image.Bitmap())), &bitmap)) &&
+                SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
+                SUCCEEDED(conv->Initialize(bitmap, format, WICBitmapDitherTypeNone, nullptr, 0.0,
+                                           WICBitmapPaletteTypeCustom)) &&
+                SUCCEEDED(frame->WriteSource(conv, nullptr)))
+                wrote = true;
+            if (conv) conv->Release();
+            if (bitmap) bitmap->Release();
+            if (!wrote) goto cleanup;
+        }
     }
     if (FAILED(frame->Commit())) goto cleanup;
     if (FAILED(encoder->Commit())) goto cleanup;

@@ -2032,3 +2032,15 @@ loseless crop and near exact quality on conversion either source or use better a
 - Not done: arithmetic-coded and 12-bit JPEGs still use the normal-encode fallback (very rare in the wild; a full arithmetic decoder was judged not worth the risk).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 235/0 FAIL; real app: arm Question mark + click placed it at the clicked point, Esc disarmed a Cross sticker so a plain click placed nothing; stem joined. Portable rebuilt.
+
+## 2026-12-01 - Session 141 - JPEG metadata kept on re-encode + fix for scrambled JPEG colours on save
+
+**Request:** "proceed with next improvements".
+
+**Change:**
+- `src/core/jpeg_lossless.h/.cpp`: `ReadJpegMetadata` (EXIF + XMP APP1, ICC APP2, EXIF orientation reset to 1) and `InjectJpegMetadata` (after SOI/JFIF, no-op if the target already has EXIF).
+- `src/app/main.cpp` `SaveDocumentTo`: a normal (re-encoded) JPEG save reads the metadata from the original file first (it may be the file being overwritten) and puts it back, so date/camera/GPS/colour profile survive pixel edits.
+- **Bug found while verifying (pre-existing):** `SaveImageWic` ignored the pixel format the JPEG encoder settled on (24bpp BGR) and wrote 32bpp BGRA bytes into it, which skewed the picture and scrambled colours of every pixel-edited JPEG save (flat 185,125,75 came back as 152,125,158). `src/app/codec_wic.cpp` now converts through `IWICFormatConverter` + `WriteSource` whenever the encoder format is not BGRA.
+- `src/tests/selftest.cpp` `TestJpegMetadataKeep`; `src/tests/lossless_wic_check.cpp` `CheckJpegSaveColours` (colour round trip within 3).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 243/0 FAIL; `tools\verify_lossless.ps1` 0 FAIL incl. the colour regression; real app: EXIF date + camera make survive an invert + Save, and the flat colour now round-trips as 185,125,75 (JPEG and PNG). Portable rebuilt.

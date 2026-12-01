@@ -47,4 +47,13 @@ int JpegExifOrientation(const std::wstring& path);
 // Returns false when the file has no orientation tag.
 bool SetJpegExifOrientation(const std::wstring& path, int value);
 
+// Metadata that should survive a re-encode: the EXIF / XMP APP1 and ICC APP2 segments
+// of `path` as raw marker segments (EXIF orientation already reset to 1 because the
+// re-encoded pixels are upright). Empty when there is nothing to keep.
+std::vector<std::uint8_t> ReadJpegMetadata(const std::wstring& path);
+
+// Inserts those segments right after SOI / JFIF in `path`. Does nothing (returns
+// true) when `segments` is empty or the file already carries an EXIF segment.
+bool InjectJpegMetadata(const std::wstring& path, const std::vector<std::uint8_t>& segments);
+
 }  // namespace pr

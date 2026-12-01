@@ -148,9 +148,27 @@ static void RunSet(const std::wstring& dir, bool gray, const wchar_t* preMade = 
     DeleteFileW(dst.c_str());
 }
 
+// Regression: SaveImageWic must convert to the encoder's pixel format (JPEG = 24bpp). It used to
+// write BGRA bytes into a BGR frame, which skewed the picture and scrambled the colours.
+static void CheckJpegSaveColours(const std::wstring& dir) {
+    const std::wstring f = dir + L"/ll_colour.jpg";
+    auto img = Image::Create(Size{64, 48}, MakeColor(185, 125, 75, 255));
+    CHECK(SaveImageWic(*img, f));
+    auto back = LoadImageWic(f);
+    CHECK(back && back->width() == 64 && back->height() == 48);
+    if (back) {
+        const std::uint32_t px = back->Bitmap()[24 * 64 + 32];
+        const int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+        std::printf("jpeg colour round trip: %d,%d,%d (want 185,125,75)\n", r, g, b);
+        CHECK(std::abs(r - 185) <= 3 && std::abs(g - 125) <= 3 && std::abs(b - 75) <= 3);
+    }
+    DeleteFileW(f.c_str());
+}
+
 int wmain(int argc, wchar_t** argv) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const std::wstring dir = argc > 1 ? argv[1] : L".";
+    CheckJpegSaveColours(dir);
     RunSet(dir, true);
     RunSet(dir, false);
     // Progressive sources are produced by toolserify_lossless.ps1 (WIC cannot write them).

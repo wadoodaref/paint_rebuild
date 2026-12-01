@@ -2899,7 +2899,15 @@ static bool SaveDocumentTo(const std::wstring& p) {
             DeleteFileW(tmp.c_str());
         }
     }
-    return dstFmt == ImageFormat::Bmp ? SaveBmp(*g.image, p) : SaveImageWic(*g.image, p);
+    // Normal encode. A JPEG re-encode would otherwise lose the photo's EXIF (date, camera,
+    // GPS...), XMP and ICC profile: read them from the original first (it may be the very
+    // file being overwritten) and put them back afterwards.
+    std::vector<std::uint8_t> keep;
+    if (dstFmt == ImageFormat::Jpeg && !g.filePath.empty() && IsJpegFile(g.filePath))
+        keep = ReadJpegMetadata(g.filePath);
+    const bool saved = dstFmt == ImageFormat::Bmp ? SaveBmp(*g.image, p) : SaveImageWic(*g.image, p);
+    if (saved && !keep.empty()) InjectJpegMetadata(p, keep);
+    return saved;
 }
 
 static int g_armedSticker = -1;   // sticker waiting for a canvas click (-1 = none)
