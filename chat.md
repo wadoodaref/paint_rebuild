@@ -1928,3 +1928,11 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/app/main.cpp`: new Home-tab "Stickers" group/dropdown (cmd 830, items 9500+); a pick renders the sticker (half of the shorter canvas side, 64-256 px) and inserts it through `StartFloatingPaste`, so it is movable/resizable/committable and keeps its transparency.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL (renderer is GUI-side, not in the headless selftest); GUI test on the real app via WM_COMMAND + window-only capture: three stickers pasted, transparency intact, selection handles shown; portable rebuilt.
+
+## 2026-12-01 - Session 130 - Stickers land in the middle of the view
+
+**Request:** "proceed" (follow-up polish for the Stickers feature).
+
+**Change:** `src/app/main.cpp`: `StartFloatingPaste(image, origin)` takes an optional origin (clamped inside the canvas; default stays 0,0 so Ctrl+V is unchanged); a sticker is dropped at the centre of the visible part of the canvas instead of the top-left corner.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; GUI test on the real app (window-only capture): sticker appears centred with selection handles, a second sticker commits the first and lands centred too; portable rebuilt.

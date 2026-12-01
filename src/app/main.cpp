@@ -261,16 +261,18 @@ void CancelFloatingSelection() {
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
-bool StartFloatingPaste(std::unique_ptr<Image> pasted) {
+bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0}) {
     if (!pasted) return false;
+    origin.x = std::max(0, std::min(origin.x, g.image->width() - pasted->width()));
+    origin.y = std::max(0, std::min(origin.y, g.image->height() - pasted->height()));
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     auto original = std::make_unique<Image>(*g.image);
     const int nw = std::max(g.image->width(), pasted->width());
     const int nh = std::max(g.image->height(), pasted->height());
     if (nw != g.image->width() || nh != g.image->height())
         g.image->Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
-    g.image->Blit(*pasted, Point{0, 0}, g_transparentSelection, g.background);
-    g_selDrag.src = Rect{0, 0, pasted->width(), pasted->height()};
+    g.image->Blit(*pasted, origin, g_transparentSelection, g.background);
+    g_selDrag.src = Rect{origin.x, origin.y, pasted->width(), pasted->height()};
     g_selDrag.content = std::move(pasted);
     g_selDrag.original = std::move(original);
     g_selDrag.active = false;
@@ -279,9 +281,9 @@ bool StartFloatingPaste(std::unique_ptr<Image> pasted) {
     RebuildTool();
     g_selDrag.floatingPending = true;
     if (g.tool) {
-        g.tool->OnStylusDown(Point{0, 0});
-        g.tool->OnStylusMove(Point{g_selDrag.src.w - 1, g_selDrag.src.h - 1});
-        g.tool->OnStylusUp(Point{g_selDrag.src.w - 1, g_selDrag.src.h - 1});
+        g.tool->OnStylusDown(Point{origin.x, origin.y});
+        g.tool->OnStylusMove(Point{origin.x + g_selDrag.src.w - 1, origin.y + g_selDrag.src.h - 1});
+        g.tool->OnStylusUp(Point{origin.x + g_selDrag.src.w - 1, origin.y + g_selDrag.src.h - 1});
     }
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -3110,7 +3112,14 @@ void DoCommand(WORD id) {
     }
     if (id >= 9500 && id < 9500 + kStickerCount) {
         const int side = std::max(64, std::min(256, std::min(g.image->width(), g.image->height()) / 2));
-        if (auto st = RenderSticker(id - 9500, side)) StartFloatingPaste(std::move(st));
+        // Drop it in the middle of what the user is looking at.
+        const RECT vp = ViewportRect();
+        const RECT cv = CanvasRect();
+        const int cx = (std::max<LONG>(vp.left, cv.left) + std::min<LONG>(vp.right, cv.right)) / 2;
+        const int cy = (std::max<LONG>(vp.top, cv.top) + std::min<LONG>(vp.bottom, cv.bottom)) / 2;
+        const Point c = ToImagePoint(cx, cy);
+        if (auto st = RenderSticker(id - 9500, side))
+            StartFloatingPaste(std::move(st), Point{c.x - side / 2, c.y - side / 2});
         return;
     }
     if (id == 807) {
