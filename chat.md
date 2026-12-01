@@ -1952,3 +1952,11 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp`: `%LOCALAPPDATA%\PaintRebuild\mode.txt` now holds two bytes (mode `A`/`S`, sticker size `0-2`); the old one-byte file still loads. Choosing a size saves it immediately.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real app with a seeded `S2` file inserted a ~300 px (Large) sticker on the 600 px canvas (window-only capture); the user's own settings file was absent and was removed again afterwards; portable rebuilt.
+
+## 2026-12-01 - Session 133 - Four more stickers
+
+**Request:** "proceed" (more stickers).
+
+**Change:** `src/app/stickers.h/.cpp`: Question mark, Warning, Music note and Leaf added (16 stickers total); the Stickers dropdown lists them automatically (ids 9500-9515, size items stay 9520-9522).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real app rendered all four via WM_COMMAND (window-only contact sheet, transparent backgrounds); portable rebuilt.

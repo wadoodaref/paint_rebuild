@@ -19,7 +19,8 @@ constexpr float kPi = 3.14159265358979f;
 
 const wchar_t* const kNames[kStickerCount] = {
     L"Smiley", L"Heart", L"Star", L"Check mark", L"Cross", L"Sun",
-    L"Moon", L"Cloud", L"Lightning", L"Arrow", L"Flower", L"Speech bubble"};
+    L"Moon", L"Cloud", L"Lightning", L"Arrow", L"Flower", L"Speech bubble",
+    L"Question mark", L"Warning", L"Music note", L"Leaf"};
 
 gp::Color Rgb(int r, int g, int b) {
     return gp::Color(255, static_cast<BYTE>(r), static_cast<BYTE>(g), static_cast<BYTE>(b));
@@ -155,6 +156,48 @@ void Draw(gp::Graphics& g, int index, float S) {
             }
             gp::GraphicsPath c; c.AddEllipse(46 * u, 46 * u, 36 * u, 36 * u);
             FillStroke(g, c, {Rgb(255, 205, 40), Rgb(200, 140, 0), 3.5f * u});
+            break;
+        }
+        case 12: {  // Question mark
+            gp::GraphicsPath c; c.AddEllipse(8 * u, 8 * u, 112 * u, 112 * u);
+            FillStroke(g, c, {Rgb(70, 130, 230), Rgb(30, 70, 150), lw});
+            gp::Pen p(Rgb(255, 255, 255), 12 * u);
+            p.SetStartCap(gp::LineCapRound); p.SetEndCap(gp::LineCapRound);
+            g.DrawArc(&p, 40 * u, 28 * u, 48 * u, 44 * u, 180.0f, 230.0f);
+            g.DrawLine(&p, 70 * u, 64 * u, 64 * u, 80 * u);
+            gp::SolidBrush w(Rgb(255, 255, 255));
+            g.FillEllipse(&w, 56 * u, 92 * u, 16 * u, 16 * u);
+            break;
+        }
+        case 13: {  // Warning
+            gp::GraphicsPath t;
+            gp::PointF p[] = {gp::PointF(64 * u, 10 * u), gp::PointF(122 * u, 112 * u), gp::PointF(6 * u, 112 * u)};
+            t.AddPolygon(p, 3);
+            FillStroke(g, t, {Rgb(255, 205, 40), ink, lw});
+            gp::Pen d(ink, 12 * u); d.SetStartCap(gp::LineCapRound); d.SetEndCap(gp::LineCapRound);
+            g.DrawLine(&d, 64 * u, 44 * u, 64 * u, 76 * u);
+            gp::SolidBrush b(ink); g.FillEllipse(&b, 56 * u, 86 * u, 16 * u, 16 * u);
+            break;
+        }
+        case 14: {  // Music note
+            gp::SolidBrush br(ink);
+            g.FillEllipse(&br, 22 * u, 84 * u, 38 * u, 30 * u);
+            g.FillEllipse(&br, 72 * u, 72 * u, 38 * u, 30 * u);
+            gp::Pen s(ink, 8 * u);
+            g.DrawLine(&s, 56 * u, 98 * u, 56 * u, 24 * u);
+            g.DrawLine(&s, 106 * u, 86 * u, 106 * u, 12 * u);
+            gp::PointF beam[] = {gp::PointF(52 * u, 20 * u), gp::PointF(110 * u, 8 * u), gp::PointF(110 * u, 30 * u), gp::PointF(52 * u, 42 * u)};
+            g.FillPolygon(&br, beam, 4);
+            break;
+        }
+        case 15: {  // Leaf
+            gp::GraphicsPath l;
+            l.AddBezier(gp::PointF(16 * u, 112 * u), gp::PointF(10 * u, 40 * u), gp::PointF(60 * u, 8 * u), gp::PointF(118 * u, 10 * u));
+            l.AddBezier(gp::PointF(118 * u, 10 * u), gp::PointF(122 * u, 70 * u), gp::PointF(86 * u, 118 * u), gp::PointF(16 * u, 112 * u));
+            l.CloseFigure();
+            FillStroke(g, l, {Rgb(90, 190, 80), Rgb(35, 110, 40), lw});
+            gp::Pen v(Rgb(35, 110, 40), 4 * u); v.SetStartCap(gp::LineCapRound); v.SetEndCap(gp::LineCapRound);
+            g.DrawLine(&v, 16 * u, 112 * u, 92 * u, 36 * u);
             break;
         }
         default: {  // Speech bubble

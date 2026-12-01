@@ -9,7 +9,7 @@
 
 namespace pr {
 
-constexpr int kStickerCount = 12;
+constexpr int kStickerCount = 16;
 const wchar_t* StickerName(int index);
 // Renders sticker `index` (0..kStickerCount-1) into a size x size transparent image.
 std::unique_ptr<Image> RenderSticker(int index, int size);
