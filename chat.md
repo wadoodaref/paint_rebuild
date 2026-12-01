@@ -1910,3 +1910,11 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/app/main.cpp`: icon-only buttons (Save, Undo, Redo, Cut, Copy, Paste) use `DrawIconFilled`; labelled buttons unchanged.
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; window-only capture at 125% DPI shows larger, crisp glyphs; portable rebuilt.
+
+## 2026-12-01 - Session 128 - Trimmed, smooth-scaled large ribbon icons
+
+**Request:** "proceed" (apply the Session 127 icon fix to the other tool icons).
+
+**Change:** `src/app/main.cpp`: the large labelled ribbon buttons (Select, Resize, Brushes, Size, Edit colors ...) now also use `DrawIconFilled`, so their art fills the 30 px box like the icon-only buttons. Small 20 px side-by-side icons (Rotate, Flip, Outline, Fill) are unchanged.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; window-only capture checked; portable rebuilt.
