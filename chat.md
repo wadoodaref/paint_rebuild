@@ -2044,3 +2044,24 @@ loseless crop and near exact quality on conversion either source or use better a
 - `src/tests/selftest.cpp` `TestJpegMetadataKeep`; `src/tests/lossless_wic_check.cpp` `CheckJpegSaveColours` (colour round trip within 3).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 243/0 FAIL; `tools\verify_lossless.ps1` 0 FAIL incl. the colour regression; real app: EXIF date + camera make survive an invert + Save, and the flat colour now round-trips as 185,125,75 (JPEG and PNG). Portable rebuilt.
+
+## 2026-12-01 - Session 142 - Hover/active look for the other tabs and the tab bar
+
+**Request (mid-task):** "the other tabs and bar above should have active, see pdf xchange rebuild ui".
+
+**Change:** `src/app/main.cpp` `DrawRibbonTabs`: the tab strip is now a flat bar a shade darker than the ribbon (PDF-XChange `ThemeBarBg` idea) so the raised active tab stands out; every inactive tab (File included) and the Menu button get a bordered rounded hover box instead of the faint fill.
+
+**Verification:** window-only captures of all four tabs show the raised active tab on the darker strip; MSVC 0 warnings/0 errors; selftest 243/0 FAIL.
+
+## 2026-12-01 - Session 143 - Source icons at high quality (no more tiny/enlarged bitmaps)
+
+**Request (mid-task):** "extract source icons and use them high quality instead of inventing the wheel".
+
+**Finding:** the ribbon icons already come from the real Paint 11 SVGs (`reference/.../ui-assets`), but they were only rendered at their tiny native viewBox sizes (12-24 px) and then drawn small or stretched.
+
+**Change:**
+- `tools/rea/make_icons_hires.py` (new): renders every mapped source SVG at 32/40/48/64 px (`assets/icons/<name>_<size>.png`, 184 files).
+- `src/app/icons.cpp/.h`: `BestIcon` picks the smallest render >= the draw size (only ever scales down); `DrawIconAtSize` / `DrawIconFilled` draw it with bicubic GDI+ (`AaDrawBitmap`), so icons are crisp at any DPI scale; the old "never enlarge past native" clamp is gone.
+- Undo / Redo / Cut / Copy / Paste are font glyphs in Paint, not SVG art: they are now drawn as the real Segoe Fluent Icons glyphs (fallback Segoe MDL2 Assets) - vector-sharp at any size, grey when disabled (`SetIconDisabled`).
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 243/0 FAIL; window-only captures: Save/Undo/Redo/Cut/Copy/Paste and the shape/tool icons are visibly sharper and larger. Portable rebuilt.

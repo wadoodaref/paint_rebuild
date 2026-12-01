@@ -23,6 +23,8 @@ void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size);
 // it (bicubic) so the visible art fills `size` - used for the small icon-only
 // quick-access / clipboard buttons whose artwork is padded inside its canvas.
 void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size);
+// Greys the font-glyph icons (undo/redo/clipboard) while a disabled button is drawn.
+void SetIconDisabled(bool disabled);
 void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size);
 
 }  // namespace pr

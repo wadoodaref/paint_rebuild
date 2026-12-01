@@ -107,23 +107,98 @@ void DrawToolIcon(HDC hdc, const Image& icon, int x, int y, int size) {
     DeleteDC(mem);
 }
 
-void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
-    // Never enlarge a glyph beyond the native size of its source SVG; that is
-    // what makes some icons look bigger than the original app's.
+namespace {
+
+bool g_iconDisabled = false;
+
+// Clipboard / undo / redo are font glyphs in Paint (Segoe Fluent Icons), not SVG art:
+// draw the real glyph as text so it is vector-sharp at any size.
+struct GlyphIcon { const char* file; wchar_t glyph; bool disabled; };
+const GlyphIcon kGlyphIcons[] = {
+    {"ms_undo.png", 0xE7A7, false},          {"ms_undo_disabled.png", 0xE7A7, true},
+    {"ms_redo.png", 0xE7A6, false},          {"ms_redo_disabled.png", 0xE7A6, true},
+    {"office_cut.png", 0xE8C6, false},       {"office_copy.png", 0xE8C8, false},
+    {"office_paste.png", 0xE77F, false},
+};
+
+const GlyphIcon* FindGlyph(const char* fileName) {
+    for (const GlyphIcon& g : kGlyphIcons)
+        if (std::strcmp(g.file, fileName) == 0) return &g;
+    return nullptr;
+}
+
+HFONT GlyphFont(int px) {
+    static std::unordered_map<int, HFONT> fonts;
+    auto it = fonts.find(px);
+    if (it != fonts.end()) return it->second;
+    HFONT f = nullptr;
+    for (const wchar_t* face : {L"Segoe Fluent Icons", L"Segoe MDL2 Assets"}) {
+        f = CreateFontW(-px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                        CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+        if (!f) continue;
+        HDC dc = GetDC(nullptr);
+        HGDIOBJ old = SelectObject(dc, f);
+        wchar_t got[64] = {};
+        GetTextFaceW(dc, 64, got);
+        SelectObject(dc, old);
+        ReleaseDC(nullptr, dc);
+        if (_wcsicmp(got, face) == 0) break;
+        DeleteObject(f);
+        f = nullptr;
+    }
+    fonts[px] = f;
+    return f;
+}
+
+bool DrawGlyphIcon(HDC hdc, const GlyphIcon& gi, int x, int y, int size) {
+    HFONT f = GlyphFont(size);
+    if (!f) return false;
+    HGDIOBJ old = SelectObject(hdc, f);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(176, 176, 176) : RGB(50, 50, 50));
+    RECT r{x, y, x + size, y + size};
+    wchar_t ch[2] = {gi.glyph, 0};
+    DrawTextW(hdc, ch, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(hdc, old);
+    return true;
+}
+
+// Smallest shipped render that is at least `px` wide (so we only ever scale DOWN, which
+// keeps vector art crisp); the largest one when nothing is big enough.
+Image* BestIcon(const char* fileName, int px) {
+    std::string stem(fileName);
+    const std::size_t dot = stem.rfind('.');
+    if (dot != std::string::npos) stem = stem.substr(0, dot);
+    static const int kSizes[] = {16, 18, 20, 24, 32, 40, 48, 64};
+    Image* largest = nullptr;
+    for (int sz : kSizes) {
+        Image* img = GetIcon((stem + "_" + std::to_string(sz) + ".png").c_str());
+        if (!img) continue;
+        largest = img;
+        if (sz >= px) return img;
+    }
     Image* base = GetIcon(fileName);
-    if (!base) return;
-    const int target = std::min(size, base->width());
-    Image* img = (target == size) ? base : GetIconAtSize(fileName, target);
-    if (!img) img = base;
-    const int ox = x + (size - target) / 2;
-    const int oy = y + (size - target) / 2;
-    DrawToolIcon(hdc, *img, ox, oy, target);
+    if (base && (!largest || base->width() >= largest->width())) return base;
+    return largest ? largest : base;
+}
+
+}  // namespace
+
+void SetIconDisabled(bool disabled) { g_iconDisabled = disabled; }
+
+void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
+    if (!fileName || size <= 0) return;
+    if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
+    Image* img = BestIcon(fileName, size);
+    if (!img) return;
+    AaDrawBitmap(hdc, img->Bitmap(), img->width(), img->height(), 0, 0, img->width(), img->height(),
+                 x, y, size, size);
 }
 
 void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size) {
-    // Largest shipped variant (<=24px sources) gives GDI+ the most detail to scale from.
-    Image* img = GetIconAtSize(fileName, 24);
-    if (!img) img = GetIcon(fileName);
+    if (!fileName || size <= 0) return;
+    if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
+    Image* img = BestIcon(fileName, size);
     if (!img) return;
     const int w = img->width(), h = img->height();
     const std::uint32_t* px = img->Bitmap();

@@ -843,6 +843,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     const int bh = r.bottom - r.top;
     const bool compactHoriz = (!iconOnly && bh <= ui_theme::Px(40));
 
+    SetIconDisabled(!enabled);
     if (icon) {
         if (compactHoriz) {
             const int isz = ScaledIconSize(20);
@@ -854,6 +855,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
             DrawIconFilled(hdc, icon, ix, iy, isz);
         }
     }
+    SetIconDisabled(false);
     if (label && !iconOnly) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
@@ -1240,8 +1242,14 @@ RECT MenuButtonRect(const RECT& client) {
 void DrawRibbonTabs(HDC hdc) {
     RECT client{};
     GetClientRect(g.hwnd, &client);
-    FillVerticalGradient(hdc, RECT{0, 0, client.right, kRibbonChromeHeight},
-                         ui_theme::kSurfaceTop, ui_theme::kSurface);
+    // Tab strip: a flat bar a shade darker than the ribbon (like PDF-XChange) so the raised
+    // active tab stands out and every other tab has a visible hover box.
+    {
+        HBRUSH sb = CreateSolidBrush(RGB(237, 237, 237));
+        RECT sr{0, 0, client.right, kRibbonChromeHeight};
+        FillRect(hdc, &sr, sb);
+        DeleteObject(sb);
+    }
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
 
@@ -1252,8 +1260,13 @@ void DrawRibbonTabs(HDC hdc) {
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active, bool hover) {
         if (hover && !active) {
             HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
-            RECT hr{r.left + 2, r.top + 3, r.right - 2, r.bottom - 3};
-            FillRect(hdc, &hr, hb);
+            HPEN hp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
+            HGDIOBJ ohb = SelectObject(hdc, hb);
+            HGDIOBJ ohp = SelectObject(hdc, hp);
+            RoundRect(hdc, r.left + 1, r.top + 4, r.right - 1, r.bottom - 1, 6, 6);
+            SelectObject(hdc, ohp);
+            SelectObject(hdc, ohb);
+            DeleteObject(hp);
             DeleteObject(hb);
         }
         if (active) {
@@ -1283,9 +1296,17 @@ void DrawRibbonTabs(HDC hdc) {
     drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3, g_hoverMenu == 4);
 
     const RECT menuRect = MenuButtonRect(client);
-    HBRUSH mbr = CreateSolidBrush(g_hoverMenu == 9 ? ui_theme::kBtnHover : ui_theme::kSurfaceTop);
-    FillRect(hdc, const_cast<RECT*>(&menuRect), mbr);
-    DeleteObject(mbr);
+    if (g_hoverMenu == 9) {
+        HBRUSH mbr = CreateSolidBrush(ui_theme::kBtnHover);
+        HPEN mp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
+        HGDIOBJ ob = SelectObject(hdc, mbr);
+        HGDIOBJ op = SelectObject(hdc, mp);
+        RoundRect(hdc, menuRect.left + 1, menuRect.top + 4, menuRect.right - 1, menuRect.bottom - 1, 6, 6);
+        SelectObject(hdc, op);
+        SelectObject(hdc, ob);
+        DeleteObject(mp);
+        DeleteObject(mbr);
+    }
     SetTextColor(hdc, ui_theme::kTextPrimary);
     DrawTextW(hdc, L"Menu \u2261", -1, const_cast<RECT*>(&menuRect),
               DT_CENTER | DT_VCENTER | DT_SINGLELINE);
