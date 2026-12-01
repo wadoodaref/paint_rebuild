@@ -6,4 +6,4 @@ Captures of the SOURCE app, real Microsoft Paint 11.2609.441.0 (`source/`). Real
 - `menu_file.jpg`, `menu_edit.jpg`, `menu_view.jpg` - the three menus
 - `flyout_brushes.jpg`, `flyout_shapes.jpg`, `flyout_selection.jpg`, `flyout_rotate.jpg`, `flyout_flip.jpg` - ribbon flyouts
 
-Not captured: Settings (gear) and the Layers panel did not open under scripted clicks.
+- `settings_page.png`, `layers_panel.png` - Settings page and the open Layers panel (supplied by the user; scripted clicks could not open them)

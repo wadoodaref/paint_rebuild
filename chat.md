@@ -2087,3 +2087,7 @@ loseless crop and near exact quality on conversion either source or use better a
 ## 2026-12-02 - Session 147 - source flyout/menu captures
 
 Real Paint driven with computer-use (user approved access to Paint only). Added File/Edit/View menus and brushes/shapes/selection/rotate/flip flyouts to `screenshot/source/`. Settings and Layers did not open; listed in the README. An earlier script that used real mouse clicks hit another application's window (it opened that app's Search dialog); those captures were deleted, and none of that content was kept.
+
+## 2026-12-02 - Session 148 - Settings and Layers captures
+
+User supplied captures of Paint's Settings page and Layers panel (scripted clicks could not open them); cropped to the Paint window and added to `screenshot/source/` (`settings_page.png`, `layers_panel.png`). Source set is now complete.
