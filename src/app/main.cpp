@@ -2599,8 +2599,11 @@ static void LoadEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    char c = 0; DWORD n = 0;
-    if (ReadFile(f, &c, 1, &n, nullptr) && n == 1 && c == 'A') g_mode = EditorMode::Advanced;
+    char c[2] = {0, 0}; DWORD n = 0;
+    if (ReadFile(f, c, 2, &n, nullptr) && n >= 1) {
+        if (c[0] == 'A') g_mode = EditorMode::Advanced;
+        if (n >= 2 && c[1] >= '0' && c[1] <= '2') g_stickerSize = c[1] - '0';  // 2nd byte: sticker size
+    }
     CloseHandle(f);
 }
 
@@ -2609,8 +2612,8 @@ static void SaveEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    const char c = g_mode == EditorMode::Advanced ? 'A' : 'S';
-    DWORD n = 0; WriteFile(f, &c, 1, &n, nullptr);
+    const char c[2] = {g_mode == EditorMode::Advanced ? 'A' : 'S', static_cast<char>('0' + g_stickerSize)};
+    DWORD n = 0; WriteFile(f, c, 2, &n, nullptr);
     CloseHandle(f);
 }
 
@@ -3112,7 +3115,7 @@ void DoCommand(WORD id) {
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
-        if (sel >= 9520 && sel <= 9522) g_stickerSize = sel - 9520;
+        if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
         else if (sel >= 9500 && sel < 9500 + kStickerCount) DoCommand(static_cast<WORD>(sel));
         return;
     }

@@ -1944,3 +1944,11 @@ loseless crop and near exact quality on conversion either source or use better a
 **Change:** `src/app/main.cpp`: the Stickers dropdown gains a Small / Medium / Large size group (checked item, cmd 9520-9522, `g_stickerSize`); a sticker is 1/5, 1/3 or 1/2 of the shorter canvas side (48-384 px). Default Medium (was a fixed half-side, 64-256 px).
 
 **Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; portable rebuilt. The size items live in a native popup menu, so they were not clicked in a scripted GUI run (the sticker insert path itself was verified in Sessions 129-130).
+
+## 2026-12-01 - Session 132 - Sticker size is remembered
+
+**Request:** "proceed" (persist the sticker size).
+
+**Change:** `src/app/main.cpp`: `%LOCALAPPDATA%\PaintRebuild\mode.txt` now holds two bytes (mode `A`/`S`, sticker size `0-2`); the old one-byte file still loads. Choosing a size saves it immediately.
+
+**Verification:** MSVC 0 warnings/0 errors; selftest 198/0 FAIL; real app with a seeded `S2` file inserted a ~300 px (Large) sticker on the 600 px canvas (window-only capture); the user's own settings file was absent and was removed again afterwards; portable rebuilt.
