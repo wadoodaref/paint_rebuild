@@ -14,6 +14,7 @@
 #include "../core/feature_registry.h"
 #include "../core/clipboard.h"
 #include "../core/project.h"
+#include "../core/layer_doc.h"
 #include "../core/shapes.h"
 #include "../core/color.h"
 #include "../core/event.h"
@@ -710,6 +711,40 @@ static void TestExifOrientation() {
     CHECK(JpegExifOrientation(L"does_not_exist.jpg") == 1);
 }
 
+static void TestLayerDoc() {
+    using pr::LayerDoc;
+    auto live = pr::Image::Create(pr::Size{4, 3}, pr::MakeColor(255, 0, 0, 255));   // base: red
+    LayerDoc doc;
+    CHECK(doc.Count() == 1 && !doc.Multi() && doc.Active() == 0);
+    CHECK(!doc.Delete(live));                       // last layer cannot be deleted
+    doc.Add(live);                                  // transparent layer 2 above, active
+    CHECK(doc.Count() == 2 && doc.Active() == 1 && doc.Multi());
+    CHECK(live->GetPixel(pr::Point{0, 0}).argb == 0u);
+    live->SetPixel(pr::Point{1, 1}, pr::MakeColor(0, 0, 255, 255));   // blue dot on layer 2
+    auto flat = doc.Composite(*live);
+    CHECK(flat->GetPixel(pr::Point{1, 1}).argb == pr::MakeColor(0, 0, 255, 255).argb);
+    CHECK(flat->GetPixel(pr::Point{0, 0}).argb == pr::MakeColor(255, 0, 0, 255).argb);
+    const auto sigVisible = doc.Signature(*live);
+    doc.SetVisible(1, false);                       // hide the dot layer
+    CHECK(doc.Signature(*live) != sigVisible);
+    flat = doc.Composite(*live);
+    CHECK(flat->GetPixel(pr::Point{1, 1}).argb == pr::MakeColor(255, 0, 0, 255).argb);
+    doc.SetVisible(1, true);
+    doc.Select(0, live);                            // swap: live is now the red base
+    CHECK(doc.Active() == 0 && live->GetPixel(pr::Point{1, 1}).argb == pr::MakeColor(255, 0, 0, 255).argb);
+    CHECK(doc.MoveActive(1) && doc.Active() == 1);  // red base moved above the dot layer
+    flat = doc.Composite(*live);
+    CHECK(flat->GetPixel(pr::Point{1, 1}).argb == pr::MakeColor(255, 0, 0, 255).argb);   // red covers blue
+    CHECK(doc.MoveActive(-1) && doc.Active() == 0);
+    doc.Duplicate(live);                            // red copy above, active
+    CHECK(doc.Count() == 3 && doc.Active() == 1);
+    int n = 0; doc.ForEachInactive([&](pr::Image&) { ++n; });
+    CHECK(n == 2);
+    CHECK(doc.MergeDown(live) && doc.Count() == 2 && doc.Active() == 0);
+    CHECK(doc.Delete(live) && doc.Count() == 1 && !doc.Multi());
+    CHECK(live->GetPixel(pr::Point{1, 1}).argb == pr::MakeColor(0, 0, 255, 255).argb);   // surviving dot layer
+}
+
 static void TestJpegMetadataKeep() {
     auto write = [](const std::wstring& path, const std::vector<std::uint8_t>& b) {
         FILE* f = nullptr; _wfopen_s(&f, path.c_str(), L"wb");
@@ -843,6 +878,7 @@ int main() {
     TestSprayAndPixelPen();
     TestExifOrientation();
     TestJpegMetadataKeep();
+    TestLayerDoc();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

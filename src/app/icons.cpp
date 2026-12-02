@@ -118,7 +118,7 @@ const GlyphIcon kGlyphIcons[] = {
     {"ms_undo.png", 0xE7A7, false},          {"ms_undo_disabled.png", 0xE7A7, true},
     {"ms_redo.png", 0xE7A6, false},          {"ms_redo_disabled.png", 0xE7A6, true},
     {"office_cut.png", 0xE8C6, false},       {"office_copy.png", 0xE8C8, false},
-    {"office_paste.png", 0xE77F, false},
+    {"office_paste.png", 0xE77F, false},     {"layers_glyph.png", 0xE81E, false},
 };
 
 const GlyphIcon* FindGlyph(const char* fileName) {

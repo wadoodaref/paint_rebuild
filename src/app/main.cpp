@@ -34,6 +34,9 @@
 #include "dialogs_win.h"
 #include "extra_ui.h"
 #include "icons.h"
+#include "layers_panel.h"
+#include "../core/layer_doc.h"
+#include "../core/project.h"
 #include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
@@ -172,6 +175,33 @@ struct AppState {
 };
 
 AppState g;
+
+// Layers module: the active layer lives in g.image, the others in g_layers.
+pr::LayerDoc g_layers;
+bool g_layersDirty = false;      // layer structure changed since the last save
+bool DocDirty() { return g.stock.IsDirty() || g_layersDirty; }
+
+// What the canvas shows (and what flattened output writes): the composite when there are
+// several layers, otherwise the one image itself.
+static std::unique_ptr<pr::Image> g_composite;
+static std::uint64_t g_compositeSig = 0;
+std::uint64_t DisplaySignature() {
+    return g_layers.Multi() ? g_layers.Signature(*g.image) : g.image->revision();
+}
+const pr::Image* DisplayImage() {
+    if (!g_layers.Multi()) return g.image.get();
+    const std::uint64_t sig = g_layers.Signature(*g.image);
+    if (!g_composite || g_compositeSig != sig || g_composite->size().w != g.image->width() ||
+        g_composite->size().h != g.image->height()) {
+        g_composite = g_layers.Composite(*g.image);
+        g_compositeSig = sig;
+    }
+    return g_composite.get();
+}
+// An image for save / print / wallpaper / copy-merged: a private flattened copy.
+std::unique_ptr<pr::Image> FlattenedCopy() {
+    return g_layers.Multi() ? g_layers.Composite(*g.image) : std::make_unique<pr::Image>(*g.image);
+}
 ShapeKind g_shapeKind = ShapeKind::Rectangle;
 bool g_shapeFilled = false;
 bool g_transparentSelection = false;
@@ -183,6 +213,7 @@ ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate);
+void RebuildToolAfterLayerChange();
 bool HasActiveSelection();
 bool SelectionIsInverted();
 void SetSelectionRect(const Rect& rect);
@@ -401,12 +432,15 @@ void RebuildTool() {
     else if (g_activeRibbonTab == 3) g_activeRibbonTab = 0;
 }
 
+void RebuildToolAfterLayerChange() { RebuildTool(); }
+
 void UpdateRecentFilesMenu();
 
 void NewDocument(int width, int height) {
     FinishTextEditor(false);
     g.image = Image::Create(Size{width, height}, g_transparentCanvas ? MakeColor(0, 0, 0, 0) : MakeColor(255, 255, 255, 255));
     g.stock.Clear();
+    g_layers.Reset(); g_layersDirty = false; RefreshLayersPanel();
     g.filePath.clear();
     g.cursorX = g.cursorY = -1;
     g_scrollX = g_scrollY = 0;
@@ -425,7 +459,7 @@ void SetTitle() {
         title += L" [" + std::to_wstring(g.folderIndex + 1) + L"/" +
                  std::to_wstring(g.folderFiles.size()) + L"]";
     }
-    if (g.stock.IsDirty()) title = L"* " + title;
+    if (DocDirty()) title = L"* " + title;
     SetWindowTextW(g.hwnd, title.c_str());
 
     // REA: StatusBarViewModel exposes FileSize/SetFileSize.
@@ -454,10 +488,23 @@ void SetTitle() {
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    const bool geometry = g_layers.Multi() &&
+        (kind == OperationKind::Crop || kind == OperationKind::Resize || kind == OperationKind::Rotate ||
+         kind == OperationKind::FlipHorizontal || kind == OperationKind::FlipVertical ||
+         kind == OperationKind::Skew);
+    if (geometry) {
+        // Size/orientation edits apply to every layer; the undo history cannot span layers.
+        mutate(*g.image);
+        g_layers.ForEachInactive(mutate);
+        g.stock.Clear();
+        g_layersDirty = true;
+        RebuildToolAfterLayerChange();
+    } else {
     auto before = std::make_unique<Image>(*g.image);
     mutate(*g.image);
     auto after = std::make_unique<Image>(*g.image);
     g.stock.Commit(std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after)));
+    }
     if (g.tool) g.tool->OnCancel();
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -635,6 +682,7 @@ void ApplySelectionHandleDrag(int x, int y) {
 struct CanvasBitmapCache {
     const pr::Image* image = nullptr;
     std::uint64_t revision = 0;
+    std::uint64_t sig = 0;
     int w = 0, h = 0;
     bool hasAlpha = false;
     HBITMAP dib = nullptr;
@@ -643,15 +691,17 @@ struct CanvasBitmapCache {
 static CanvasBitmapCache g_canvasCache;
 
 static void EnsureCanvasBitmap(HDC hdc) {
-    pr::Image* img = g.image.get();
-    if (!img) return;
-    if (g_canvasCache.image == img && g_canvasCache.revision == img->revision() &&
+    if (!g.image) return;
+    const pr::Image* img = DisplayImage();
+    const std::uint64_t dsig = DisplaySignature();
+    if (g_canvasCache.image == img && g_canvasCache.sig == dsig && g_canvasCache.revision == img->revision() &&
         g_canvasCache.w == img->width() && g_canvasCache.h == img->height() && g_canvasCache.dib)
         return;
     if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
     g_canvasCache = CanvasBitmapCache{};
     g_canvasCache.image = img;
     g_canvasCache.revision = img->revision();
+    g_canvasCache.sig = dsig;
     g_canvasCache.w = img->width();
     g_canvasCache.h = img->height();
     g_canvasCache.hasAlpha = img->HasTransparentPixels();
@@ -1081,6 +1131,13 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 6, top + 4, 66, 72, 830, L"Stickers", "heart.png", false, true);
         x += 74;
         L.groups.push_back({L"Stickers", stickerLeft, x});
+        x += 6;
+
+        // Layers group (source module): opens the Layers panel
+        const int layersLeft = x;
+        addBtn(x + 6, top + 4, 66, 72, kLayerToggle, L"Layers", "layers_glyph.png", IsLayersPanelVisible(), false);
+        x += 74;
+        L.groups.push_back({L"Layers", layersLeft, x});
         x += 6;
 
         // Shapes group (8 cols x 3 rows = 24 slots for 23 shapes)
@@ -1839,7 +1896,9 @@ static void PaintViewMode(HWND hwnd) {
         bi.bmiHeader.biCompression = BI_RGB;
         if (dw < iw) {
             // Down-scaling: render once with HALFTONE into a cache, then blit.
-            if (!g_vc.dc || g_vc.img != g.image.get() || g_vc.rev != g.image->revision() ||
+            const pr::Image* vimg = DisplayImage();
+            const std::uint64_t vrev = DisplaySignature();
+            if (!g_vc.dc || g_vc.img != vimg || g_vc.rev != vrev ||
                 g_vc.w != dw || g_vc.h != dh) {
                 FreeViewCache();
                 g_vc.dc = CreateCompatibleDC(hdc);
@@ -1847,9 +1906,9 @@ static void PaintViewMode(HWND hwnd) {
                 g_vc.old = SelectObject(g_vc.dc, g_vc.bmp);
                 SetStretchBltMode(g_vc.dc, HALFTONE);
                 SetBrushOrgEx(g_vc.dc, 0, 0, nullptr);
-                StretchDIBits(g_vc.dc, 0, 0, dw, dh, 0, 0, iw, ih, g.image->Bitmap(), &bi,
+                StretchDIBits(g_vc.dc, 0, 0, dw, dh, 0, 0, iw, ih, vimg->Bitmap(), &bi,
                               DIB_RGB_COLORS, SRCCOPY);
-                g_vc.img = g.image.get(); g_vc.rev = g.image->revision();
+                g_vc.img = vimg; g_vc.rev = vrev;
                 g_vc.w = dw; g_vc.h = dh;
             }
             const int sx = std::max(0, -dx), sy = std::max(0, -dy);
@@ -1859,7 +1918,7 @@ static void PaintViewMode(HWND hwnd) {
                 BitBlt(mem, std::max(0, dx), std::max(0, dy), bw, bh, g_vc.dc, sx, sy, SRCCOPY);
         } else {
             SetStretchBltMode(mem, COLORONCOLOR);   // crisp pixels when magnified
-            StretchDIBits(mem, dx, dy, dw, dh, 0, 0, iw, ih, g.image->Bitmap(), &bi,
+            StretchDIBits(mem, dx, dy, dw, dh, 0, 0, iw, ih, DisplayImage()->Bitmap(), &bi,
                           DIB_RGB_COLORS, SRCCOPY);
         }
 
@@ -2136,6 +2195,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 805: return L"Zoom";
         case 807: return L"Brushes";
         case 830: return L"Stickers";
+        case kLayerToggle: return L"Layers panel";
         case 9001: return L"Outline";
         case 9002: return L"Fill";
         case 9003: return L"Size";
@@ -2347,7 +2407,7 @@ static void ResetLosslessContext(const std::wstring& path, const Image* img) {
 static void EnsureLosslessBase() {
     if (g_ll.base || g_ll.src.empty() || !g.image) return;
     // The live image must still be the untouched decode of the source file.
-    if (g.stock.IsDirty() || _wcsicmp(g.filePath.c_str(), g_ll.src.c_str()) != 0) return;
+    if (DocDirty() || _wcsicmp(g.filePath.c_str(), g_ll.src.c_str()) != 0) return;
     // EXIF-oriented JPEGs: the live image is the upright picture, the base must be the
     // raw file pixels (what the DCT engine sees), so undo the orientation exactly.
     int orient = 1;
@@ -2507,13 +2567,15 @@ static void RebuildFolderFileList(const std::wstring& currentPath) {
 bool PromptSaveIfDirty();
 static void AddRecentFile(const std::wstring& path);
 bool OpenDocumentPath(const std::wstring& p);
+static bool IsProjectPath(const std::wstring& p);
+static bool LoadLayersProject(const std::wstring& p);
 
 bool OpenAdjacentFile(int delta) {
     if (g.folderFiles.empty() || g.folderIndex < 0) {
         if (!g.filePath.empty()) RebuildFolderFileList(g.filePath);
     }
     if (g.folderFiles.empty() || g.folderIndex < 0) return false;
-    if (g.stock.IsDirty() && !PromptSaveIfDirty()) return false;
+    if (DocDirty() && !PromptSaveIfDirty()) return false;
     const int count = static_cast<int>(g.folderFiles.size());
     int next = (g.folderIndex + delta) % count;
     if (next < 0) next += count;
@@ -2531,15 +2593,33 @@ bool OpenAdjacentFile(int delta) {
 }
 
 bool OpenDocumentPath(const std::wstring& p) {
+    if (IsProjectPath(p)) {
+        FinishTextEditor(false);
+        if (!LoadLayersProject(p)) return false;
+        g.stock.Clear();
+        g.filePath = p;
+        g_layersDirty = false;
+        g_scrollX = g_scrollY = 0;
+        g.zoom = 1;
+        RebuildTool();
+        UpdateThumbnailImage(g.image.get());
+        UpdatePrintPreviewImage(g.image.get());
+        SetTitle();
+        RefreshLayersPanel();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        AddRecentFile(p);
+        return true;
+    }
     std::unique_ptr<Image> loaded = TakePrefetched(p);
     if (!loaded) loaded = LoadImageFile(p);
     if (!loaded) return false;
     FinishTextEditor(false);
-    if (g.image && !g.filePath.empty() && !g.stock.IsDirty()) {
+    if (g.image && !g.filePath.empty() && !DocDirty()) {
         PutCachedImage(g.filePath, std::make_unique<Image>(*g.image));
     }
     g.image = std::move(loaded);
     g.stock.Clear();
+    g_layers.Reset(); g_layersDirty = false; RefreshLayersPanel();
     g.filePath = p;
     ResetLosslessContext(p, g.image.get());
     g_scrollX = g_scrollY = 0;
@@ -2574,7 +2654,7 @@ bool PromptSaveIfDirty() {
     // Never mutate the document before the user answers: Cancel must leave
     // both the image and the undo stack exactly as they were.
     const bool floatingDirty = g_selDrag.floatingPending && !g_selDrag.active;
-    if (!g.stock.IsDirty() && !g_textEdit && !floatingDirty) return true;
+    if (!DocDirty() && !g_textEdit && !floatingDirty) return true;
     const std::wstring name = g.filePath.empty() ? L"Untitled" : g.filePath;
     const std::wstring msg = L"Do you want to save changes to " + name + L"?";
     const int ans = MessageBoxW(g.hwnd, msg.c_str(), L"PaintRebuild",
@@ -2584,7 +2664,7 @@ bool PromptSaveIfDirty() {
         if (floatingDirty) CommitFloatingSelection();
         FinishTextEditor(true);   // commit pending text into the saved image
         DoCommand(102);
-        return !g.stock.IsDirty();
+        return !DocDirty();
     }
     if (floatingDirty) CancelFloatingSelection();
     FinishTextEditor(false);      // "Don't save": discard pending text too
@@ -2780,7 +2860,7 @@ void SelectFile(bool save) {
     ofn.hwndOwner = g.hwnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0All files\0*.*\0\0";
+    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
     const BOOL ok = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
@@ -2791,7 +2871,7 @@ void SelectFile(bool save) {
         if (written) {
             g.filePath = p;
             ResetLosslessContext(p, g.image.get());
-            g.stock.MarkSaved();
+            g.stock.MarkSaved(); g_layersDirty = false;
             ClearAllRecovery();
             SetTitle();
             AddRecentFile(p);
@@ -2808,6 +2888,7 @@ void SelectFile(bool save) {
 // lossless against the source). Returns false when the document no longer
 // matches the recipe chain (pixel edits happened) so callers fall back.
 static bool TryRecipeEdit(OperationKind kind, const std::function<bool(EditRecipe&)>& edit) {
+    if (g_layers.Multi()) return false;   // layered documents edit through the layer-aware path
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     const int idx = MatchLosslessState();
     if (idx < 0) return false;
@@ -2891,9 +2972,52 @@ static bool TryRecipeCrop(const Rect& viewRect) {
 // Single place that writes the document. Order of preference:
 //  1. byte copy when nothing changed, 2. DCT-domain lossless JPEG when only
 //  geometric edits happened, 3. normal encode.
+static bool IsProjectPath(const std::wstring& p) {
+    const size_t dot = p.rfind(L'.');
+    return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".prproj") == 0;
+}
+static std::string NarrowPath(const std::wstring& p) {
+    const int n = WideCharToMultiByte(CP_ACP, 0, p.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(std::max(n, 1)), '\0');
+    WideCharToMultiByte(CP_ACP, 0, p.c_str(), -1, out.data(), n, nullptr, nullptr);
+    out.resize(static_cast<size_t>(std::max(n - 1, 0)));
+    return out;
+}
+// Save every layer (not a flattened image) as a PaintRebuild project.
+static bool SaveLayersProject(const std::wstring& p) {
+    pr::LayerStack stack(g.image->size());
+    stack.GetBackground().visible = false;
+    for (int i = 0; i < g_layers.Count(); ++i) {
+        stack.InsertLayer(std::make_unique<pr::Image>(g_layers.LayerImage(i, *g.image)), g_layers.Name(i));
+        stack.Layers().back().Metadata().visible = g_layers.Visible(i);
+    }
+    return pr::SaveProject(stack, NarrowPath(p));
+}
+static bool LoadLayersProject(const std::wstring& p) {
+    auto stack = pr::LoadProject(NarrowPath(p));
+    if (!stack || stack->Layers().empty()) return false;
+    std::vector<std::unique_ptr<pr::Image>> images;
+    std::vector<std::string> names;
+    std::vector<bool> vis;
+    for (auto& layer : stack->Layers()) {
+        images.push_back(std::make_unique<pr::Image>(layer.Bitmap()));
+        images.back()->RefreshTransparency();
+        names.push_back(layer.Metadata().name);
+        vis.push_back(layer.Metadata().visible);
+    }
+    const int top = static_cast<int>(images.size()) - 1;
+    g_layers.SetAll(std::move(images), std::move(names), std::move(vis), top, g.image);
+    return true;
+}
+
 static bool SaveDocumentTo(const std::wstring& p) {
+    if (IsProjectPath(p)) return SaveLayersProject(p);
+    if (g_layers.Multi()) {   // flattened export of the visible layers
+        auto flat = g_layers.Composite(*g.image);
+        return DetectFormat(p) == ImageFormat::Bmp ? SaveBmp(*flat, p) : SaveImageWic(*flat, p);
+    }
     const ImageFormat dstFmt = DetectFormat(p);
-    if (!g.stock.IsDirty() && !g.filePath.empty() && dstFmt == DetectFormat(g.filePath) &&
+    if (!DocDirty() && !g.filePath.empty() && dstFmt == DetectFormat(g.filePath) &&
         dstFmt != ImageFormat::Unknown) {
         if (_wcsicmp(g.filePath.c_str(), p.c_str()) == 0) return true;
         if (CopyFileW(g.filePath.c_str(), p.c_str(), FALSE) != 0) return true;
@@ -2938,6 +3062,37 @@ static void PlaceStickerAt(int index, Point center) {
     const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
     if (auto st = RenderSticker(index, side))
         StartFloatingPaste(std::move(st), Point{center.x - side / 2, center.y - side / 2});
+}
+
+// Layer structure edits. The undo history cannot span layers (its snapshots are of one image),
+// so it is cleared; the document is flagged dirty through g_layersDirty instead.
+static void HandleLayerCommand(WORD id) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    FinishTextEditor(true);
+    if (id >= kLayerEyeBase && id < kLayerEyeBase + kLayerMax) {
+        const int i = id - kLayerEyeBase;
+        if (i < g_layers.Count()) { g_layers.SetVisible(i, !g_layers.Visible(i)); g_layersDirty = true; }
+    } else {
+        bool changed = true;
+        if (id >= kLayerSelectBase && id < kLayerSelectBase + kLayerMax) {
+            const int i = id - kLayerSelectBase;
+            changed = i < g_layers.Count() && i != g_layers.Active();
+            if (changed) g_layers.Select(i, g.image);
+        } else if (id == kLayerAdd) g_layers.Add(g.image);
+        else if (id == kLayerDuplicate) g_layers.Duplicate(g.image);
+        else if (id == kLayerUp) changed = g_layers.MoveActive(1);
+        else if (id == kLayerDown) changed = g_layers.MoveActive(-1);
+        else if (id == kLayerMergeDown) changed = g_layers.MergeDown(g.image);
+        else if (id == kLayerDelete) changed = g_layers.Delete(g.image);
+        if (!changed) return;
+        g.stock.Clear();
+        if (!(id >= kLayerSelectBase && id < kLayerSelectBase + kLayerMax)) g_layersDirty = true;
+        RebuildTool();
+    }
+    UpdateThumbnailImage(g.image.get());
+    SetTitle();
+    RefreshLayersPanel();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
 void DoCommand(WORD id) {
@@ -3206,6 +3361,13 @@ void DoCommand(WORD id) {
         if (sel >= 9400) { double t = static_cast<double>(sel - 9400); g.attributes.SetValue(2, t); if (g.tool) g.tool->SetTolerance(t); InvalidateRect(g.hwnd, nullptr, TRUE); }
         return;
     }
+    if (id == kLayerToggle) { ToggleLayersPanel(g.hwnd); return; }
+    if ((id >= kLayerAdd && id <= kLayerMergeDown) ||
+        (id >= kLayerSelectBase && id < kLayerSelectBase + kLayerMax) ||
+        (id >= kLayerEyeBase && id < kLayerEyeBase + kLayerMax)) {
+        HandleLayerCommand(id);
+        return;
+    }
     if (id == 830) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9540 + i, StickerName(i));
@@ -3284,14 +3446,14 @@ void DoCommand(WORD id) {
         case 102:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             if (!g.filePath.empty()) {
-                if (!g.stock.IsDirty()) {
+                if (!DocDirty()) {
                     SetTitle();
                     break;
                 }
                 const bool written = SaveDocumentTo(g.filePath);
                 if (written) {
                     ResetLosslessContext(g.filePath, g.image.get());
-                    g.stock.MarkSaved();
+                    g.stock.MarkSaved(); g_layersDirty = false;
                     ClearAllRecovery();
                     SetTitle();
                     AddRecentFile(g.filePath);
@@ -3362,9 +3524,9 @@ void DoCommand(WORD id) {
             break;
         case 103: SelectFile(true); break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
-        case 105: SetAsWallpaper(g.image.get(), false); break;
-        case 106: SetAsWallpaper(g.image.get(), true); break;
-        case 107: PrintImage(g.hwnd, *g.image); break;
+        case 105: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), false); break; }
+        case 106: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), true); break; }
+        case 107: { auto f = FlattenedCopy(); PrintImage(g.hwnd, *f); break; }
         case 108: TogglePrintPreview(g.hwnd, g.image.get()); break;
         case 109: ShowPageSetupDialog(g.hwnd, g_pageSetup); break;
         case 309: ToggleFullScreen(g.hwnd); break;
@@ -3422,7 +3584,8 @@ void DoCommand(WORD id) {
             // REA: ImageToolbarViewModel.CopyMerged — copy the whole flattened
             // image, ignoring any active selection (our document is one layer).
             const Rect all{0, 0, g.image->width(), g.image->height()};
-            if (!CopyImageToClipboard(g.hwnd, *g.image, all)) g.clipboard.Copy(*g.image, all);
+            auto flat = FlattenedCopy();
+            if (!CopyImageToClipboard(g.hwnd, *flat, all)) g.clipboard.Copy(*flat, all);
             break;
         }
         case 204: {
@@ -3874,6 +4037,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING | MF_CHECKED, 312, L"Show &Status bar");
             AppendMenuW(view, MF_STRING, 309, L"&Full screen");
             AppendMenuW(view, MF_STRING, 310, L"&Thumbnail");
+            AppendMenuW(view, MF_STRING, kLayerToggle, L"&Layers panel");
             AppendMenuW(view, MF_STRING, kCmdViewMode, L"&View mode (double-click)");
             AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(view, MF_STRING | (g_mode == EditorMode::Advanced ? MF_CHECKED : 0), kCmdAdvancedMode, L"&Advanced mode");
@@ -3936,7 +4100,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_TIMER:
-            if (wParam == 7001 && g.stock.IsDirty())
+            if (wParam == 7001 && DocDirty())
                 SaveRecoverySnapshot(*g.image, g.filePath);
             return 0;
         case WM_PAINT:
@@ -4434,6 +4598,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
 }
 
 }  // namespace
+
+const pr::LayerDoc& LayersPanelDoc() { return g_layers; }
+const pr::Image& LayersPanelLiveImage() { return *g.image; }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     // Per-monitor DPI awareness on Windows 10 1703+, with a Vista+ fallback,

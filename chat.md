@@ -2095,3 +2095,14 @@ User supplied captures of Paint's Settings page and Layers panel (scripted click
 ## 2026-12-02 - Session 149 - Edit colors dialog capture
 
 User supplied a capture of Paint's Edit colors dialog; cropped to the Paint window and added as `screenshot/source/edit_colors_dialog.png`.
+
+## 2026-12-02 - Session 150 - Layers module (source feature that was missing)
+
+**Request:** "proceed to finish any missing module in source". Audit against the real Paint 11 screens: the only source module still absent was Layers (document was single-layer; `core/project.h` had a LayerStack but no UI). Copilot/AI is out of scope by earlier instruction.
+
+**Change:**
+- `src/core/layer_doc.h/.cpp`: LayerDoc - the active layer stays in `g.image` (all tools/operations unchanged), other layers are stored; Add / Select / Delete / Duplicate / Move up-down / Merge down, visibility, Composite (alpha-over), Signature (cache key), ForEachInactive.
+- `src/app/layers_panel.h/.cpp`: owned tool window listing layers top to bottom (eye, thumbnail, name; + Add, Copy, Up, Down, Merge, Delete); posts WM_COMMANDs to the shell.
+- `src/app/main.cpp`: Layers ribbon group + View > Layers panel; canvas and View mode draw the composite; geometry ops (crop/resize/rotate/flip/skew/canvas size) apply to every layer; Save/Save As write the flattened visible layers, or all layers as `.prproj` (Save As filter "Paint project (layers)", Open reads it); Copy merged / wallpaper / print use the flattened image; dirty flag covers layer edits.
+- Limitation: undo history is cleared by layer structure edits and by geometry ops on multi-layer documents (snapshots are per image).
+- `selftest`: TestLayerDoc; 260 checks, 0 FAIL. Window-only capture: panel with 3 layers, eye/hidden states, ribbon button active.
