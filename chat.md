@@ -2169,3 +2169,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - **Bug fixed (pre-existing):** `RenderTextIntoImage` never selected its DIB section into the memory DC, so committed text could not appear; both the plain and effect paths now `SelectObject(section)` and `GdiFlush`.
 
 **Verification:** build clean, `pr_selftest` 276/0 FAIL. Real app: Outline text committed over the red area shows black text with a white outline. NOT verified: Shadow and Glow visually (my scripted clicks for the 2nd/3rd text did not open an editor), the plain no-effect text path after the fix, effect with opaque background.
+
+## 2026-12-02 - Session 157 - My stickers (custom sticker library, Paint 3D 2D feature)
+
+**Request:** "paint rebuild is main project, pull, read .md files and proceed to add 2d features 3d paints".
+
+**Change (`src/app/main.cpp`):** Stickers dropdown gains a "My stickers" section plus **Create sticker from selection** and **Add sticker from file...**. Stickers are PNGs (cropped to their non-transparent bounds) in `%LOCALAPPDATA%\PaintRebuild\stickers`; picking one arms it like the built-in stickers (next canvas click places it as a floating selection, scaled to the Small/Medium/Large size). Also fixed the pre-existing C4715 warning in `dialogs_win.cpp` (`DialogProc` now returns 0 at the end).
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 276/0 FAIL, app launches, portable rebuilt. NOT verified through the GUI: creating a sticker from a selection, adding from file, placing a saved sticker (scaling is nearest-neighbour).

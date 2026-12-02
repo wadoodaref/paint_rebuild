@@ -3440,9 +3440,80 @@ static bool SaveDocumentTo(const std::wstring& p) {
 
 static int g_armedSticker = -1;   // sticker waiting for a canvas click (-1 = none)
 
+// "My stickers": PNGs kept in %LOCALAPPDATA%\PaintRebuild\stickers. Armed index >= kUserStickerArm is one of them.
+constexpr int kUserStickerArm = 1000;
+constexpr int kUserStickerMax = 40;
+static std::vector<std::wstring> g_userStickers;
+
+static std::wstring UserStickerDir() {
+    wchar_t localAppData[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) == 0) return {};
+    std::wstring dir = std::wstring(localAppData) + L"\\PaintRebuild";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    dir += L"\\stickers";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+static void RefreshUserStickers() {
+    g_userStickers.clear();
+    const std::wstring dir = UserStickerDir();
+    if (dir.empty()) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*.png").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && static_cast<int>(g_userStickers.size()) < kUserStickerMax)
+            g_userStickers.push_back(dir + L"\\" + fd.cFileName);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(g_userStickers.begin(), g_userStickers.end());
+}
+
+static std::wstring UserStickerLabel(const std::wstring& path) {
+    size_t a = path.find_last_of(L'\\');
+    std::wstring n = a == std::wstring::npos ? path : path.substr(a + 1);
+    if (n.size() > 4) n.resize(n.size() - 4);
+    return n;
+}
+
+// Stores `src` (cropped to its non-transparent bounds) as the next user sticker.
+static bool SaveUserSticker(const Image& src) {
+    const std::wstring dir = UserStickerDir();
+    if (dir.empty()) return false;
+    int minX = src.width(), minY = src.height(), maxX = -1, maxY = -1;
+    for (int y = 0; y < src.height(); ++y)
+        for (int x = 0; x < src.width(); ++x)
+            if ((src.GetPixel(Point{x, y}).argb >> 24) != 0) { minX = std::min(minX, x); maxX = std::max(maxX, x); minY = std::min(minY, y); maxY = std::max(maxY, y); }
+    if (maxX < minX) return false;   // fully transparent: nothing to keep
+    Image out(Size{maxX - minX + 1, maxY - minY + 1});
+    for (int y = 0; y < out.height(); ++y)
+        for (int x = 0; x < out.width(); ++x) out.SetPixel(Point{x, y}, src.GetPixel(Point{minX + x, minY + y}));
+    for (int n = 1; n < 1000; ++n) {
+        wchar_t name[64];
+        swprintf(name, 64, L"\\My sticker %d.png", n);
+        const std::wstring path = dir + name;
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return SaveImageWic(out, path);
+    }
+    return false;
+}
+
 static void PlaceStickerAt(int index, Point center) {
     static const int divisor[3] = {5, 3, 2};   // small / medium / large share of the shorter side
     const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
+    if (index >= kUserStickerArm) {
+        const int ui = index - kUserStickerArm;
+        if (ui >= static_cast<int>(g_userStickers.size())) return;
+        std::unique_ptr<Image> pic = LoadImageFile(g_userStickers[ui]);
+        if (!pic || pic->width() <= 0 || pic->height() <= 0) return;
+        const int longer = std::max(pic->width(), pic->height());
+        const int w = std::max(1, pic->width() * side / longer), h = std::max(1, pic->height() * side / longer);
+        auto scaled = std::make_unique<Image>(Size{w, h});
+        for (int y = 0; y < h; ++y)   // nearest-neighbour keeps this dependency-free; stickers are small
+            for (int x = 0; x < w; ++x) scaled->SetPixel(Point{x, y}, pic->GetPixel(Point{x * pic->width() / w, y * pic->height() / h}));
+        StartFloatingPaste(std::move(scaled), Point{center.x - w / 2, center.y - h / 2});
+        return;
+    }
     if (auto st = RenderSticker(index, side))
         StartFloatingPaste(std::move(st), Point{center.x - side / 2, center.y - side / 2});
 }
@@ -3756,6 +3827,13 @@ void DoCommand(WORD id) {
     if (id == 830) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9540 + i, StickerName(i));
+        RefreshUserStickers();
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        for (size_t i = 0; i < g_userStickers.size(); ++i)
+            AppendMenuW(m, MF_STRING, 9700 + static_cast<UINT>(i), UserStickerLabel(g_userStickers[i]).c_str());
+        if (!g_userStickers.empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, 9690, L"Create sticker from selection");
+        AppendMenuW(m, MF_STRING, 9691, L"Add sticker from file...");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         static const wchar_t* const sizeNames[3] = {L"Small size", L"Medium size", L"Large size"};
         for (int i = 0; i < 3; ++i)
@@ -3764,7 +3842,41 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
-        else if (sel >= 9540 && sel < 9540 + kStickerCount) DoCommand(static_cast<WORD>(sel));
+        else if ((sel >= 9540 && sel < 9540 + kStickerCount) || sel == 9690 || sel == 9691 ||
+                 (sel >= 9700 && sel < 9700 + kUserStickerMax)) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 9700 && id < 9700 + kUserStickerMax) {     // my sticker: arm like the built-in ones
+        if (id - 9700 < static_cast<int>(g_userStickers.size())) g_armedSticker = kUserStickerArm + (id - 9700);
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 9690) {                                    // keep the selection as a reusable sticker
+        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+        const Rect r = (g.tool && HasActiveSelection() && !SelectionIsInverted()) ? g.tool->SelectionRect() : Rect{};
+        if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height()) {
+            MessageBoxW(g.hwnd, L"Select an area first, then choose Create sticker from selection.", L"PaintRebuild", MB_OK);
+            return;
+        }
+        Image piece(Size{r.w, r.h});
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) piece.SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
+        MessageBoxW(g.hwnd, SaveUserSticker(piece) ? L"Sticker saved to My stickers (Stickers menu)." : L"The sticker could not be saved.",
+                    L"PaintRebuild", MB_OK);
+        return;
+    }
+    if (id == 9691) {
+        wchar_t path[MAX_PATH] = {};
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = g.hwnd;
+        ofn.lpstrFile = path;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif\0All files\0*.*\0\0";
+        ofn.Flags = OFN_FILEMUSTEXIST;
+        if (!GetOpenFileNameW(&ofn)) return;
+        std::unique_ptr<Image> loaded = LoadImageFile(path);
+        if (!loaded || !SaveUserSticker(*loaded)) MessageBoxW(g.hwnd, L"The sticker could not be added.", L"PaintRebuild", MB_OK);
         return;
     }
     if (id >= 9540 && id < 9540 + kStickerCount) {      // dropdown pick: arm, the next canvas click places it

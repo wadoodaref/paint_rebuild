@@ -294,6 +294,7 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         default:
             return DefWindowProcW(hwnd, message, wParam, lParam);
     }
+    return 0;
 }
 
 bool RunModal(HWND owner, DialogKind kind, const wchar_t* title, int width, int height) {
