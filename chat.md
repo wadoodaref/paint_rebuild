@@ -2209,3 +2209,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change (`src/app/main.cpp`):** `SelectionAwareEffect()` wraps every registry effect (Grayscale, Sepia, Blur, Sketch, Oil paint, Remove background, ...) and the Adjust dialog result: with a rectangular selection (Selection tool, not inverted, inside the image) only the selected pixels are copied out, processed on their own and written back, so a blur does not pull in outside pixels; one undo step. Free-form / inverted selections and no selection still apply to the whole image. Adjust's live preview still shows the whole image; only the committed result is limited to the selection.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL (no new test: logic lives in the app layer). NOT verified through the GUI (select a rectangle, apply an effect, undo).
+
+## 2026-12-03 - Session 162 - Effects respect free-form and Magic Select masks
+
+**Request:** "Next feature".
+
+**Change (`src/app/main.cpp`):** `SelectionAwareEffect()` (session 161) now also handles Free-form and Magic Select selections: the bounding box is processed on its own and only pixels with `InSelection()` true are written back (mask captured up front). Inverted selections / no selection still apply to the whole image.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL (no new test; app-layer logic). NOT verified through the GUI (draw a free-form shape or Magic Select, apply an effect, undo).

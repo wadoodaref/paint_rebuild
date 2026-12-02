@@ -3565,23 +3565,34 @@ static void HandleLayerCommand(WORD id) {
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
-// Effects and Adjust act on a rectangular selection when there is one (the selected pixels are
-// processed on their own, so a blur does not bleed in from outside); otherwise on the whole image.
-// Free-form / inverted selections still apply to the whole image.
+// Effects and Adjust act on the selection when there is one: the selected bounding box is
+// processed on its own (so a blur does not bleed in from outside) and, for free-form / magic
+// selections, only pixels inside the mask are written back. Inverted selections and no selection
+// still apply to the whole image.
 static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image&)> fn) {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     Rect r{};
-    if (g.tool && HasActiveSelection() && !SelectionIsInverted() && g.toolKind == PaintToolKind::Selection)
+    if (g.tool && HasActiveSelection() && !SelectionIsInverted() &&
+        (g.toolKind == PaintToolKind::Selection || g.toolKind == PaintToolKind::FreeFormSelection ||
+         g.toolKind == PaintToolKind::MagicSelect))
         r = g.tool->SelectionRect();
     if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height())
         return fn;
-    return [fn, r](Image& image) {
+    std::vector<std::uint8_t> mask;   // empty = whole rectangle
+    if (g.tool->HasMask()) {
+        mask.assign(static_cast<std::size_t>(r.w) * r.h, 0);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) mask[static_cast<std::size_t>(y) * r.w + x] = g.tool->InSelection(Point{r.x + x, r.y + y}) ? 1 : 0;
+    }
+    return [fn, r, mask](Image& image) {
         Image piece(Size{r.w, r.h});
         for (int y = 0; y < r.h; ++y)
             for (int x = 0; x < r.w; ++x) piece.SetPixel(Point{x, y}, image.GetPixel(Point{r.x + x, r.y + y}));
         fn(piece);
         for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) image.SetPixel(Point{r.x + x, r.y + y}, piece.GetPixel(Point{x, y}));
+            for (int x = 0; x < r.w; ++x)
+                if (mask.empty() || mask[static_cast<std::size_t>(y) * r.w + x])
+                    image.SetPixel(Point{r.x + x, r.y + y}, piece.GetPixel(Point{x, y}));
     };
 }
 
