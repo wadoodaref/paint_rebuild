@@ -15,6 +15,7 @@
 #include "../core/clipboard.h"
 #include "../core/project.h"
 #include "../core/layer_doc.h"
+#include "../core/textures.h"
 #include "../core/shapes.h"
 #include "../core/color.h"
 #include "../core/event.h"
@@ -711,6 +712,41 @@ static void TestExifOrientation() {
     CHECK(JpegExifOrientation(L"does_not_exist.jpg") == 1);
 }
 
+static void TestStampsAndTextures() {
+    for (int i = 0; i < kTextureCount; ++i) {
+        auto t = MakeTexture(i);
+        CHECK(t && t->width() == 64 && t->height() == 64);
+    }
+    CHECK(MakeTexture(kTextureCount) == nullptr);
+    // Texture brush paints tile pixels anchored to the canvas.
+    auto img = Image::Create(Size{200, 200}, MakeColor(255, 255, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    ToolContext ctx(*img, stock, attrs);
+    ctx.stamp = MakeTexture(0);
+    auto brush = CreatePaintTool(ctx, PaintToolKind::TextureBrush, false);
+    CHECK(brush != nullptr);
+    brush->OnStylusDown(Point{50, 50});
+    brush->OnStylusMove(Point{120, 50});
+    brush->OnStylusUp(Point{120, 50});
+    CHECK(stock.CanUndo());
+    const Color painted = img->GetPixel(Point{80, 50});
+    const Color tile = ctx.stamp->GetPixel(Point{80 % 64, 50 % 64});
+    CHECK(Red(painted) == Red(tile) && Green(painted) == Green(tile));
+    CHECK(Red(img->GetPixel(Point{80, 150})) == 255);   // untouched far away
+    stock.Undo(*img);
+    CHECK(Red(img->GetPixel(Point{80, 50})) == 255);
+    // Picture stamp places spaced copies of a solid picture.
+    auto pic = std::make_shared<Image>(Size{8, 8}, MakeColor(10, 20, 30, 255));
+    ctx.stamp = pic;
+    auto stamp = CreatePaintTool(ctx, PaintToolKind::PictureStamp, false);
+    stamp->OnStylusDown(Point{40, 100});
+    stamp->OnStylusMove(Point{160, 100});
+    stamp->OnStylusUp(Point{160, 100});
+    CHECK(Red(img->GetPixel(Point{40, 100})) == 10);
+    CHECK(Red(img->GetPixel(Point{100, 100})) == 10 || Red(img->GetPixel(Point{95, 100})) == 10 || Red(img->GetPixel(Point{105, 100})) == 10);
+}
+
 static void TestLayerDoc() {
     using pr::LayerDoc;
     auto live = pr::Image::Create(pr::Size{4, 3}, pr::MakeColor(255, 0, 0, 255));   // base: red
@@ -879,6 +915,7 @@ int main() {
     TestExifOrientation();
     TestJpegMetadataKeep();
     TestLayerDoc();
+    TestStampsAndTextures();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

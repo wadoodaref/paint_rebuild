@@ -158,6 +158,79 @@ void CStrokeTool::OnStylusUp(const Point& p) {
     EndStroke(OperationKind::Stroke);
 }
 
+void StampTool::Place(const Point& p) {
+    const Image* src = context_.stamp.get();
+    if (!src || src->width() <= 0 || src->height() <= 0) return;
+    Image& dst = context_.image;
+    if (kind_ == PaintToolKind::TextureBrush) {
+        const int radius = std::max(10, static_cast<int>(thickness_) * 4);
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                const Point pt{p.x + dx, p.y + dy};
+                if (pt.x < 0 || pt.y < 0 || pt.x >= dst.width() || pt.y >= dst.height()) continue;
+                const int tx = ((pt.x % src->width()) + src->width()) % src->width();
+                const int ty = ((pt.y % src->height()) + src->height()) % src->height();
+                BlendPixel(dst, pt, src->GetPixel(Point{tx, ty}), opacity_);
+            }
+        }
+        return;
+    }
+    // Picture stamp: scale to fit a square of `side`, centred on p.
+    const int side = std::max(48, static_cast<int>(thickness_) * 16);
+    const double scale = static_cast<double>(side) / std::max(src->width(), src->height());
+    const int w = std::max(1, static_cast<int>(std::lround(src->width() * scale)));
+    const int h = std::max(1, static_cast<int>(std::lround(src->height() * scale)));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const Point pt{p.x - w / 2 + x, p.y - h / 2 + y};
+            if (pt.x < 0 || pt.y < 0 || pt.x >= dst.width() || pt.y >= dst.height()) continue;
+            const int sx = std::min(src->width() - 1, static_cast<int>(x / scale));
+            const int sy = std::min(src->height() - 1, static_cast<int>(y / scale));
+            BlendPixel(dst, pt, src->GetPixel(Point{sx, sy}), opacity_);
+        }
+    }
+}
+
+void StampTool::Walk(const Point& from, const Point& to) {
+    const double len = std::hypot(static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y));
+    if (kind_ == PaintToolKind::TextureBrush) {   // dense: a dab every 2 px keeps the stroke solid
+        const int steps = std::max(1, static_cast<int>(len / 2.0));
+        for (int i = 1; i <= steps; ++i)
+            Place(Point{from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps});
+        return;
+    }
+    const double spacing = std::max(8.0, std::max(48, static_cast<int>(thickness_) * 16) * 0.7);
+    if (len <= 0.0) return;
+    double pos = spacing - carry_;
+    while (pos <= len) {
+        const double t = pos / len;
+        Place(Point{static_cast<int>(std::lround(from.x + (to.x - from.x) * t)),
+                    static_cast<int>(std::lround(from.y + (to.y - from.y) * t))});
+        pos += spacing;
+    }
+    carry_ = len - (pos - spacing);
+}
+
+void StampTool::OnStylusDown(const Point& p) {
+    BeginStroke();
+    start_ = last_ = p;
+    carry_ = 0.0;
+    Place(p);
+}
+
+void StampTool::OnStylusMove(const Point& p) {
+    if (!drawing_) return;
+    Walk(last_, p);
+    last_ = p;
+}
+
+void StampTool::OnStylusUp(const Point& p) {
+    if (!drawing_) return;
+    if (p.x != last_.x || p.y != last_.y) Walk(last_, p);
+    EndStroke(OperationKind::Stroke);
+}
+
 namespace {
 int ColorDistance(Color a, Color b) {
     return std::abs(static_cast<int>(Red(a)) - static_cast<int>(Red(b))) +
@@ -668,6 +741,9 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
         case PaintToolKind::Marker:
         case PaintToolKind::Crayon:
             return std::make_unique<CStrokeTool>(context, kind, false, true, false);
+        case PaintToolKind::PictureStamp:
+        case PaintToolKind::TextureBrush:
+            return std::make_unique<StampTool>(context, kind);
         case PaintToolKind::Eraser:
             return std::make_unique<CStrokeTool>(context, kind, true, true, false);
         case PaintToolKind::FloodFill:
@@ -717,6 +793,8 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::NaturalPencil: return "Natural pencil";
         case PaintToolKind::SprayCan: return "Spray can";
         case PaintToolKind::PixelPen: return "Pixel pen";
+        case PaintToolKind::PictureStamp: return "Picture stamp";
+        case PaintToolKind::TextureBrush: return "Texture brush";
         case PaintToolKind::Eraser: return "Eraser";
         case PaintToolKind::FloodFill: return "Fill with color";
         case PaintToolKind::PickColor: return "Color picker";

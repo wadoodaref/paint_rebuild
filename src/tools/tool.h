@@ -28,6 +28,8 @@ enum class PaintToolKind {
     NaturalPencil,
     SprayCan,
     PixelPen,
+    PictureStamp,   // stamps a picture along the stroke
+    TextureBrush,   // paints through a tiling texture
     Eraser,
     FloodFill,
     PickColor,
@@ -52,6 +54,7 @@ struct ToolContext {
     CAttributeStore& attributes;
     Color foreground = palette::Black();
     Color background = palette::White();
+    std::shared_ptr<const Image> stamp;   // picture stamp / texture tile used by PictureStamp, TextureBrush
 
     ToolContext(Image& imageRef, COperationStock& stockRef, CAttributeStore& attributesRef,
                 Color foregroundColor = palette::Black(), Color backgroundColor = palette::White())
@@ -134,6 +137,21 @@ protected:
     bool airbrush_ = false;
     void Stamp(const Point& p);
     void DrawSegment(const Point& from, const Point& to);
+};
+
+// Picture stamp (spaced copies of an image along the stroke) and Texture brush (a round brush
+// that reveals a tiling texture, anchored to the canvas so strokes line up).
+class StampTool : public CPaintTool {
+public:
+    StampTool(ToolContext& context, PaintToolKind kind) : CPaintTool(context, kind) {}
+    void OnStylusDown(const Point& p) override;
+    void OnStylusMove(const Point& p) override;
+    void OnStylusUp(const Point& p) override;
+
+private:
+    void Place(const Point& p);
+    void Walk(const Point& from, const Point& to);
+    double carry_ = 0.0;   // distance since the last picture stamp
 };
 
 class FloodTool : public CPaintTool {

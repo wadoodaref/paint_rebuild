@@ -2149,3 +2149,14 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - `app/dialogs_win.cpp`: combo box (id 70), 7th scrollbar, taller dialog (400x370).
 
 **Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app: Adjust opened, Vintage chosen from the dropdown, strength lowered to 80: canvas shows the muted warm Vintage look (red/blue/white test image). Not covered: every preset visually, OK/undo through the GUI. Preset formulas are my own approximations of Paint 3D's look, not extracted from it.
+
+## 2026-12-02 - Session 155 - Texture brush and Picture stamps (Paint 3D 2D feature)
+
+**Request:** "Texture stamps".
+
+**Change:** Brushes dropdown gains a separator and
+- **Texture brush >** Bricks, Wood, Paper, Grass, Stone, Checker, Waves, Dots: a round brush that reveals a seamless 64x64 tile anchored to the canvas (strokes line up), honouring opacity.
+- **Picture stamp from file...** (any image) and **Picture stamp from selection**: spaced copies of the picture along the stroke (aspect kept, size follows the brush size, min 48 px).
+- `core/textures.*` (procedural tiles, my own patterns), `tools/tool.*` (`StampTool`, `PaintToolKind::PictureStamp/TextureBrush`, `ToolContext::stamp`), `app/main.cpp` (menu, commands 9600-9611, `g_stampImage`), selftest `TestStampsAndTextures`.
+
+**Verification:** build clean, `pr_selftest` 276 checks, 0 FAIL (16 new). Real app: five texture strokes (bricks, wood, grass, stone, waves) on a blank tab, and a picture stamp taken from a red/blue selection stamped along two strokes in another tab. Not covered: picture stamp from file (dialog), undo through the GUI, opacity slider on stamps.

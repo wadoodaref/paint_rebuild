@@ -27,6 +27,7 @@
 #include "../core/clipboard.h"
 #include "../core/codec.h"
 #include "../core/jpeg_lossless.h"
+#include "../core/textures.h"
 #include "../core/edit_recipe.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
@@ -214,6 +215,8 @@ bool g_shapeFilled = false;
 bool g_transparentSelection = false;
 bool g_transparentCanvas = false;
 int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
+std::shared_ptr<const Image> g_stampImage;   // picture stamp source / texture tile
+int g_stampTexture = -1;                     // procedural texture index, -1 = picture / selection
 int g_stickerSize = 1;  // 0 small, 1 medium, 2 large (fraction of the shorter canvas side)
 ShapeBrushStyle g_outlineStyle = ShapeBrushStyle::Color;
 ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
@@ -449,6 +452,7 @@ void RebuildTool() {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
                                               g.foreground, g.background);
+    g.context->stamp = g_stampImage;
     g.tool = g.toolKind == PaintToolKind::AutoShape
                  ? CreateAutoShapeTool(*g.context, g_shapeKind, g_shapeFilled)
                  : CreatePaintTool(*g.context, g.toolKind, g_shapeFilled);
@@ -1151,7 +1155,9 @@ CommandLayout BuildCommandLayout() {
                                   g.toolKind == PaintToolKind::Crayon ||
                                   g.toolKind == PaintToolKind::NaturalPencil ||
                                   g.toolKind == PaintToolKind::SprayCan ||
-                                  g.toolKind == PaintToolKind::PixelPen);
+                                  g.toolKind == PaintToolKind::PixelPen ||
+                                  g.toolKind == PaintToolKind::PictureStamp ||
+                                  g.toolKind == PaintToolKind::TextureBrush);
         const char* brushIcon = (g.toolKind == PaintToolKind::Airbrush) ? "airbrush.png"
                               : (g.toolKind == PaintToolKind::Calligraphic) ? "calligraphy.png"
                               : "brush.png";
@@ -3780,10 +3786,62 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::SprayCan ? MF_CHECKED : 0), 709, L"Spray can");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PixelPen ? MF_CHECKED : 0), 710, L"Pixel pen");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Watercolor ? MF_CHECKED : 0), 705, L"Watercolour");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        HMENU texMenu = CreatePopupMenu();
+        for (int i = 0; i < kTextureCount; ++i)
+            AppendMenuW(texMenu, MF_STRING | (g.toolKind == PaintToolKind::TextureBrush && g_stampTexture == i ? MF_CHECKED : 0),
+                        9600 + i, TextureName(i));
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(texMenu), L"Texture brush");
+        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PictureStamp ? MF_CHECKED : 0), 9610, L"Picture stamp from file...");
+        AppendMenuW(m, MF_STRING, 9611, L"Picture stamp from selection");
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 700) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 9600 && id < 9600 + kTextureCount) {
+        g_stampImage = MakeTexture(id - 9600);
+        g_stampTexture = id - 9600;
+        g.toolKind = PaintToolKind::TextureBrush;
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 9610) {
+        wchar_t path[MAX_PATH] = {};
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = g.hwnd;
+        ofn.lpstrFile = path;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif\0All files\0*.*\0\0";
+        ofn.Flags = OFN_FILEMUSTEXIST;
+        if (!GetOpenFileNameW(&ofn)) return;
+        std::unique_ptr<Image> loaded = LoadImageFile(path);
+        if (!loaded) { MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK); return; }
+        g_stampImage = std::shared_ptr<const Image>(std::move(loaded));
+        g_stampTexture = -1;
+        g.toolKind = PaintToolKind::PictureStamp;
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 9611) {
+        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+        const Rect r = (g.tool && HasActiveSelection() && !SelectionIsInverted()) ? g.tool->SelectionRect() : Rect{};
+        if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height()) {
+            MessageBoxW(g.hwnd, L"Select an area first, then choose Picture stamp from selection.", L"PaintRebuild", MB_OK);
+            return;
+        }
+        auto stamp = std::make_shared<Image>(Size{r.w, r.h});
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) stamp->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
+        g_stampImage = stamp;
+        g_stampTexture = -1;
+        g.toolKind = PaintToolKind::PictureStamp;
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
     if (id == 818) {
