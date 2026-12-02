@@ -736,6 +736,23 @@ static void TestStampsAndTextures() {
     CHECK(Red(img->GetPixel(Point{80, 150})) == 255);   // untouched far away
     stock.Undo(*img);
     CHECK(Red(img->GetPixel(Point{80, 50})) == 255);
+    // Fill tool with a texture repeats the tile across the filled region.
+    {
+        auto fimg = Image::Create(Size{150, 150}, MakeColor(255, 255, 255));
+        COperationStock fstock;
+        CAttributeStore fattrs;
+        ToolContext fctx(*fimg, fstock, fattrs);
+        fctx.fillTexture = MakeTexture(1);
+        auto fill = CreatePaintTool(fctx, PaintToolKind::FloodFill, false);
+        fill->OnStylusDown(Point{10, 10});
+        fill->OnStylusUp(Point{10, 10});
+        const Color a = fimg->GetPixel(Point{100, 70}), b = fctx.fillTexture->GetPixel(Point{100 % 64, 70 % 64});
+        CHECK(a.argb == b.argb);
+        const Color c = fimg->GetPixel(Point{149, 149}), d = fctx.fillTexture->GetPixel(Point{149 % 64, 149 % 64});
+        CHECK(c.argb == d.argb);
+        fstock.Undo(*fimg);
+        CHECK(Red(fimg->GetPixel(Point{100, 70})) == 255 && Green(fimg->GetPixel(Point{100, 70})) == 255);
+    }
     // Picture stamp places spaced copies of a solid picture.
     auto pic = std::make_shared<Image>(Size{8, 8}, MakeColor(10, 20, 30, 255));
     ctx.stamp = pic;

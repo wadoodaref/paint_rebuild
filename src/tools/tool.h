@@ -55,6 +55,7 @@ struct ToolContext {
     Color foreground = palette::Black();
     Color background = palette::White();
     std::shared_ptr<const Image> stamp;   // picture stamp / texture tile used by PictureStamp, TextureBrush
+    std::shared_ptr<const Image> fillTexture;   // when set, the Fill tool repeats this tile instead of the colour
 
     ToolContext(Image& imageRef, COperationStock& stockRef, CAttributeStore& attributesRef,
                 Color foregroundColor = palette::Black(), Color backgroundColor = palette::White())

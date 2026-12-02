@@ -245,8 +245,10 @@ void FloodTool::OnStylusDown(const Point& p) {
     BeginStroke();
     const Color target = context_.image.GetPixel(p);
     const Color replacement = context_.foreground;
+    const Image* tile = context_.fillTexture && context_.fillTexture->width() > 0 && context_.fillTexture->height() > 0
+                            ? context_.fillTexture.get() : nullptr;
     const int limit = static_cast<int>(std::lround(tolerance_));
-    if (ColorDistance(target, replacement) == 0) {
+    if (!tile && ColorDistance(target, replacement) == 0) {
         drawing_ = false;
         return;
     }
@@ -258,7 +260,7 @@ void FloodTool::OnStylusDown(const Point& p) {
     while (!pending.empty()) {
         const Point current = pending.front();
         pending.pop();
-        context_.image.SetPixel(current, replacement);
+        context_.image.SetPixel(current, tile ? tile->GetPixel(Point{current.x % tile->width(), current.y % tile->height()}) : replacement);
         const Point neighbours[4] = {
             Point{current.x + 1, current.y}, Point{current.x - 1, current.y},
             Point{current.x, current.y + 1}, Point{current.x, current.y - 1}};

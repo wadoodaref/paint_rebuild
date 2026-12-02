@@ -2177,3 +2177,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change (`src/app/main.cpp`):** Stickers dropdown gains a "My stickers" section plus **Create sticker from selection** and **Add sticker from file...**. Stickers are PNGs (cropped to their non-transparent bounds) in `%LOCALAPPDATA%\PaintRebuild\stickers`; picking one arms it like the built-in stickers (next canvas click places it as a floating selection, scaled to the Small/Medium/Large size). Also fixed the pre-existing C4715 warning in `dialogs_win.cpp` (`DialogProc` now returns 0 at the end).
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 276/0 FAIL, app launches, portable rebuilt. NOT verified through the GUI: creating a sticker from a selection, adding from file, placing a saved sticker (scaling is nearest-neighbour).
+
+## 2026-12-02 - Session 158 - Fill with texture (Paint 3D 2D feature)
+
+**Request:** "Yes, continue" (next Paint 3D 2D item).
+
+**Change:** Brushes dropdown gains **Fill with texture >** (the 8 procedural tiles). It selects the Fill tool with `ToolContext::fillTexture` set; the flood fill then paints the tile (anchored to the canvas, repeating every 64 px) instead of the colour. Choosing the Fill tool directly clears it back to a plain colour fill. Files: `tools/tool.*`, `app/main.cpp`, selftest.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 279/0 FAIL (3 new: tile pixels at two positions, undo restores). NOT verified through the GUI (menu pick and a real fill click).

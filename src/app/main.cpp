@@ -215,6 +215,7 @@ bool g_shapeFilled = false;
 bool g_transparentSelection = false;
 bool g_transparentCanvas = false;
 int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
+std::shared_ptr<const Image> g_fillTexture;   // Fill tool repeats this tile when set
 std::shared_ptr<const Image> g_stampImage;   // picture stamp source / texture tile
 int g_stampTexture = -1;                     // procedural texture index, -1 = picture / selection
 int g_stickerSize = 1;  // 0 small, 1 medium, 2 large (fraction of the shorter canvas side)
@@ -456,6 +457,7 @@ void RebuildTool() {
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
                                               g.foreground, g.background);
     g.context->stamp = g_stampImage;
+    g.context->fillTexture = g.toolKind == PaintToolKind::FloodFill ? g_fillTexture : nullptr;
     g.tool = g.toolKind == PaintToolKind::AutoShape
                  ? CreateAutoShapeTool(*g.context, g_shapeKind, g_shapeFilled)
                  : CreatePaintTool(*g.context, g.toolKind, g_shapeFilled);
@@ -3910,12 +3912,22 @@ void DoCommand(WORD id) {
             AppendMenuW(texMenu, MF_STRING | (g.toolKind == PaintToolKind::TextureBrush && g_stampTexture == i ? MF_CHECKED : 0),
                         9600 + i, TextureName(i));
         AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(texMenu), L"Texture brush");
+        HMENU fillMenu = CreatePopupMenu();
+        for (int i = 0; i < kTextureCount; ++i) AppendMenuW(fillMenu, MF_STRING, 9620 + i, TextureName(i));
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(fillMenu), L"Fill with texture");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PictureStamp ? MF_CHECKED : 0), 9610, L"Picture stamp from file...");
         AppendMenuW(m, MF_STRING, 9611, L"Picture stamp from selection");
         POINT pt; GetCursorPos(&pt);
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel >= 700) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 9620 && id < 9620 + kTextureCount) {       // flood fill that repeats a texture tile
+        g_fillTexture = MakeTexture(id - 9620);
+        g.toolKind = PaintToolKind::FloodFill;
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
     if (id >= 9600 && id < 9600 + kTextureCount) {
@@ -3970,6 +3982,7 @@ void DoCommand(WORD id) {
     }
     if (id >= 800 && id <= 817) {
         g.toolKind = kTools[id - 800];
+        g_fillTexture = nullptr;   // choosing the Fill tool directly means a plain colour fill
         RebuildTool();
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
