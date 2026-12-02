@@ -2128,3 +2128,14 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - `app/dialogs_win.*`: `ShowAdjustDialog` (scrollbar sliders, preview callback). `app/main.cpp`: command 410 uses it.
 
 **Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app driven with posted messages: dialog captured with Saturation -50, Temperature +30, Vignette 60; the canvas showed the muted red with dark vignette corners. Not covered: OK/Cancel/undo path through the GUI, Tint slider visually, layered documents.
+
+## 2026-12-02 - Session 153 - Rotate / Flip act on the selection (largest remaining Paint 3D 2D gap)
+
+**Request:** "proceed with biggest modules first". Audit: brushes, stickers, Magic Select, effects already ported; the largest missing piece was object-style transform of selected content (rotate/flip only ever hit the whole image).
+
+**Change (`src/app/main.cpp`, `src/core/image.*`):**
+- `TransformSelection()`: when a rectangular/free-form selection exists, Flip H/V, Rotate right/left/180 and Custom rotate lift the selection, transform it (rotation grows the box around its centre, corners take Color 2 / vanish with transparent selection), and leave it floating so it can still be moved; one undo step restores the image from before the transform (`SelectionDragState::undoBefore`).
+- `Image::RotateWithFill(radians, fill)` (Rotate now delegates to it) with exact pixel transposition for 90/180/270.
+- Not changed: with no selection everything behaves as before (whole image, lossless JPEG path).
+
+**Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app: 300x300 test image (red left half, blue top-right), Select All + Rotate right 90 -> red moved to the top, blue to bottom-right; Undo restored the original. Observed (pre-existing): Select All selects 299x299 of 300x300 (exclusive-end rectangle), so a 1 px edge stays untouched. Not covered: free-form selections, custom angles, flips through the GUI.

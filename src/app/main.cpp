@@ -263,6 +263,8 @@ struct SelectionDragState {
     Point start{};
     std::unique_ptr<Image> original;  // image before lift/paste
     std::unique_ptr<Image> content;   // lifted/pasted pixels
+    std::unique_ptr<Image> undoBefore; // when set: the image to undo to (rotate/flip of a selection)
+    const Image& UndoBeforeImage() const { return undoBefore ? *undoBefore : *original; }
 };
 SelectionDragState g_selDrag;
 
@@ -279,23 +281,25 @@ void ClearFloatingSelectionState() {
 
 void CommitFloatingSelection() {
     if (!g_selDrag.floatingPending || !g_selDrag.original) return;
-    auto before = std::make_unique<Image>(*g_selDrag.original);
+    auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
     auto after = std::make_unique<Image>(*g.image);
     g.stock.Commit(std::make_unique<SnapshotOperation>(OperationKind::FillRectangle, std::move(before), std::move(after)));
     g_selDrag.floatingPending = false;
     g_selDrag.active = false;
     g_selDrag.original.reset();
     g_selDrag.content.reset();
+    g_selDrag.undoBefore.reset();
     SetTitle();
 }
 
 void CancelFloatingSelection() {
     if (!g_selDrag.floatingPending || !g_selDrag.original) return;
-    *g.image = *g_selDrag.original;
+    *g.image = g_selDrag.UndoBeforeImage();
     g_selDrag.floatingPending = false;
     g_selDrag.active = false;
     g_selDrag.original.reset();
     g_selDrag.content.reset();
+    g_selDrag.undoBefore.reset();
     if (g.tool) g.tool->OnCancel();
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
@@ -326,6 +330,29 @@ bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0
     }
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
+    return true;
+}
+
+// Paint's Rotate/Flip act on the selection when there is one: the selected pixels are lifted,
+// transformed (rotation grows the box around its centre) and left floating, so they can still
+// be moved; one undo step restores the image from before the transform.
+bool TransformSelection(const std::function<void(Image&)>& transform) {
+    if (!g.tool || !HasActiveSelection() || SelectionIsInverted()) return false;
+    if (g.toolKind != PaintToolKind::Selection && g.toolKind != PaintToolKind::FreeFormSelection) return false;
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    const Rect sel = g.tool->SelectionRect();
+    if (sel.w <= 0 || sel.h <= 0 || sel.x < 0 || sel.y < 0 ||
+        sel.x + sel.w > g.image->width() || sel.y + sel.h > g.image->height()) return false;
+    auto content = std::make_unique<Image>(Size{sel.w, sel.h});
+    for (int sy = 0; sy < sel.h; ++sy)
+        for (int sx = 0; sx < sel.w; ++sx)
+            content->SetPixel(Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
+    transform(*content);
+    auto before = std::make_unique<Image>(*g.image);
+    g.image->FillRect(sel, g.background);
+    const Point origin{sel.x + sel.w / 2 - content->width() / 2, sel.y + sel.h / 2 - content->height() / 2};
+    if (!StartFloatingPaste(std::move(content), origin)) { *g.image = *before; return false; }
+    g_selDrag.undoBefore = std::move(before);
     return true;
 }
 
@@ -3667,9 +3694,11 @@ void DoCommand(WORD id) {
         int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
         DestroyMenu(m);
         if (sel == 9221) {
+            if (TransformSelection([](Image& i) { i.RotateWithFill(4.7123889803846899, g.background); })) return;
             if (!TryLosslessJpegTransform(270, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(4.7123889803846899); });
         } else if (sel == 9222) {
+            if (TransformSelection([](Image& i) { i.RotateWithFill(3.1415926535897932, g.background); })) return;
             if (!TryLosslessJpegTransform(180, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(3.1415926535897932); });
         }
@@ -4052,6 +4081,7 @@ void DoCommand(WORD id) {
             break;
         }
         case 401:
+            if (TransformSelection([](Image& i) { i.HorizontalFlip(); })) break;
             if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
@@ -4077,10 +4107,12 @@ void DoCommand(WORD id) {
             break;
         }
         case 402:
+            if (TransformSelection([](Image& i) { i.VerticalFlip(); })) break;
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
             break;
         case 403:
+            if (TransformSelection([](Image& i) { i.RotateWithFill(1.5707963267948966, g.background); })) break;
             if (!TryLosslessJpegTransform(90, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); });
             break;
@@ -4142,6 +4174,11 @@ void DoCommand(WORD id) {
             RotateCustomOptions options;
             if (!ShowRotateCustomDialog(g.hwnd, options)) break;
             const double radians = ToRadian(options.angleDegrees);
+            if (TransformSelection([&](Image& image) {
+                    if (options.flipHorizontal) image.HorizontalFlip();
+                    if (options.flipVertical) image.VerticalFlip();
+                    if (std::abs(options.angleDegrees) > 0.0001) image.RotateWithFill(radians, g.background);
+                })) break;
             WholeImageOperation(OperationKind::Rotate, [&](Image& image) {
                 if (options.flipHorizontal) image.HorizontalFlip();
                 if (options.flipVertical) image.VerticalFlip();
@@ -4703,14 +4740,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 const int dy = p.y - g_selDrag.start.y;
                 ApplySelectionDragPreview(dx, dy);
                 if (dx != 0 || dy != 0) {
-                    auto before = std::make_unique<Image>(*g_selDrag.original);
+                    auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
                     auto after = std::make_unique<Image>(*g.image);
                     g.stock.Commit(std::make_unique<SnapshotOperation>(
                         OperationKind::Selection, std::move(before), std::move(after)));
                     if (g.tool) g.tool->OnStylusUp(Point{g_selDrag.src.x + dx + g_selDrag.src.w - 1,
                                                         g_selDrag.src.y + dy + g_selDrag.src.h - 1});
                 } else if (g_selDrag.floatingPending) {
-                    auto before = std::make_unique<Image>(*g_selDrag.original);
+                    auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
                     auto after = std::make_unique<Image>(*g.image);
                     g.stock.Commit(std::make_unique<SnapshotOperation>(
                         OperationKind::FillRectangle, std::move(before), std::move(after)));
@@ -4719,6 +4756,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 g_selDrag.active = false;
                 g_selDrag.original.reset();
                 g_selDrag.content.reset();
+                g_selDrag.undoBefore.reset();
                 g.drawing = false;
                 ReleaseCapture();
                 SetTitle();

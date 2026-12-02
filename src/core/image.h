@@ -54,6 +54,7 @@ public:
     bool Resize(const Size& size, ResizeMode mode, ResizeDirection direction);
     bool ResizeCanvas(const Size& size, Color background);
     bool Rotate(double radians);
+    bool RotateWithFill(double radians, Color fill);   // uncovered corners get `fill`
     void HorizontalFlip();
     void VerticalFlip();
     bool HorizontalSkew(int degrees);

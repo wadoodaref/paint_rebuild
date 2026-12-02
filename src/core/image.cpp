@@ -161,9 +161,35 @@ bool Image::ResizeCanvas(const Size& newSize, Color background) {
     return true;
 }
 
-bool Image::Rotate(double radians) {
+bool Image::Rotate(double radians) { return RotateWithFill(radians, kCanvasBackground); }
+
+bool Image::RotateWithFill(double radians, Color fill) {
     if (size_.w <= 0 || size_.h <= 0) return false;
     touch();
+    // Exact pixel transposition for right angles (the generic path below can be 1-2 px short).
+    {
+        const double quarter = NormalizeAngle(radians) / 1.57079632679489661923;
+        const double nearest = std::round(quarter);
+        if (std::abs(quarter - nearest) < 1e-6) {
+            const int k = static_cast<int>(nearest) % 4;
+            if (k == 0) return true;
+            const int w = size_.w, h = size_.h;
+            const Size target = (k == 2) ? Size{w, h} : Size{h, w};
+            std::vector<std::uint32_t> out(static_cast<size_t>(target.w) * target.h);
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    int dx, dy;
+                    if (k == 1) { dx = h - 1 - y; dy = x; }
+                    else if (k == 2) { dx = w - 1 - x; dy = h - 1 - y; }
+                    else { dx = y; dy = w - 1 - x; }
+                    out[static_cast<size_t>(dy) * target.w + dx] = pixels_[static_cast<size_t>(y) * w + x];
+                }
+            }
+            size_ = target;
+            pixels_ = std::move(out);
+            return true;
+        }
+    }
     const auto geometry = ComputeRotatedDestinationSizeAndPoints(size_, radians);
     const Size target = geometry.first;
     if (target.w <= 0 || target.h <= 0) return false;
@@ -180,7 +206,7 @@ bool Image::Rotate(double radians) {
         minY = std::min<double>(minY, r.y);
     }
 
-    Image result(target, kCanvasBackground);
+    Image result(target, fill);
     const double c = std::cos(-radians);
     const double s = std::sin(-radians);
     for (int y = 0; y < target.h; ++y) {
