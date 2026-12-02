@@ -22,12 +22,14 @@ struct DialogState {
     double angleDegrees = 0.0;
     int dpiX = 96, dpiY = 96;
     int unitIndex = 0;  // 0 px, 1 inch, 2 cm
-    int adj[6] = {0, 0, 0, 0, 0, 0};   // Adjust: brightness, contrast, saturation, temperature, tint, vignette
+    int adj[7] = {0, 0, 0, 0, 0, 0, 100};   // Adjust: brightness, contrast, saturation, temperature, tint, vignette, filter strength
+    int filterIdx = 0;
     const std::function<void(const pr::ImageAdjust&)>* preview = nullptr;
 };
 
-const wchar_t* const kAdjustNames[6] = {L"Brightness", L"Contrast", L"Saturation",
-                                        L"Temperature", L"Tint", L"Vignette"};
+const wchar_t* const kAdjustNames[7] = {L"Brightness", L"Contrast", L"Saturation",
+                                        L"Temperature", L"Tint", L"Vignette", L"Filter strength"};
+int AdjustLow(int i) { return i >= 5 ? 0 : -100; }
 
 
 DialogState g_dialog;
@@ -36,6 +38,7 @@ pr::ImageAdjust CurrentAdjust() {
     pr::ImageAdjust a;
     a.brightness = g_dialog.adj[0]; a.contrast = g_dialog.adj[1]; a.saturation = g_dialog.adj[2];
     a.temperature = g_dialog.adj[3]; a.tint = g_dialog.adj[4]; a.vignette = g_dialog.adj[5];
+    a.filter = g_dialog.filterIdx; a.filterStrength = g_dialog.adj[6];
     return a;
 }
 
@@ -122,17 +125,25 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 if (g_dialog.values[2]) CheckDlgButton(hwnd, 20, BST_CHECKED);
                 if (g_dialog.values[3]) CheckDlgButton(hwnd, 21, BST_CHECKED);
             } else if (kind == DialogKind::Adjust) {
-                for (int i = 0; i < 6; ++i) {
-                    const int y = 16 + i * 32;
+                AddLabel(hwnd, L"Filter", 16, 18, 100);
+                HWND combo = AddControl(hwnd, L"ComboBox", nullptr, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL,
+                                        70, 120, 14, 200, 240);
+                if (combo) {
+                    for (int f = 0; f <= pr::kFilterCount; ++f)
+                        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(pr::FilterName(f)));
+                    SendMessageW(combo, CB_SETCURSEL, g_dialog.filterIdx, 0);
+                }
+                for (int i = 0; i < 7; ++i) {
+                    const int y = 52 + i * 30;
                     AddLabel(hwnd, kAdjustNames[i], 16, y + 2, 100);
                     AddControl(hwnd, L"ScrollBar", nullptr, SBS_HORZ | WS_TABSTOP, 40 + i, 120, y, 200, 18);
                     AddControl(hwnd, L"Static", L"0", SS_RIGHT, 50 + i, 330, y + 2, 40, 18);
-                    SCROLLINFO si{sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS, i == 5 ? 0 : -100, 100, 1,
+                    SCROLLINFO si{sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS, AdjustLow(i), 100, 1,
                                   g_dialog.adj[i], 0};
                     SetScrollInfo(GetDlgItem(hwnd, 40 + i), SB_CTL, &si, TRUE);
                     SetAdjustRow(hwnd, i);
                 }
-                AddControl(hwnd, L"Button", L"Reset", BS_PUSHBUTTON | WS_TABSTOP, 60, 16, 216, 80, 24);
+                AddControl(hwnd, L"Button", L"Reset", BS_PUSHBUTTON | WS_TABSTOP, 60, 16, 276, 80, 24);
             } else if (kind == DialogKind::BrightnessContrast) {
                 AddLabel(hwnd, L"Brightness (-100 to 100)", 16, 24, 170);
                 AddLabel(hwnd, L"Contrast (-100 to 100)", 16, 64, 170);
@@ -168,7 +179,7 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 swprintf(buffer, 64, L"%d", g_dialog.dpiY);
                 AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 13, 240, 150, 60, 20);
             }
-            const int buttonY = kind == DialogKind::Attributes ? 200 : kind == DialogKind::Adjust ? 216 : 160;
+            const int buttonY = kind == DialogKind::Attributes ? 200 : kind == DialogKind::Adjust ? 276 : 160;
             AddControl(hwnd, L"Button", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, IDOK,
                        (kind == DialogKind::FlipRotate ? 40 : kind == DialogKind::Adjust ? 210 : 120), buttonY, 80, 24);
             AddControl(hwnd, L"Button", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, IDCANCEL,
@@ -179,11 +190,11 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             if (g_dialog.kind != DialogKind::Adjust) break;
             const HWND bar = reinterpret_cast<HWND>(lParam);
             const int i = GetDlgCtrlID(bar) - 40;
-            if (i < 0 || i >= 6) break;
+            if (i < 0 || i >= 7) break;
             SCROLLINFO si{sizeof(si), SIF_ALL, 0, 0, 0, 0, 0};
             GetScrollInfo(bar, SB_CTL, &si);
             int pos = g_dialog.adj[i];
-            const int lo = i == 5 ? 0 : -100;
+            const int lo = AdjustLow(i);
             switch (LOWORD(wParam)) {
                 case SB_LINELEFT: pos -= 1; break;
                 case SB_LINERIGHT: pos += 1; break;
@@ -202,8 +213,15 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         case WM_COMMAND: {
             const WORD id = LOWORD(wParam);
             const WORD code = HIWORD(wParam);
+            if (id == 70 && code == CBN_SELCHANGE && g_dialog.kind == DialogKind::Adjust) {
+                g_dialog.filterIdx = static_cast<int>(SendDlgItemMessageW(hwnd, 70, CB_GETCURSEL, 0, 0));
+                if (g_dialog.preview) (*g_dialog.preview)(CurrentAdjust());
+                return 0;
+            }
             if (id == 60 && g_dialog.kind == DialogKind::Adjust) {
-                for (int i = 0; i < 6; ++i) { g_dialog.adj[i] = 0; SetAdjustRow(hwnd, i); }
+                for (int i = 0; i < 7; ++i) { g_dialog.adj[i] = i == 6 ? 100 : 0; SetAdjustRow(hwnd, i); }
+                g_dialog.filterIdx = 0;
+                SendDlgItemMessageW(hwnd, 70, CB_SETCURSEL, 0, 0);
                 if (g_dialog.preview) (*g_dialog.preview)(CurrentAdjust());
                 return 0;
             }
@@ -395,8 +413,9 @@ bool ShowAdjustDialog(HWND owner, pr::ImageAdjust& adjust,
     g_dialog.adj[0] = adjust.brightness; g_dialog.adj[1] = adjust.contrast;
     g_dialog.adj[2] = adjust.saturation; g_dialog.adj[3] = adjust.temperature;
     g_dialog.adj[4] = adjust.tint; g_dialog.adj[5] = adjust.vignette;
+    g_dialog.adj[6] = adjust.filterStrength; g_dialog.filterIdx = adjust.filter;
     g_dialog.preview = &preview;
-    const bool ok = RunModal(owner, DialogKind::Adjust, L"Adjust", 400, 300);
+    const bool ok = RunModal(owner, DialogKind::Adjust, L"Adjust", 400, 370);
     g_dialog.preview = nullptr;
     if (!ok) return false;
     adjust = CurrentAdjust();

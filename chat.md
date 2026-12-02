@@ -2139,3 +2139,13 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - Not changed: with no selection everything behaves as before (whole image, lossless JPEG path).
 
 **Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app: 300x300 test image (red left half, blue top-right), Select All + Rotate right 90 -> red moved to the top, blue to bottom-right; Undo restored the original. Observed (pre-existing): Select All selects 299x299 of 300x300 (exclusive-end rectangle), so a 1 px edge stays untouched. Not covered: free-form selections, custom angles, flips through the GUI.
+
+## 2026-12-02 - Session 154 - Filter presets in the Adjust dialog
+
+**Request:** "Filter presets" (next Paint 3D 2D module after selection transforms).
+
+**Change:** Image > Adjust now starts with a Filter dropdown (None, Mono, Noir, Sepia, Vivid, Warm, Cool, Fade, Vintage, Dramatic, Cyanotype, Rose, Invert) and a Filter strength slider (0-100 blend), previewed live together with the existing sliders; Reset clears both; OK is one undo step.
+- `core/image.*`: `ImageAdjust::filter/filterStrength`, `kFilterCount`, `FilterName()`, per-pixel `FilterPixel` run before the tone sliders inside `Image::Adjust`.
+- `app/dialogs_win.cpp`: combo box (id 70), 7th scrollbar, taller dialog (400x370).
+
+**Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app: Adjust opened, Vintage chosen from the dropdown, strength lowered to 80: canvas shows the muted warm Vintage look (red/blue/white test image). Not covered: every preset visually, OK/undo through the GUI. Preset formulas are my own approximations of Paint 3D's look, not extracted from it.

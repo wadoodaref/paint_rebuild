@@ -24,10 +24,15 @@ enum class ResizeDirection { Both, HorizontalOnly, VerticalOnly };
 // Paint 3D-style tone adjustments, each in [-100, 100] (vignette [0, 100]); 0 = unchanged.
 struct ImageAdjust {
     int brightness = 0, contrast = 0, saturation = 0, temperature = 0, tint = 0, vignette = 0;
+    int filter = 0;            // 0 = none, 1..kFilterCount = preset (see FilterName)
+    int filterStrength = 100;  // [0, 100] blend between original and filtered
     bool IsIdentity() const {
-        return !brightness && !contrast && !saturation && !temperature && !tint && !vignette;
+        return !brightness && !contrast && !saturation && !temperature && !tint && !vignette &&
+               (filter == 0 || filterStrength == 0);
     }
 };
+constexpr int kFilterCount = 12;
+const wchar_t* FilterName(int filter);   // 0 -> "None"
 
 class Image {
 public:

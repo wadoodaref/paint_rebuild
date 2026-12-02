@@ -332,6 +332,43 @@ void Image::AssignPixels(const Image& other) {
     touch();   // never reuse an older revision: the canvas cache is keyed on it
 }
 
+const wchar_t* FilterName(int f) {
+    static const wchar_t* const names[kFilterCount + 1] = {
+        L"None", L"Mono", L"Noir", L"Sepia", L"Vivid", L"Warm", L"Cool", L"Fade",
+        L"Vintage", L"Dramatic", L"Cyanotype", L"Rose", L"Invert"};
+    return (f >= 0 && f <= kFilterCount) ? names[f] : names[0];
+}
+
+namespace {
+void FilterPixel(int f, double& r, double& g, double& b) {
+    const auto gray = [&] { return 0.299 * r + 0.587 * g + 0.114 * b; };
+    const auto contrast = [&](double k) { r = (r - 128.0) * k + 128.0; g = (g - 128.0) * k + 128.0; b = (b - 128.0) * k + 128.0; };
+    const auto saturate = [&](double k) { const double y = gray(); r = y + (r - y) * k; g = y + (g - y) * k; b = y + (b - y) * k; };
+    const auto sepia = [&] {
+        const double nr = 0.393 * r + 0.769 * g + 0.189 * b;
+        const double ng = 0.349 * r + 0.686 * g + 0.168 * b;
+        const double nb = 0.272 * r + 0.534 * g + 0.131 * b;
+        r = nr; g = ng; b = nb;
+    };
+    switch (f) {
+        case 1: { const double y = gray(); r = g = b = y; break; }                         // Mono
+        case 2: { const double y = gray(); r = g = b = y; contrast(1.4); r -= 12; g -= 12; b -= 12; break; }  // Noir
+        case 3: sepia(); break;                                                              // Sepia
+        case 4: saturate(1.5); contrast(1.15); break;                                        // Vivid
+        case 5: r = r * 1.08 + 10; b = b * 0.9; break;                                       // Warm
+        case 6: r = r * 0.9; b = b * 1.1 + 10; break;                                        // Cool
+        case 7: r = r * 0.8 + 40; g = g * 0.8 + 40; b = b * 0.8 + 40; saturate(0.8); break;  // Fade
+        case 8: { const double r0 = r, g0 = g, b0 = b; sepia();
+                  r = (r + r0) * 0.5 * 0.85 + 30; g = (g + g0) * 0.5 * 0.85 + 30; b = (b + b0) * 0.5 * 0.85 + 30; break; }  // Vintage
+        case 9: contrast(1.35); saturate(0.7); break;                                        // Dramatic
+        case 10: { const double y = gray(); r = y * 0.55; g = y * 0.8 + 20; b = y + 30; break; }  // Cyanotype
+        case 11: r += 15; g -= 5; b += 10; saturate(1.1); break;                             // Rose
+        case 12: r = 255 - r; g = 255 - g; b = 255 - b; break;                               // Invert
+        default: break;
+    }
+}
+}  // namespace
+
 void Image::Adjust(const ImageAdjust& a) {
     if (a.IsIdentity() || size_.w <= 0 || size_.h <= 0) return;
     touch();
@@ -351,6 +388,13 @@ void Image::Adjust(const ImageAdjust& a) {
             std::uint32_t& pixel = pixels_[static_cast<size_t>(y) * size_.w + x];
             const Color px{pixel};
             double r = Red(px), g = Green(px), b = Blue(px);
+            if (a.filter > 0 && a.filterStrength > 0) {
+                const double r0 = r, g0 = g, b0 = b;
+                FilterPixel(a.filter, r, g, b);
+                r = std::max(0.0, std::min(255.0, r)); g = std::max(0.0, std::min(255.0, g)); b = std::max(0.0, std::min(255.0, b));
+                const double k = std::max(0, std::min(100, a.filterStrength)) / 100.0;
+                r = r0 + (r - r0) * k; g = g0 + (g - g0) * k; b = b0 + (b - b0) * k;
+            }
             if (tone) {
                 r = factor * (r - 128.0) + 128.0 + offset;
                 g = factor * (g - 128.0) + 128.0 + offset;
