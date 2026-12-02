@@ -2217,3 +2217,13 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change (`src/app/main.cpp`):** `SelectionAwareEffect()` (session 161) now also handles Free-form and Magic Select selections: the bounding box is processed on its own and only pixels with `InSelection()` true are written back (mask captured up front). Inverted selections / no selection still apply to the whole image.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL (no new test; app-layer logic). NOT verified through the GUI (draw a free-form shape or Magic Select, apply an effect, undo).
+
+## 2026-12-03 - Session 163 - GUI test of sessions 157-162, sticker list fix, coloured ribbon icons
+
+**Request:** "Test in GUI"; "why icons are not colored??"; "color the plain icons, try to get from sources".
+
+**GUI test (real app, driven with posted messages + PrintWindow):** Fill with texture (Wood) filled the blank canvas with the tile - OK. Rectangular selection + Grayscale changed only the selected box - OK. Texture swatch (Textures > Grass) placed as a floating selection - OK. Create sticker from selection saved `My sticker 1.png` (6672 bytes) - OK. Placing the saved sticker: **bug found** - the sticker list was only filled when the Stickers menu opened, so picking a sticker without opening it (e.g. command 9700) did nothing; fixed (`RefreshUserStickers()` when the list is empty); re-test placed the sticker on the canvas - OK. Not tested: free-form/Magic Select masked effects, Sketch/Oil paint/Remove background on a photo, Add sticker from file dialog, undo steps.
+
+**Icons:** the Select, Free-form select, Brushes, Text and Stickers (heart) icons are plain black/gray glyphs in Paint 11's own SVGs, in the real Paint 11 screenshots and in Paint 3D's ribbon (checked all three); no coloured source exists. They are now recoloured with Paint 11's own accent colours: new `tools/rea/make_icons_color.py` (run after make_icons_exact/hires) writes select/freeform/text in accent blue #005FB7, brush with a blue tip, and a new `heart_sticker` icon (pink #F6AEAC fill, red #D13438 outline) used by the Stickers button (the shape-gallery heart stays plain); the Layers glyph is drawn in accent blue (`icons.cpp`). Eraser/Fill/Pencil/Resize/Picker already had colour.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL; screenshot confirms the coloured Select/Crop/Brushes/Text/Stickers/Layers icons.

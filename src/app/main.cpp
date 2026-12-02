@@ -1175,7 +1175,7 @@ CommandLayout BuildCommandLayout() {
 
         // Stickers group (Paint 3D 2D feature): vector stickers pasted as a floating selection
         const int stickerLeft = x;
-        addBtn(x + 6, top + 4, 66, 72, 830, L"Stickers", "heart.png", false, true);
+        addBtn(x + 6, top + 4, 66, 72, 830, L"Stickers", "heart_sticker.png", false, true);
         x += 74;
         L.groups.push_back({L"Stickers", stickerLeft, x});
         x += 6;
@@ -3903,6 +3903,7 @@ void DoCommand(WORD id) {
         return;
     }
     if (id >= 9700 && id < 9700 + kUserStickerMax) {     // my sticker: arm like the built-in ones
+        if (g_userStickers.empty()) RefreshUserStickers();
         if (id - 9700 < static_cast<int>(g_userStickers.size())) g_armedSticker = kUserStickerArm + (id - 9700);
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;

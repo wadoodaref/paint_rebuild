@@ -155,7 +155,8 @@ bool DrawGlyphIcon(HDC hdc, const GlyphIcon& gi, int x, int y, int size) {
     if (!f) return false;
     HGDIOBJ old = SelectObject(hdc, f);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(150, 150, 150) : RGB(50, 50, 50));
+    const bool accent = gi.glyph == 0xE81E;   // Layers glyph uses Paint 11's accent blue like its other coloured icons
+    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(150, 150, 150) : accent ? RGB(0, 95, 183) : RGB(50, 50, 50));
     RECT r{x, y, x + size, y + size};
     wchar_t ch[2] = {gi.glyph, 0};
     DrawTextW(hdc, ch, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
