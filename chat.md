@@ -2243,3 +2243,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change:** the Brushes dropdown is now a custom popup (`src/app/brush_grid.cpp/.h`, `ShowBrushGrid`) laid out like Paint 3D's brush panel: a blue title that shows the hovered (else selected) brush name, the ten brushes as an icon grid in two rows of five (hover highlight, selected brush boxed), a separator, then text rows for Texture brush >, Fill with texture > (these open the texture submenu beside the row), Picture stamp from file... and from selection. Closes on a click outside, Esc, or a pick. Replaces the vertical menu and the session-164 menu-bitmap helpers in `main.cpp` (removed). Sizes follow `ui_theme::Px` (DPI). Fix during testing: the submenu arrow was mojibake (UTF-8 char in a wide literal); now `wchar_t{0x203A}`.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL. Real app: screen capture of the open dropdown shows the 5x2 icon grid, title, separator and the text rows with correct arrows; a posted click on the third grid cell closed the popup and selected a brush (Brushes button highlighted). Not verified: keyboard navigation (only Esc), submenu pick for Texture brush / Fill with texture through the new rows, popup position under the button (it opens at the mouse cursor), multi-monitor clamping. In scripted tests the popup closes at once unless the app is the foreground window (Windows foreground rules); real clicks do not have this problem.
+
+## 2026-12-03 - Session 166 - Brushes grid anchored under the Brushes button
+
+**Request:** "Anchor under button".
+
+**Change (`src/app/main.cpp`):** command 807 now looks up the Brushes button in `BuildCommandLayout()` and opens the grid at its bottom-left corner (client to screen); falls back to the mouse position if the button is not in the layout. `ShowBrushGrid` still clamps to the monitor work area.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL. Real app screen capture: the grid appears directly below the Brushes button, left edges aligned. Not tested: narrow-window layout where the button moves/collapses, monitor-edge clamping with the button near the screen bottom.

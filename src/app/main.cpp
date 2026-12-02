@@ -3966,7 +3966,14 @@ void DoCommand(WORD id) {
             case PaintToolKind::PixelPen: currentId = 710; break;
             default: break;
         }
-        POINT pt; GetCursorPos(&pt);
+        POINT pt; GetCursorPos(&pt);   // fallback when the button is not in the current layout
+        for (const auto& b : BuildCommandLayout().buttons) {   // anchor: just under the Brushes button
+            if (b.command != 807) continue;
+            POINT bl{b.rect.left, b.rect.bottom};
+            ClientToScreen(g.hwnd, &bl);
+            pt = bl;
+            break;
+        }
         POINT anchor{pt};
         int sel = ShowBrushGrid(g.hwnd, pt, currentId, &anchor);
         if (sel == kBrushGridTextureBrush || sel == kBrushGridTextureFill) {
