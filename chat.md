@@ -2106,3 +2106,15 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - `src/app/main.cpp`: Layers ribbon group + View > Layers panel; canvas and View mode draw the composite; geometry ops (crop/resize/rotate/flip/skew/canvas size) apply to every layer; Save/Save As write the flattened visible layers, or all layers as `.prproj` (Save As filter "Paint project (layers)", Open reads it); Copy merged / wallpaper / print use the flattened image; dirty flag covers layer edits.
 - Limitation: undo history is cleared by layer structure edits and by geometry ops on multi-layer documents (snapshots are per image).
 - `selftest`: TestLayerDoc; 260 checks, 0 FAIL. Window-only capture: panel with 3 layers, eye/hidden states, ribbon button active.
+
+## 2026-12-02 - Session 151 - Open-image tabs below the ribbon
+
+**Request:** "paint rebuild is main project, pull, read .md files and proceed, next step add tabs of open pics below ribbon same way of pdf xchange rebuild project".
+
+**Change (`src/app/main.cpp`):**
+- Document tab strip directly below the command bar (`DocTabTop()`, `kDocTabHeight`), styled like the ribbon tab bar: darker flat strip, raised active tab merged into the workspace, bordered hover box on other tabs, x close button (active/hover tab, own hover box), + button for a new blank tab, `*` prefix when a tab is modified. Layout like PDF-XChange's document tabs.
+- The active document still lives in `g` / `g_layers` / `g_ll` (no tool or operation changed); other open images are parked in a `DocSlot` (image, undo stock, layers, dirty flag, path, zoom, scroll, folder list, lossless context). `SwitchToDoc` commits any floating selection/text then swaps.
+- New / Open / Recent / drag-drop / `+` open in a new tab (an untouched Untitled tab is reused; an already-open file just activates its tab). Page browse (PgUp/PgDn) still replaces the image in its tab. Close tab prompts to save if dirty; closing the last tab leaves a blank Untitled. Window close prompts for every modified tab. Ctrl+Tab / Ctrl+Shift+Tab switch, Ctrl+F4 closes the tab.
+- `src/core/jpeg_lossless.cpp`: `std::ifstream/ofstream` now take `std::filesystem::path` (MinGW build repair; this PC has no MSVC).
+
+**Verification:** MinGW build clean of new warnings; `pr_selftest` 260 checks, 0 FAIL. Real app driven with posted messages and `PrintWindow`: opened imgA.png, New tab -> 2 tabs (screenshot confirms strip, active tab, x, +); click tab A -> title switched to imgA, click Untitled -> switched back, x on active Untitled -> closed and returned to imgA. Not covered: dirty-tab prompt flow, drag-drop, Ctrl+Tab through the GUI, autorecovery (still snapshots only the active tab).

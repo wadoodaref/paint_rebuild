@@ -59,6 +59,7 @@ namespace {
 #define kRibbonTabHeight (ui_theme::Px(30))
 #define kRibbonChromeHeight (kMenuBarHeight + kRibbonTabHeight)
 #define kStatusHeight (ui_theme::Px(32))
+#define kDocTabHeight (ui_theme::Px(32))   // open-image tab strip below the ribbon
 constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/tolerance in ribbon
 #define kRulerSize (ui_theme::Px(20))
 
@@ -132,6 +133,12 @@ static const MenuIconItem kMenuSize5{"size.png", L"5px"};
 static const MenuIconItem kMenuSize8{"size.png", L"8px"};
 
 int CommandBarTop() { return kRibbonChromeHeight; }  // below custom menu + tabs
+// Open-image tab strip: directly below the command bar (ribbon), like PDF-XChange's document tabs.
+int DocTabTop() { return kRibbonChromeHeight + (g_commandBarVisible ? kCommandBarHeight : 0); }
+int g_activeDoc = 0;
+void DrawDocTabs(HDC hdc);
+bool HandleDocTabClick(int x, int y);
+bool UpdateDocTabHover(int x, int y);
 
 int g_activeColorSlot = 1;  // 1 = Color 1 (foreground), 2 = Color 2 (background)
 int g_hoverCmd = 0;
@@ -511,7 +518,7 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
 }
 
 int CommandBarHeight() {
-    return kRibbonChromeHeight + (g_commandBarVisible ? kCommandBarHeight : 0);
+    return DocTabTop() + kDocTabHeight;
 }
 int StatusBarHeight() { return g_statusBarVisible ? kStatusHeight : 0; }
 
@@ -1984,6 +1991,7 @@ void Paint(HWND hwnd) {
     DrawRuler(mem, canvas);
     DrawRibbonTabs(mem);
     DrawCommandBar(mem);
+    DrawDocTabs(mem);
     DrawLeftPanel(mem);
     DrawStatus(mem);
     BitBlt(hdc, 0, 0, client.right, client.bottom, mem, 0, 0, SRCCOPY);
@@ -2565,6 +2573,11 @@ static void RebuildFolderFileList(const std::wstring& currentPath) {
 }
 
 bool PromptSaveIfDirty();
+bool OpenInTab(const std::wstring& p);
+void NewDocTab();
+bool PromptSaveAllTabs();
+void SwitchDocRelative(int delta);
+void CloseDocTab(int index);
 static void AddRecentFile(const std::wstring& path);
 bool OpenDocumentPath(const std::wstring& p);
 static bool IsProjectPath(const std::wstring& p);
@@ -2669,6 +2682,337 @@ bool PromptSaveIfDirty() {
     if (floatingDirty) CancelFloatingSelection();
     FinishTextEditor(false);      // "Don't save": discard pending text too
     return true;
+}
+
+// ---- Open-image tabs ----------------------------------------------------
+// The active document lives in `g` / g_layers / g_ll exactly as before (so no tool or
+// operation changed); the other open images are parked in a DocSlot. Switching swaps the two.
+struct DocSlot {
+    std::unique_ptr<Image> image;
+    COperationStock stock;
+    pr::LayerDoc layers;
+    bool layersDirty = false;
+    std::wstring filePath;
+    int zoom = 1, scrollX = 0, scrollY = 0;
+    std::vector<std::wstring> folderFiles;
+    int folderIndex = -1;
+    LosslessCtx ll;
+    RECT tabRc{}, closeRc{};
+};
+static std::vector<std::unique_ptr<DocSlot>> g_docs;   // g_docs[g_activeDoc] is an empty shell
+static int g_hoverDocTab = -1, g_hoverDocClose = -1;
+static bool g_hoverDocPlus = false;
+static RECT g_docPlusRc{};
+
+static void EnsureDocTabs() {
+    if (g_docs.empty()) { g_docs.push_back(std::make_unique<DocSlot>()); g_activeDoc = 0; }
+}
+
+static void CommitPendingEdits() {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    FinishTextEditor(true);
+}
+
+static void StashActive(DocSlot& s) {
+    s.image = std::move(g.image);
+    s.stock = std::move(g.stock);
+    g.stock.Clear();
+    s.layers = std::move(g_layers);
+    g_layers.Reset();
+    s.layersDirty = g_layersDirty;
+    g_layersDirty = false;
+    s.filePath = std::move(g.filePath);
+    g.filePath.clear();
+    s.zoom = g.zoom;
+    s.scrollX = g_scrollX;
+    s.scrollY = g_scrollY;
+    s.folderFiles = std::move(g.folderFiles);
+    g.folderFiles.clear();
+    s.folderIndex = g.folderIndex;
+    g.folderIndex = -1;
+    s.ll = std::move(g_ll);
+    g_ll = LosslessCtx{};
+    g_composite.reset();
+}
+
+static void ActivateFromSlot(DocSlot& s) {
+    g.image = std::move(s.image);
+    g.stock = std::move(s.stock);
+    s.stock.Clear();
+    g_layers = std::move(s.layers);
+    s.layers.Reset();
+    g_layersDirty = s.layersDirty;
+    g.filePath = std::move(s.filePath);
+    s.filePath.clear();
+    g.zoom = s.zoom;
+    g_scrollX = s.scrollX;
+    g_scrollY = s.scrollY;
+    g.folderFiles = std::move(s.folderFiles);
+    s.folderFiles.clear();
+    g.folderIndex = s.folderIndex;
+    g_ll = std::move(s.ll);
+    s.ll = LosslessCtx{};
+    g_composite.reset();
+    g.cursorX = g.cursorY = -1;
+    g.drawing = false;
+    RebuildTool();
+    UpdateThumbnailImage(g.image.get());
+    UpdatePrintPreviewImage(g.image.get());
+    RefreshLayersPanel();
+    ClampScroll();
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static bool DocSlotDirty(int i) {
+    if (i == g_activeDoc) return DocDirty();
+    return g_docs[static_cast<size_t>(i)]->stock.IsDirty() || g_docs[static_cast<size_t>(i)]->layersDirty;
+}
+
+static const std::wstring& DocSlotPath(int i) {
+    return i == g_activeDoc ? g.filePath : g_docs[static_cast<size_t>(i)]->filePath;
+}
+
+static void SwitchToDoc(int i) {
+    EnsureDocTabs();
+    if (i < 0 || i >= static_cast<int>(g_docs.size()) || i == g_activeDoc) return;
+    CommitPendingEdits();
+    StashActive(*g_docs[static_cast<size_t>(g_activeDoc)]);
+    g_activeDoc = i;
+    ActivateFromSlot(*g_docs[static_cast<size_t>(i)]);
+}
+
+void SwitchDocRelative(int delta) {
+    EnsureDocTabs();
+    const int n = static_cast<int>(g_docs.size());
+    if (n < 2) return;
+    SwitchToDoc(((g_activeDoc + delta) % n + n) % n);
+}
+
+// Opens a new empty tab (the previous document is parked); undone by AbortNewTab.
+static int BeginNewTab() {
+    EnsureDocTabs();
+    CommitPendingEdits();
+    const int prev = g_activeDoc;
+    StashActive(*g_docs[static_cast<size_t>(prev)]);
+    g_docs.push_back(std::make_unique<DocSlot>());
+    g_activeDoc = static_cast<int>(g_docs.size()) - 1;
+    return prev;
+}
+
+static void AbortNewTab(int prev) {
+    g_docs.pop_back();
+    g_activeDoc = prev;
+    ActivateFromSlot(*g_docs[static_cast<size_t>(prev)]);
+}
+
+void NewDocTab() {
+    BeginNewTab();
+    NewDocument(800, 600);
+    SetTitle();
+}
+
+static bool BlankActiveDoc() {
+    return g.image && g.filePath.empty() && !DocDirty() && !g_layers.Multi() &&
+           !g.stock.CanUndo() && !g.stock.CanRedo();
+}
+
+bool OpenInTab(const std::wstring& p) {
+    EnsureDocTabs();
+    for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+        if (!DocSlotPath(i).empty() && _wcsicmp(DocSlotPath(i).c_str(), p.c_str()) == 0) {
+            SwitchToDoc(i);
+            return true;
+        }
+    }
+    if (BlankActiveDoc()) return OpenDocumentPath(p);   // reuse the untouched Untitled tab
+    const int prev = BeginNewTab();
+    if (!OpenDocumentPath(p)) {
+        AbortNewTab(prev);
+        return false;
+    }
+    return true;
+}
+
+void CloseDocTab(int index) {
+    EnsureDocTabs();
+    if (index < 0 || index >= static_cast<int>(g_docs.size())) return;
+    if (index != g_activeDoc) SwitchToDoc(index);
+    if (!PromptSaveIfDirty()) return;
+    FinishTextEditor(false);
+    if (g_docs.size() == 1) {            // last tab: keep an empty Untitled one
+        g_ll = LosslessCtx{};
+        NewDocument(800, 600);
+        SetTitle();
+        return;
+    }
+    g_docs.erase(g_docs.begin() + index);
+    g_activeDoc = std::min(index, static_cast<int>(g_docs.size()) - 1);
+    g.image.reset();
+    ActivateFromSlot(*g_docs[static_cast<size_t>(g_activeDoc)]);
+}
+
+bool PromptSaveAllTabs() {
+    EnsureDocTabs();
+    for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+        if (i == g_activeDoc || DocSlotDirty(i)) {
+            if (i != g_activeDoc) SwitchToDoc(i);
+            if (!PromptSaveIfDirty()) return false;
+        }
+    }
+    return true;
+}
+
+static std::wstring DocTabTitle(int i) {
+    const std::wstring& path = DocSlotPath(i);
+    std::wstring name = path.empty() ? std::wstring(L"Untitled") : PathFileName(path);
+    return DocSlotDirty(i) ? L"* " + name : name;
+}
+
+static void LayoutDocTabs(int clientW) {
+    EnsureDocTabs();
+    const int top = DocTabTop();
+    const int plusW = ui_theme::Px(28);
+    const int n = static_cast<int>(g_docs.size());
+    const int maxW = ui_theme::Px(190), minW = ui_theme::Px(72);
+    const int avail = std::max(minW, clientW - ui_theme::Px(8) - plusW - ui_theme::Px(4));
+    const int tabW = std::max(minW, std::min(maxW, avail / std::max(1, n)));
+    int x = ui_theme::Px(4);
+    for (int i = 0; i < n; ++i) {
+        DocSlot& d = *g_docs[static_cast<size_t>(i)];
+        d.tabRc = RECT{x, top + ui_theme::Px(3), x + tabW, top + kDocTabHeight};
+        const int cs = ui_theme::Px(20);
+        const int cy = d.tabRc.top + (d.tabRc.bottom - d.tabRc.top - cs) / 2;
+        d.closeRc = RECT{d.tabRc.right - cs - ui_theme::Px(4), cy, d.tabRc.right - ui_theme::Px(4), cy + cs};
+        x += tabW + ui_theme::Px(2);
+    }
+    g_docPlusRc = RECT{x + ui_theme::Px(2), top + ui_theme::Px(5), x + ui_theme::Px(2) + plusW,
+                       top + kDocTabHeight - ui_theme::Px(2)};
+}
+
+void DrawDocTabs(HDC hdc) {
+    RECT client{};
+    GetClientRect(g.hwnd, &client);
+    LayoutDocTabs(client.right);
+    const int top = DocTabTop();
+    // Flat strip a shade darker than the ribbon (same idea as the ribbon tab bar); the raised
+    // active tab merges into the workspace below.
+    {
+        HBRUSH sb = CreateSolidBrush(RGB(237, 237, 237));
+        RECT sr{0, top, client.right, top + kDocTabHeight};
+        FillRect(hdc, &sr, sb);
+        DeleteObject(sb);
+    }
+    HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
+    SetBkMode(hdc, TRANSPARENT);
+    auto hoverBox = [&](const RECT& r, int inset) {
+        HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
+        HPEN hp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
+        HGDIOBJ ohb = SelectObject(hdc, hb);
+        HGDIOBJ ohp = SelectObject(hdc, hp);
+        RoundRect(hdc, r.left + inset, r.top + inset, r.right - inset, r.bottom - inset, 6, 6);
+        SelectObject(hdc, ohp);
+        SelectObject(hdc, ohb);
+        DeleteObject(hp);
+        DeleteObject(hb);
+    };
+    RECT activeRc{0, 0, 0, 0};
+    for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+        const DocSlot& d = *g_docs[static_cast<size_t>(i)];
+        const bool active = i == g_activeDoc;
+        const bool hover = i == g_hoverDocTab;
+        if (active) {
+            activeRc = d.tabRc;
+            HBRUSH fb = CreateSolidBrush(ui_theme::kSurfaceTop);
+            RECT fr = d.tabRc;
+            FillRect(hdc, &fr, fb);
+            DeleteObject(fb);
+            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+            HGDIOBJ ob = SelectObject(hdc, bp);
+            MoveToEx(hdc, d.tabRc.left, d.tabRc.bottom, nullptr);
+            LineTo(hdc, d.tabRc.left, d.tabRc.top + 3);
+            LineTo(hdc, d.tabRc.left + 3, d.tabRc.top);
+            LineTo(hdc, d.tabRc.right - 4, d.tabRc.top);
+            LineTo(hdc, d.tabRc.right - 1, d.tabRc.top + 3);
+            LineTo(hdc, d.tabRc.right - 1, d.tabRc.bottom);
+            SelectObject(hdc, ob);
+            DeleteObject(bp);
+        } else if (hover) {
+            hoverBox(d.tabRc, 1);
+        }
+        const bool showClose = active || hover;
+        if (showClose) {
+            if (i == g_hoverDocClose) hoverBox(d.closeRc, 0);
+            SetTextColor(hdc, ui_theme::kTextPrimary);
+            RECT cr = d.closeRc;
+            DrawTextW(hdc, L"×", -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        RECT tr{d.tabRc.left + ui_theme::Px(10), d.tabRc.top,
+                (showClose ? d.closeRc.left : d.tabRc.right) - ui_theme::Px(4), d.tabRc.bottom};
+        SetTextColor(hdc, active ? ui_theme::kTitleText : ui_theme::kTextPrimary);
+        const std::wstring title = DocTabTitle(i);
+        DrawTextW(hdc, title.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
+    if (g_hoverDocPlus) hoverBox(g_docPlusRc, 0);
+    SetTextColor(hdc, ui_theme::kTextPrimary);
+    RECT plus = g_docPlusRc;
+    DrawTextW(hdc, L"+", -1, &plus, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // Baseline under the strip, open beneath the active tab.
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HGDIOBJ old = SelectObject(hdc, line);
+    const int by = top + kDocTabHeight - 1;
+    if (activeRc.right > activeRc.left) {
+        MoveToEx(hdc, 0, by, nullptr);
+        LineTo(hdc, activeRc.left + 1, by);
+        MoveToEx(hdc, activeRc.right - 1, by, nullptr);
+        LineTo(hdc, client.right, by);
+    } else {
+        MoveToEx(hdc, 0, by, nullptr);
+        LineTo(hdc, client.right, by);
+    }
+    SelectObject(hdc, old);
+    DeleteObject(line);
+    SelectObject(hdc, oldFont);
+}
+
+bool UpdateDocTabHover(int x, int y) {
+    EnsureDocTabs();
+    int tab = -1, close = -1;
+    bool plus = false;
+    if (y >= DocTabTop() && y < DocTabTop() + kDocTabHeight) {
+        for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+            const DocSlot& d = *g_docs[static_cast<size_t>(i)];
+            if (HitRect(d.tabRc, x, y)) {
+                tab = i;
+                if (HitRect(d.closeRc, x, y)) close = i;
+                break;
+            }
+        }
+        plus = HitRect(g_docPlusRc, x, y);
+    }
+    const bool changed = tab != g_hoverDocTab || close != g_hoverDocClose || plus != g_hoverDocPlus;
+    g_hoverDocTab = tab; g_hoverDocClose = close; g_hoverDocPlus = plus;
+    return changed;
+}
+
+bool HandleDocTabClick(int x, int y) {
+    if (y < DocTabTop() || y >= DocTabTop() + kDocTabHeight) return false;
+    EnsureDocTabs();
+    for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+        const DocSlot& d = *g_docs[static_cast<size_t>(i)];
+        if (!HitRect(d.tabRc, x, y)) continue;
+        const bool onClose = HitRect(d.closeRc, x, y);
+        if (onClose) CloseDocTab(i);
+        else SwitchToDoc(i);
+        g_hoverDocTab = g_hoverDocClose = -1;
+        InvalidateRect(g.hwnd, nullptr, FALSE);
+        return true;
+    }
+    if (HitRect(g_docPlusRc, x, y)) {
+        NewDocTab();
+        InvalidateRect(g.hwnd, nullptr, FALSE);
+    }
+    return true;   // clicks on the strip background are consumed
 }
 
 static std::wstring RecentFilesPath() {
@@ -2879,7 +3223,7 @@ void SelectFile(bool save) {
             MessageBoxW(g.hwnd, L"The image could not be saved.", L"PaintRebuild", MB_OK);
         }
     } else {
-        if (!OpenDocumentPath(path))
+        if (!OpenInTab(path))
             MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK);
     }
 }
@@ -3106,7 +3450,7 @@ void DoCommand(WORD id) {
     if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) {
         const int idx = static_cast<int>(id) - kRecentFileCmdBase;
         if (idx >= 0 && idx < static_cast<int>(g_recentFiles.size())) {
-            if (PromptSaveIfDirty()) OpenDocumentPath(g_recentFiles[idx]);
+            OpenInTab(g_recentFiles[idx]);
         }
         return;
     }
@@ -3438,10 +3782,10 @@ void DoCommand(WORD id) {
     }
     switch (id) {
         case 100:
-            if (PromptSaveIfDirty()) { NewDocument(800, 600); SetTitle(); }
+            NewDocTab();
             break;
         case 101:
-            if (PromptSaveIfDirty()) SelectFile(false);
+            SelectFile(false);
             break;
         case 102:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
@@ -4092,8 +4436,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_DROPFILES: {
             HDROP drop = reinterpret_cast<HDROP>(wParam);
             wchar_t path[MAX_PATH] = {};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) > 0 && PromptSaveIfDirty()) {
-                if (!OpenDocumentPath(path))
+            if (DragQueryFileW(drop, 0, path, MAX_PATH) > 0) {
+                if (!OpenInTab(path))
                     MessageBoxW(hwnd, L"The dropped file could not be opened.", L"PaintRebuild", MB_OK);
             }
             DragFinish(drop);
@@ -4121,6 +4465,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const int y = GET_Y_LPARAM(lParam);
             if (HandleStatusBarClick(x, y)) return 0;
             if (HandleRibbonTabClick(x, y)) return 0;
+            if (HandleDocTabClick(x, y)) return 0;
             if (HandleCommandBarClick(x, y, false)) return 0;
             if (HandleLeftPanelClick(x, y)) return 0;
             {
@@ -4254,6 +4599,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             UpdateHover(x, y);
+            if (UpdateDocTabHover(x, y)) InvalidateRect(hwnd, nullptr, FALSE);
             int newHoverMenu = -1;
             RECT menuClient{};
             GetClientRect(hwnd, &menuClient);
@@ -4468,6 +4814,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'G': DoCommand(304); return 0;
                     case 'I': DoCommand(400); return 0;
                     case 'N': DoCommand(100); return 0;
+                    case VK_TAB: SwitchDocRelative((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1); return 0;
+                    case VK_F4: CloseDocTab(g_activeDoc); return 0;
                     case 'O': DoCommand(101); return 0;
                     case 'E': DoCommand(404); return 0;
                     case 'L': DoCommand(311); return 0;
@@ -4564,7 +4912,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
         case WM_CLOSE:
-            if (!PromptSaveIfDirty()) return 0;
+            if (!PromptSaveAllTabs()) return 0;
             ClearAllRecovery();
             KillTimer(hwnd, 7001);
             DestroyWindow(hwnd);

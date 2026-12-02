@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <utility>
 #include <vector>
@@ -12,7 +13,7 @@ namespace pr {
 namespace {
 
 bool ReadFile(const std::wstring& path, std::vector<std::uint8_t>& out) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(std::filesystem::path(path), std::ios::binary);
     if (!f) return false;
     f.seekg(0, std::ios::end);
     const auto len = f.tellg();
@@ -23,7 +24,7 @@ bool ReadFile(const std::wstring& path, std::vector<std::uint8_t>& out) {
 }
 
 bool WriteFile(const std::wstring& path, const std::vector<std::uint8_t>& data) {
-    std::ofstream f(path, std::ios::binary);
+    std::ofstream f(std::filesystem::path(path), std::ios::binary);
     if (!f) return false;
     f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
     return static_cast<bool>(f);
@@ -1335,7 +1336,7 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
 }
 
 int JpegExifOrientation(const std::wstring& path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(std::filesystem::path(path), std::ios::binary);
     if (!f) return 1;
     std::vector<std::uint8_t> b(262144);
     f.read(reinterpret_cast<char*>(b.data()), static_cast<std::streamsize>(b.size()));
