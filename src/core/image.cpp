@@ -299,6 +299,60 @@ void Image::AdjustBrightnessContrast(int brightness, int contrast) {
     }
 }
 
+void Image::AssignPixels(const Image& other) {
+    size_ = other.size_;
+    pixels_ = other.pixels_;
+    hasAlpha_ = other.hasAlpha_;
+    touch();   // never reuse an older revision: the canvas cache is keyed on it
+}
+
+void Image::Adjust(const ImageAdjust& a) {
+    if (a.IsIdentity() || size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const auto clampi = [](int v, int lo, int hi) { return std::max(lo, std::min(hi, v)); };
+    const int c = clampi(a.contrast, -100, 100);
+    const double factor = (259.0 * (c + 255.0)) / (255.0 * (259.0 - c));
+    const double offset = clampi(a.brightness, -100, 100) * 2.55;
+    const double sat = 1.0 + clampi(a.saturation, -100, 100) / 100.0;
+    const double warm = clampi(a.temperature, -100, 100) * 0.4;   // + = warmer (red up, blue down)
+    const double tintG = clampi(a.tint, -100, 100) * 0.4;         // + = magenta (green down)
+    const double vig = clampi(a.vignette, 0, 100) / 100.0;
+    const double cx = (size_.w - 1) / 2.0, cy = (size_.h - 1) / 2.0;
+    const double maxD = std::sqrt(cx * cx + cy * cy);
+    const bool tone = a.brightness || a.contrast;
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            std::uint32_t& pixel = pixels_[static_cast<size_t>(y) * size_.w + x];
+            const Color px{pixel};
+            double r = Red(px), g = Green(px), b = Blue(px);
+            if (tone) {
+                r = factor * (r - 128.0) + 128.0 + offset;
+                g = factor * (g - 128.0) + 128.0 + offset;
+                b = factor * (b - 128.0) + 128.0 + offset;
+            }
+            if (a.saturation) {
+                const double gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                r = gray + (r - gray) * sat;
+                g = gray + (g - gray) * sat;
+                b = gray + (b - gray) * sat;
+            }
+            r += warm; b -= warm;
+            g -= tintG;
+            if (vig > 0.0) {
+                const double d = maxD > 0.0 ? std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) / maxD : 0.0;
+                double t = (d - 0.35) / 0.65;
+                t = std::max(0.0, std::min(1.0, t));
+                const double k = 1.0 - vig * t * t * (3.0 - 2.0 * t);
+                r *= k; g *= k; b *= k;
+            }
+            const auto q = [](double v) {
+                return static_cast<std::uint8_t>(std::max<long>(0, std::min<long>(255, std::lround(v))));
+            };
+            pixel = MakeColor(q(r), q(g), q(b), Alpha(px)).argb;
+        }
+    }
+}
+
 void Image::BoxBlur(int radius) {
     if (radius <= 0 || size_.w <= 0 || size_.h <= 0) return;
     touch();

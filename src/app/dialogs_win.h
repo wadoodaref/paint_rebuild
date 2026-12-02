@@ -3,6 +3,10 @@
 
 #include <windows.h>
 
+#include <functional>
+
+#include "../core/image.h"
+
 struct StretchSkewOptions {
     int horizontalPercent = 100;
     int verticalPercent = 100;
@@ -36,3 +40,8 @@ bool ShowAttributesDialog(HWND owner, int& width, int& height,
                           int& dpiX, int& dpiY, int& unitIndex);
 bool ShowRotateCustomDialog(HWND owner, RotateCustomOptions& options);
 bool ShowBrightnessContrastDialog(HWND owner, BrightnessContrastOptions& options);
+
+// Live-preview adjustment sliders (Brightness, Contrast, Saturation, Temperature, Tint,
+// Vignette). `preview` runs on every slider move; the caller restores/commits on return.
+bool ShowAdjustDialog(HWND owner, pr::ImageAdjust& adjust,
+                      const std::function<void(const pr::ImageAdjust&)>& preview);

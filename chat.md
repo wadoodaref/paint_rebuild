@@ -2118,3 +2118,13 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - `src/core/jpeg_lossless.cpp`: `std::ifstream/ofstream` now take `std::filesystem::path` (MinGW build repair; this PC has no MSVC).
 
 **Verification:** MinGW build clean of new warnings; `pr_selftest` 260 checks, 0 FAIL. Real app driven with posted messages and `PrintWindow`: opened imgA.png, New tab -> 2 tabs (screenshot confirms strip, active tab, x, +); click tab A -> title switched to imgA, click Untitled -> switched back, x on active Untitled -> closed and returned to imgA. Not covered: dirty-tab prompt flow, drag-drop, Ctrl+Tab through the GUI, autorecovery (still snapshots only the active tab).
+
+## 2026-12-02 - Session 152 - Adjust sliders with live preview (Paint 3D 2D feature)
+
+**Request:** "proceed with effects sliders" (then: "tell me of any ui change with screenshots").
+
+**Change:** Image > Adjust... (command 410, replaces the Brightness/Contrast text-box dialog) opens a slider dialog with Brightness, Contrast, Saturation, Temperature, Tint, Vignette and Reset. The canvas previews live while a slider moves; Cancel restores the exact pixels; OK commits one undo step.
+- `core/image.*`: `ImageAdjust`, `Image::Adjust` (brightness/contrast, saturation, temperature, tint, smoothstep vignette; alpha kept), `Image::AssignPixels` (keeps the revision increasing so the canvas cache never shows a stale preview).
+- `app/dialogs_win.*`: `ShowAdjustDialog` (scrollbar sliders, preview callback). `app/main.cpp`: command 410 uses it.
+
+**Verification:** build clean, `pr_selftest` 260/0 FAIL. Real app driven with posted messages: dialog captured with Saturation -50, Temperature +30, Vignette 60; the canvas showed the muted red with dark vignette corners. Not covered: OK/Cancel/undo path through the GUI, Tint slider visually, layered documents.

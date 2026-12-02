@@ -2233,7 +2233,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 400: return L"Invert colors";
         case 408: return L"Grayscale";
         case 409: return L"Sepia";
-        case 410: return L"Brightness / Contrast";
+        case 410: return L"Adjust";
         case 411: return L"Blur";
         case 412: return L"Sharpen";
         case 413: return L"Pixelate";
@@ -4056,12 +4056,23 @@ void DoCommand(WORD id) {
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
         case 410: {
-            BrightnessContrastOptions bc;
-            if (!ShowBrightnessContrastDialog(g.hwnd, bc)) break;
-            if (bc.brightness != 0 || bc.contrast != 0) {
-                WholeImageOperation(OperationKind::InvertColors, [bc](Image& i) {
-                    i.AdjustBrightnessContrast(bc.brightness, bc.contrast);
-                });
+            // Adjust: live preview on the canvas, restored exactly on Cancel, one undo step on OK.
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            FinishTextEditor(true);
+            const auto original = std::make_unique<Image>(*g.image);
+            ImageAdjust adj;
+            const auto preview = [&](const ImageAdjust& a) {
+                g.image->AssignPixels(*original);
+                g.image->Adjust(a);
+                InvalidateRect(g.hwnd, nullptr, FALSE);
+                UpdateWindow(g.hwnd);
+            };
+            const bool ok = ShowAdjustDialog(g.hwnd, adj, preview);
+            g.image->AssignPixels(*original);   // back to the untouched pixels either way
+            if (ok && !adj.IsIdentity()) {
+                WholeImageOperation(OperationKind::InvertColors, [adj](Image& i) { i.Adjust(adj); });
+            } else {
+                InvalidateRect(g.hwnd, nullptr, TRUE);
             }
             break;
         }
@@ -4387,7 +4398,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING | (g_mode == EditorMode::Advanced ? MF_CHECKED : 0), kCmdAdvancedMode, L"&Advanced mode");
             HMENU imageMenu = CreatePopupMenu();
             AppendMenuW(imageMenu, MF_STRING, 400, L"&Invert Colors");
-            AppendMenuW(imageMenu, MF_STRING, 410, L"&Brightness / Contrast...");
+            AppendMenuW(imageMenu, MF_STRING, 410, L"&Adjust (Brightness, Contrast, Saturation...)...");
             g_effectsMenu = CreatePopupMenu();
             RebuildEffectsMenu();
             AppendMenuW(imageMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(g_effectsMenu), L"&Effects");

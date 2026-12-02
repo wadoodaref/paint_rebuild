@@ -21,6 +21,14 @@ namespace pr {
 enum class ResizeMode { Nearest, Bilinear };
 enum class ResizeDirection { Both, HorizontalOnly, VerticalOnly };
 
+// Paint 3D-style tone adjustments, each in [-100, 100] (vignette [0, 100]); 0 = unchanged.
+struct ImageAdjust {
+    int brightness = 0, contrast = 0, saturation = 0, temperature = 0, tint = 0, vignette = 0;
+    bool IsIdentity() const {
+        return !brightness && !contrast && !saturation && !temperature && !tint && !vignette;
+    }
+};
+
 class Image {
 public:
     static std::unique_ptr<Image> Create(const Size& size);
@@ -54,6 +62,8 @@ public:
     void ToGrayscale();
     void ToSepia();
     void AdjustBrightnessContrast(int brightness, int contrast);
+    void Adjust(const ImageAdjust& a);           // brightness/contrast, saturation, temperature/tint, vignette
+    void AssignPixels(const Image& other);       // copy pixels + size, revision keeps increasing
     void BoxBlur(int radius = 1);
     void Sharpen();
     void Pixelate(int blockSize = 8);
