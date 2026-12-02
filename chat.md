@@ -2201,3 +2201,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change:** three new whole-image effects registered in the feature registry (Effects menu): **Sketch** (Standard; Sobel edges as dark pencil lines on white), **Oil paint** (Advanced; most-frequent-intensity-bucket filter, radius 3), **Remove background** (Standard; flood-fills from the image border over pixels within tolerance 60 of the top-left colour and makes them transparent; enclosed same-colour areas stay). Files: `core/image.*` (`Sketch`, `OilPaint`, `RemoveBackground`), `app/main.cpp` (ids 419-421), selftest.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL (6 new: cleared pixel count, transparent corner, opaque subject, enclosed hole kept, sketch flat area white, oil flat colour preserved). NOT verified through the GUI (menu entries, look on a real photo). Remove background is a colour-keyed cutout, not AI segmentation; it applies to the whole image, not the selection.
+
+## 2026-12-03 - Session 161 - Effects and Adjust act on the selection
+
+**Request:** "Next feature" (then "pull and read .md files then proceed": remote had no new commits, `interrupted.md` empty).
+
+**Change (`src/app/main.cpp`):** `SelectionAwareEffect()` wraps every registry effect (Grayscale, Sepia, Blur, Sketch, Oil paint, Remove background, ...) and the Adjust dialog result: with a rectangular selection (Selection tool, not inverted, inside the image) only the selected pixels are copied out, processed on their own and written back, so a blur does not pull in outside pixels; one undo step. Free-form / inverted selections and no selection still apply to the whole image. Adjust's live preview still shows the whole image; only the committed result is limited to the selection.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL (no new test: logic lives in the app layer). NOT verified through the GUI (select a rectangle, apply an effect, undo).

@@ -3565,12 +3565,32 @@ static void HandleLayerCommand(WORD id) {
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
+// Effects and Adjust act on a rectangular selection when there is one (the selected pixels are
+// processed on their own, so a blur does not bleed in from outside); otherwise on the whole image.
+// Free-form / inverted selections still apply to the whole image.
+static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image&)> fn) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    Rect r{};
+    if (g.tool && HasActiveSelection() && !SelectionIsInverted() && g.toolKind == PaintToolKind::Selection)
+        r = g.tool->SelectionRect();
+    if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height())
+        return fn;
+    return [fn, r](Image& image) {
+        Image piece(Size{r.w, r.h});
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) piece.SetPixel(Point{x, y}, image.GetPixel(Point{r.x + x, r.y + y}));
+        fn(piece);
+        for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) image.SetPixel(Point{r.x + x, r.y + y}, piece.GetPixel(Point{x, y}));
+    };
+}
+
 void DoCommand(WORD id) {
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
     if (const Feature* feature = g_features.Find(id)) {
         if (g_features.IsAvailable(id, g_mode) && feature->apply)
-            WholeImageOperation(OperationKind::InvertColors, feature->apply);
+            WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
         return;
     }
     if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) {
@@ -4315,7 +4335,7 @@ void DoCommand(WORD id) {
             const bool ok = ShowAdjustDialog(g.hwnd, adj, preview);
             g.image->AssignPixels(*original);   // back to the untouched pixels either way
             if (ok && !adj.IsIdentity()) {
-                WholeImageOperation(OperationKind::InvertColors, [adj](Image& i) { i.Adjust(adj); });
+                WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([adj](Image& i) { i.Adjust(adj); }));
             } else {
                 InvalidateRect(g.hwnd, nullptr, TRUE);
             }
