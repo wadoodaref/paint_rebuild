@@ -20,7 +20,6 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
-#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -39,6 +38,7 @@
 #include "layers_panel.h"
 #include "../core/layer_doc.h"
 #include "../core/project.h"
+#include "brush_grid.h"
 #include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
@@ -3566,47 +3566,6 @@ static void HandleLayerCommand(WORD id) {
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
-// Menu bitmaps from the icon cache (32-bit premultiplied ARGB DIB, cached per file name).
-static HBITMAP MenuIconBitmap(const char* fileName) {
-    static std::map<std::string, HBITMAP> cache;
-    auto it = cache.find(fileName);
-    if (it != cache.end()) return it->second;
-    HBITMAP bmp = nullptr;
-    if (const Image* icon = GetIcon(fileName)) {
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-        bi.bmiHeader.biWidth = icon->width();
-        bi.bmiHeader.biHeight = -icon->height();
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bmp && bits) {
-            auto* dst = static_cast<std::uint32_t*>(bits);
-            for (int y = 0; y < icon->height(); ++y)
-                for (int x = 0; x < icon->width(); ++x) {
-                    const std::uint32_t c = icon->GetPixel(Point{x, y}).argb;
-                    const std::uint32_t a = c >> 24;
-                    const std::uint32_t r = ((c >> 16) & 255) * a / 255, g2 = ((c >> 8) & 255) * a / 255, b = (c & 255) * a / 255;
-                    dst[static_cast<std::size_t>(y) * icon->width() + x] = (a << 24) | (r << 16) | (g2 << 8) | b;
-                }
-        }
-    }
-    cache[fileName] = bmp;
-    return bmp;
-}
-
-static void SetMenuItemIcon(HMENU menu, UINT id, const char* fileName, bool byPosition = false) {
-    if (HBITMAP bmp = MenuIconBitmap(fileName)) {
-        MENUITEMINFOW mi{};
-        mi.cbSize = sizeof(mi);
-        mi.fMask = MIIM_BITMAP;
-        mi.hbmpItem = bmp;
-        SetMenuItemInfoW(menu, id, byPosition ? TRUE : FALSE, &mi);
-    }
-}
-
 // Effects and Adjust act on the selection when there is one: the selected bounding box is
 // processed on its own (so a blur does not bleed in from outside) and, for free-form / magic
 // selections, only pixels inside the mask are written back. Inverted selections and no selection
@@ -3992,41 +3951,35 @@ void DoCommand(WORD id) {
         return;
     }
     if (id == 807) {
-        HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Brush ? MF_CHECKED : 0), 701, L"Brush");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Calligraphic ? MF_CHECKED : 0), 703, L"Calligraphy brush");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Airbrush ? MF_CHECKED : 0), 702, L"Airbrush");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::OilBrush ? MF_CHECKED : 0), 704, L"Oil brush");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Crayon ? MF_CHECKED : 0), 707, L"Crayon");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Marker ? MF_CHECKED : 0), 706, L"Marker");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::NaturalPencil ? MF_CHECKED : 0), 708, L"Natural pencil");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::SprayCan ? MF_CHECKED : 0), 709, L"Spray can");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PixelPen ? MF_CHECKED : 0), 710, L"Pixel pen");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Watercolor ? MF_CHECKED : 0), 705, L"Watercolour");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        HMENU texMenu = CreatePopupMenu();
-        for (int i = 0; i < kTextureCount; ++i)
-            AppendMenuW(texMenu, MF_STRING | (g.toolKind == PaintToolKind::TextureBrush && g_stampTexture == i ? MF_CHECKED : 0),
-                        9600 + i, TextureName(i));
-        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(texMenu), L"Texture brush");
-        HMENU fillMenu = CreatePopupMenu();
-        for (int i = 0; i < kTextureCount; ++i) AppendMenuW(fillMenu, MF_STRING, 9620 + i, TextureName(i));
-        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(fillMenu), L"Fill with texture");
-        AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::PictureStamp ? MF_CHECKED : 0), 9610, L"Picture stamp from file...");
-        AppendMenuW(m, MF_STRING, 9611, L"Picture stamp from selection");
-        SetMenuItemIcon(m, 701, "brush_24.png");
-        SetMenuItemIcon(m, 702, "airbrush_24.png");
-        SetMenuItemIcon(m, 703, "p3d_calligraphy_24.png");
-        SetMenuItemIcon(m, 704, "p3d_oil_24.png");
-        SetMenuItemIcon(m, 705, "p3d_watercolor_24.png");
-        SetMenuItemIcon(m, 706, "p3d_marker_24.png");
-        SetMenuItemIcon(m, 707, "p3d_crayon_24.png");
-        SetMenuItemIcon(m, 708, "p3d_pencil_24.png");
-        SetMenuItemIcon(m, 709, "p3d_spray_24.png");
-        SetMenuItemIcon(m, 710, "p3d_pixelpen_24.png");
+        // Brushes dropdown: icon grid in rows (Paint 3D style) + texture / stamp rows.
+        int currentId = 0;
+        switch (g.toolKind) {
+            case PaintToolKind::Brush: currentId = 701; break;
+            case PaintToolKind::Airbrush: currentId = 702; break;
+            case PaintToolKind::Calligraphic: currentId = 703; break;
+            case PaintToolKind::OilBrush: currentId = 704; break;
+            case PaintToolKind::Watercolor: currentId = 705; break;
+            case PaintToolKind::Marker: currentId = 706; break;
+            case PaintToolKind::Crayon: currentId = 707; break;
+            case PaintToolKind::NaturalPencil: currentId = 708; break;
+            case PaintToolKind::SprayCan: currentId = 709; break;
+            case PaintToolKind::PixelPen: currentId = 710; break;
+            default: break;
+        }
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
-        DestroyMenu(m);
+        POINT anchor{pt};
+        int sel = ShowBrushGrid(g.hwnd, pt, currentId, &anchor);
+        if (sel == kBrushGridTextureBrush || sel == kBrushGridTextureFill) {
+            HMENU sub = CreatePopupMenu();
+            for (int i = 0; i < kTextureCount; ++i) {
+                const bool checked = sel == kBrushGridTextureBrush && g.toolKind == PaintToolKind::TextureBrush && g_stampTexture == i;
+                AppendMenuW(sub, MF_STRING | (checked ? MF_CHECKED : 0),
+                            (sel == kBrushGridTextureBrush ? 9600 : 9620) + i, TextureName(i));
+            }
+            SetForegroundWindow(g.hwnd);
+            sel = TrackPopupMenuEx(sub, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, anchor.x, anchor.y, g.hwnd, nullptr);
+            DestroyMenu(sub);
+        }
         if (sel >= 700) DoCommand(static_cast<WORD>(sel));
         return;
     }
