@@ -256,6 +256,7 @@ bool g_textItalic = false;
 bool g_textUnderline = false;
 bool g_textStrikeOut = false;
 bool g_textOpaqueBackground = false;
+int g_textEffect = 0;  // 0 none, 1 outline, 2 shadow, 3 glow (drawn in Color 2)
 int g_textAlign = 0;  // 0 = left, 1 = center, 2 = right (TextToolbarViewModel)
 
 // Drag-inside-selection move state (Paint's move selection workflow).
@@ -381,6 +382,8 @@ pr::TextFormat CurrentTextFormat() {
     f.align = static_cast<pr::TextAlign>(g_textAlign);
     f.opaqueBackground = g_textOpaqueBackground;
     f.background = g.background;
+    f.effect = static_cast<pr::TextFormat::Effect>(g_textEffect);
+    f.effectColor = g.background;
     return f;
 }
 
@@ -1140,6 +1143,8 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 4, top + 60, 40, 24, 9330, L"Left", nullptr, g_textAlign == 0);
         addBtn(x + 50, top + 60, 40, 24, 9331, L"Center", nullptr, g_textAlign == 1);
         addBtn(x + 96, top + 60, 40, 24, 9332, L"Right", nullptr, g_textAlign == 2);
+        static const wchar_t* const effectLabels[] = {L"Effect: None", L"Effect: Outline", L"Effect: Shadow", L"Effect: Glow"};
+        addBtn(x + 142, top + 60, 152, 24, 9340, effectLabels[g_textEffect & 3], nullptr, g_textEffect != 0);
         x += 306;
         L.groups.push_back({L"Text", textLeft, x});
         x += 6;
@@ -2249,6 +2254,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9323: return L"Strikethrough";
         case 9324: return L"Background";
         case 9325: return L"Done";
+        case 9340: return L"Text effect (uses Color 2): none, outline, shadow, glow";
         case 9330: return L"Align left";
         case 9331: return L"Center";
         case 9332: return L"Align right";
@@ -4050,6 +4056,9 @@ void DoCommand(WORD id) {
             SetFocus(g.hwnd);
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
+        case 9340:
+            g_textEffect = (g_textEffect + 1) % 4;
+            InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 9330: case 9331: case 9332:
             g_textAlign = id - 9330;
             ApplyTextFormatToEditor();

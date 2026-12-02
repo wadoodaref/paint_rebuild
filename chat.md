@@ -2160,3 +2160,12 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 - `core/textures.*` (procedural tiles, my own patterns), `tools/tool.*` (`StampTool`, `PaintToolKind::PictureStamp/TextureBrush`, `ToolContext::stamp`), `app/main.cpp` (menu, commands 9600-9611, `g_stampImage`), selftest `TestStampsAndTextures`.
 
 **Verification:** build clean, `pr_selftest` 276 checks, 0 FAIL (16 new). Real app: five texture strokes (bricks, wood, grass, stone, waves) on a blank tab, and a picture stamp taken from a red/blue selection stamped along two strokes in another tab. Not covered: picture stamp from file (dialog), undo through the GUI, opacity slider on stamps.
+
+## 2026-12-02 - Session 156 - Text effects (outline / shadow / glow) and text render fix
+
+**Request:** "Text effects".
+
+**Change:** Text tab gains an "Effect: None/Outline/Shadow/Glow" cycle button (command 9340); the effect is drawn in Color 2 behind the text (`RenderEffectText` in `app/text_render.cpp`: coverage mask -> dilated outline, offset soft shadow, or blurred glow, then alpha-composited; opaque background still honoured). `TextFormat::effect/effectColor`.
+- **Bug fixed (pre-existing):** `RenderTextIntoImage` never selected its DIB section into the memory DC, so committed text could not appear; both the plain and effect paths now `SelectObject(section)` and `GdiFlush`.
+
+**Verification:** build clean, `pr_selftest` 276/0 FAIL. Real app: Outline text committed over the red area shows black text with a white outline. NOT verified: Shadow and Glow visually (my scripted clicks for the 2nd/3rd text did not open an editor), the plain no-effect text path after the fix, effect with opaque background.

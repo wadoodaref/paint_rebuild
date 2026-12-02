@@ -22,6 +22,10 @@ struct TextFormat {
     bool strikeOut = false;
     bool opaqueBackground = false;
     Color background = Color{};  // used only when opaqueBackground is true
+    // Paint 3D style text effects, drawn in effectColor (the app passes Color 2).
+    enum class Effect { None = 0, Outline = 1, Shadow = 2, Glow = 3 };
+    Effect effect = Effect::None;
+    Color effectColor = Color{};
 };
 
 bool RenderTextIntoImage(Image& image, const Point& at, const std::wstring& text,
