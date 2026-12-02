@@ -2227,3 +2227,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Icons:** the Select, Free-form select, Brushes, Text and Stickers (heart) icons are plain black/gray glyphs in Paint 11's own SVGs, in the real Paint 11 screenshots and in Paint 3D's ribbon (checked all three); no coloured source exists. They are now recoloured with Paint 11's own accent colours: new `tools/rea/make_icons_color.py` (run after make_icons_exact/hires) writes select/freeform/text in accent blue #005FB7, brush with a blue tip, and a new `heart_sticker` icon (pink #F6AEAC fill, red #D13438 outline) used by the Stickers button (the shape-gallery heart stays plain); the Layers glyph is drawn in accent blue (`icons.cpp`). Eraser/Fill/Pencil/Resize/Picker already had colour.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL; screenshot confirms the coloured Select/Crop/Brushes/Text/Stickers/Layers icons.
+
+## 2026-12-03 - Session 164 - Paint 3D brush icons in the Brushes menu
+
+**Request:** user pointed out that in Paint 3D only the ribbon icons are plain and the right sidebar icons are coloured.
+
+**Change:** captured Paint 3D's brush sidebar (real app, computer-use zoom of its 5x2 brush grid) and cut the ten coloured brush icons out with the new `tools/rea/make_icons_paint3d_brushes.py` (background removed by edge flood-fill) -> `assets/icons/p3d_<marker|calligraphy|oil|watercolor|pixelpen|pencil|eraser|crayon|spray|fill>[_24].png`. The Brushes dropdown now shows them as menu icons (`MenuIconBitmap`/`SetMenuItemIcon` in `main.cpp`, 32-bit premultiplied DIBs cached per file): Calligraphy, Oil, Watercolour, Marker, Crayon, Natural pencil, Spray can, Pixel pen; Brush and Airbrush keep the Paint 11 icons. Marker keeps Paint 3D's blue selected tile (its glyph is white). The ribbon recolour from session 163 was kept (Paint 3D's own ribbon is plain, so say if you want it plain again). Captured icons are ~40 px screenshots scaled to 24/32 px; `p3d_eraser`/`p3d_fill` are saved but not used yet.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL; real-app screen capture of the open Brushes dropdown shows the coloured icons next to each item.
