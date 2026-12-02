@@ -2185,3 +2185,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change:** Brushes dropdown gains **Fill with texture >** (the 8 procedural tiles). It selects the Fill tool with `ToolContext::fillTexture` set; the flood fill then paints the tile (anchored to the canvas, repeating every 64 px) instead of the colour. Choosing the Fill tool directly clears it back to a plain colour fill. Files: `tools/tool.*`, `app/main.cpp`, selftest.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 279/0 FAIL (3 new: tile pixels at two positions, undo restores). NOT verified through the GUI (menu pick and a real fill click).
+
+## 2026-12-03 - Session 159 - Texture swatches in Stickers (Paint 3D "Textures")
+
+**Request:** "Next feature".
+
+**Change (`src/app/main.cpp`):** Stickers dropdown gains a **Textures >** submenu (the 8 procedural tiles). Picking one arms a swatch; the next canvas click places a tiled square of that texture (sized by the Small/Medium/Large sticker setting) as a floating selection, movable/resizable and committed like any sticker. Armed index >= 2000 = texture swatch.
+
+**Verification:** build clean (0 warnings/errors), `pr_selftest` result above in the build output. UI wiring only, NOT verified through the GUI (menu pick, placement).

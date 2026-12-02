@@ -3444,6 +3444,7 @@ static int g_armedSticker = -1;   // sticker waiting for a canvas click (-1 = no
 
 // "My stickers": PNGs kept in %LOCALAPPDATA%\PaintRebuild\stickers. Armed index >= kUserStickerArm is one of them.
 constexpr int kUserStickerArm = 1000;
+constexpr int kTextureStickerArm = 2000;   // armed index >= this = texture swatch (Paint 3D "Textures" stickers)
 constexpr int kUserStickerMax = 40;
 static std::vector<std::wstring> g_userStickers;
 
@@ -3503,6 +3504,15 @@ static bool SaveUserSticker(const Image& src) {
 static void PlaceStickerAt(int index, Point center) {
     static const int divisor[3] = {5, 3, 2};   // small / medium / large share of the shorter side
     const int side = std::max(48, std::min(384, std::min(g.image->width(), g.image->height()) / divisor[g_stickerSize]));
+    if (index >= kTextureStickerArm) {
+        auto tile = MakeTexture(index - kTextureStickerArm);
+        if (!tile) return;
+        auto swatch = std::make_unique<Image>(Size{side, side});
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) swatch->SetPixel(Point{x, y}, tile->GetPixel(Point{x % tile->width(), y % tile->height()}));
+        StartFloatingPaste(std::move(swatch), Point{center.x - side / 2, center.y - side / 2});
+        return;
+    }
     if (index >= kUserStickerArm) {
         const int ui = index - kUserStickerArm;
         if (ui >= static_cast<int>(g_userStickers.size())) return;
@@ -3830,6 +3840,9 @@ void DoCommand(WORD id) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9540 + i, StickerName(i));
         RefreshUserStickers();
+        HMENU texSticker = CreatePopupMenu();
+        for (int i = 0; i < kTextureCount; ++i) AppendMenuW(texSticker, MF_STRING, 9750 + i, TextureName(i));
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(texSticker), L"Textures");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         for (size_t i = 0; i < g_userStickers.size(); ++i)
             AppendMenuW(m, MF_STRING, 9700 + static_cast<UINT>(i), UserStickerLabel(g_userStickers[i]).c_str());
@@ -3845,7 +3858,13 @@ void DoCommand(WORD id) {
         DestroyMenu(m);
         if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
         else if ((sel >= 9540 && sel < 9540 + kStickerCount) || sel == 9690 || sel == 9691 ||
-                 (sel >= 9700 && sel < 9700 + kUserStickerMax)) DoCommand(static_cast<WORD>(sel));
+                 (sel >= 9700 && sel < 9700 + kUserStickerMax) || (sel >= 9750 && sel < 9750 + kTextureCount))
+            DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 9750 && id < 9750 + kTextureCount) {       // texture swatch: arm like a sticker
+        g_armedSticker = kTextureStickerArm + (id - 9750);
+        InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
     if (id >= 9700 && id < 9700 + kUserStickerMax) {     // my sticker: arm like the built-in ones
