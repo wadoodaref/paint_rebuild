@@ -590,6 +590,90 @@ void Image::Emboss() {
     }
 }
 
+void Image::Sketch() {
+    if (size_.w <= 0 || size_.h <= 0) return;
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    auto lum = [&](int x, int y) {
+        x = std::max(0, std::min(size_.w - 1, x));
+        y = std::max(0, std::min(size_.h - 1, y));
+        const Color c{src[static_cast<std::size_t>(y) * size_.w + x]};
+        return (299 * Red(c) + 587 * Green(c) + 114 * Blue(c)) / 1000;
+    };
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            const int gx = lum(x + 1, y - 1) + 2 * lum(x + 1, y) + lum(x + 1, y + 1) -
+                           lum(x - 1, y - 1) - 2 * lum(x - 1, y) - lum(x - 1, y + 1);
+            const int gy = lum(x - 1, y + 1) + 2 * lum(x, y + 1) + lum(x + 1, y + 1) -
+                           lum(x - 1, y - 1) - 2 * lum(x, y - 1) - lum(x + 1, y - 1);
+            const int edge = std::min(255, (std::abs(gx) + std::abs(gy)) / 2);
+            const std::uint8_t v = static_cast<std::uint8_t>(255 - edge);
+            const Color c{src[static_cast<std::size_t>(y) * size_.w + x]};
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] = MakeColor(v, v, v, Alpha(c)).argb;
+        }
+    }
+}
+
+void Image::OilPaint(int radius) {
+    if (size_.w <= 0 || size_.h <= 0) return;
+    radius = std::max(1, std::min(8, radius));
+    touch();
+    const std::vector<std::uint32_t> src = pixels_;
+    constexpr int kLevels = 20;
+    for (int y = 0; y < size_.h; ++y) {
+        for (int x = 0; x < size_.w; ++x) {
+            int count[kLevels] = {};
+            int sr[kLevels] = {}, sg[kLevels] = {}, sb[kLevels] = {};
+            for (int dy = -radius; dy <= radius; ++dy) {
+                const int yy = std::max(0, std::min(size_.h - 1, y + dy));
+                for (int dx = -radius; dx <= radius; ++dx) {
+                    const int xx = std::max(0, std::min(size_.w - 1, x + dx));
+                    const Color c{src[static_cast<std::size_t>(yy) * size_.w + xx]};
+                    const int level = ((299 * Red(c) + 587 * Green(c) + 114 * Blue(c)) / 1000) * (kLevels - 1) / 255;
+                    ++count[level]; sr[level] += Red(c); sg[level] += Green(c); sb[level] += Blue(c);
+                }
+            }
+            int best = 0;
+            for (int i = 1; i < kLevels; ++i) if (count[i] > count[best]) best = i;
+            const Color orig{src[static_cast<std::size_t>(y) * size_.w + x]};
+            pixels_[static_cast<std::size_t>(y) * size_.w + x] =
+                MakeColor(static_cast<std::uint8_t>(sr[best] / count[best]), static_cast<std::uint8_t>(sg[best] / count[best]),
+                          static_cast<std::uint8_t>(sb[best] / count[best]), Alpha(orig)).argb;
+        }
+    }
+}
+
+int Image::RemoveBackground(int tolerance) {
+    if (size_.w <= 0 || size_.h <= 0) return 0;
+    const Color key = GetPixel(Point{0, 0});
+    auto dist = [&](Color a) {
+        return std::abs(static_cast<int>(Red(a)) - Red(key)) + std::abs(static_cast<int>(Green(a)) - Green(key)) +
+               std::abs(static_cast<int>(Blue(a)) - Blue(key));
+    };
+    std::vector<std::uint8_t> seen(static_cast<std::size_t>(size_.w) * size_.h, 0);
+    std::vector<Point> stack;
+    auto push = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= size_.w || y >= size_.h) return;
+        const std::size_t i = static_cast<std::size_t>(y) * size_.w + x;
+        if (seen[i]) return;
+        if (dist(Color{pixels_[i]}) > tolerance) return;
+        seen[i] = 1;
+        stack.push_back(Point{x, y});
+    };
+    for (int x = 0; x < size_.w; ++x) { push(x, 0); push(x, size_.h - 1); }
+    for (int y = 0; y < size_.h; ++y) { push(0, y); push(size_.w - 1, y); }
+    int cleared = 0;
+    while (!stack.empty()) {
+        const Point p = stack.back();
+        stack.pop_back();
+        pixels_[static_cast<std::size_t>(p.y) * size_.w + p.x] = MakeColor(0, 0, 0, 0).argb;
+        ++cleared;
+        push(p.x + 1, p.y); push(p.x - 1, p.y); push(p.x, p.y + 1); push(p.x, p.y - 1);
+    }
+    if (cleared > 0) { touch(); RecomputeAlphaFlag(); }
+    return cleared;
+}
+
 void Image::Threshold(int level) {
     level = std::max(0, std::min(255, level));
     touch();

@@ -753,6 +753,23 @@ static void TestStampsAndTextures() {
         fstock.Undo(*fimg);
         CHECK(Red(fimg->GetPixel(Point{100, 70})) == 255 && Green(fimg->GetPixel(Point{100, 70})) == 255);
     }
+    // Remove background clears the border-connected corner colour only.
+    {
+        auto bg = Image::Create(Size{40, 40}, MakeColor(250, 250, 250));
+        for (int y = 10; y < 30; ++y) for (int x = 10; x < 30; ++x) bg->SetPixel(Point{x, y}, MakeColor(200, 20, 20));
+        bg->SetPixel(Point{20, 20}, MakeColor(250, 250, 250));   // enclosed same-colour hole stays
+        const int cleared = bg->RemoveBackground(30);
+        CHECK(cleared == 40 * 40 - 400);
+        CHECK((bg->GetPixel(Point{0, 0}).argb >> 24) == 0);
+        CHECK((bg->GetPixel(Point{15, 15}).argb >> 24) == 255);
+        CHECK((bg->GetPixel(Point{20, 20}).argb >> 24) == 255);
+        auto sk = Image::Create(Size{20, 20}, MakeColor(90, 90, 90));
+        sk->Sketch();
+        CHECK(Red(sk->GetPixel(Point{10, 10})) == 255);   // flat area becomes white paper
+        auto oil = Image::Create(Size{20, 20}, MakeColor(30, 60, 90));
+        oil->OilPaint(2);
+        CHECK(Red(oil->GetPixel(Point{10, 10})) == 30 && Blue(oil->GetPixel(Point{10, 10})) == 90);
+    }
     // Picture stamp places spaced copies of a solid picture.
     auto pic = std::make_shared<Image>(Size{8, 8}, MakeColor(10, 20, 30, 255));
     ctx.stamp = pic;

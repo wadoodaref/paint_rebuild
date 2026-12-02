@@ -77,6 +77,11 @@ public:
     void Posterize(int levels = 4);
     void EdgeDetect();
     void Emboss();
+    void Sketch();                               // pencil-sketch look: dark edges on white paper
+    void OilPaint(int radius = 3);               // painterly: most frequent intensity bucket in the neighbourhood
+    // Makes the background transparent: flood from the border over pixels within `tolerance`
+    // (sum of |dR|+|dG|+|dB|) of the corner colour. Returns the number of pixels cleared.
+    int RemoveBackground(int tolerance = 60);
     void Threshold(int level = 128);
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan
     void RefreshTransparency() { RecomputeAlphaFlag(); }

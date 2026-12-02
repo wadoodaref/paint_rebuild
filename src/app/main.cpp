@@ -3092,6 +3092,10 @@ static void RegisterBuiltInFeatures() {
     add(415, L"P&osterize", L"Posterize", EditorMode::Advanced, [](Image& i) { i.Posterize(4); });
     add(416, L"&Edge Detect", L"Edge Detect", EditorMode::Advanced, [](Image& i) { i.EdgeDetect(); });
     add(417, L"E&mboss", L"Emboss", EditorMode::Advanced, [](Image& i) { i.Emboss(); });
+    add(419, L"S&ketch", L"Pencil sketch", EditorMode::Standard, [](Image& i) { i.Sketch(); });
+    add(420, L"&Oil paint", L"Oil paint", EditorMode::Advanced, [](Image& i) { i.OilPaint(3); });
+    add(421, L"&Remove background", L"Make the background (corner colour) transparent", EditorMode::Standard,
+        [](Image& i) { i.RemoveBackground(60); });
 }
 
 static void RebuildEffectsMenu() {
