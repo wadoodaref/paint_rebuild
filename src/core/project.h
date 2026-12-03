@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -64,7 +65,7 @@ private:
     double dpiY_ = 96.0;
 };
 
-bool SaveProject(const LayerStack& stack, const std::string& path);
-std::unique_ptr<LayerStack> LoadProject(const std::string& path);
+bool SaveProject(const LayerStack& stack, const std::filesystem::path& path);
+std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path);
 
 }  // namespace pr

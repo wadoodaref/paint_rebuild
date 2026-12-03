@@ -2251,3 +2251,11 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Change (`src/app/main.cpp`):** command 807 now looks up the Brushes button in `BuildCommandLayout()` and opens the grid at its bottom-left corner (client to screen); falls back to the mouse position if the button is not in the layout. `ShowBrushGrid` still clamps to the monitor work area.
 
 **Verification:** build clean (0 warnings/errors), `pr_selftest` 285/0 FAIL. Real app screen capture: the grid appears directly below the Brushes button, left edges aligned. Not tested: narrow-window layout where the button moves/collapses, monitor-edge clamping with the button near the screen bottom.
+
+## 2026-12-03 - Session 167 - Layer projects with Arabic file names; layered flip/save verified
+
+**Request:** "read .md files and proceed" (pulled 16 commits, sessions 151-166).
+
+**Bug (from my session 150):** `.prproj` open/save converted the path to the ANSI code page, so a project with an Arabic file name did not open. `core/project.*` now take `std::filesystem::path`; the `NarrowPath` helper in `main.cpp` is gone.
+
+**Verification:** MSVC build OK, `pr_selftest` 285/0 FAIL. Real app opened from the command line with generated 3-layer projects (`ascii.prproj` and an Arabic-named one), Image > Flip Horizontal + Save: in both files every layer was flipped (including the hidden one), names and visibility preserved. This also covers the project round trip and layered flip that session 150 left untested. Not tested: crop / resize / rotate with several layers.

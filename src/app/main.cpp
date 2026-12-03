@@ -3366,13 +3366,6 @@ static bool IsProjectPath(const std::wstring& p) {
     const size_t dot = p.rfind(L'.');
     return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".prproj") == 0;
 }
-static std::string NarrowPath(const std::wstring& p) {
-    const int n = WideCharToMultiByte(CP_ACP, 0, p.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(std::max(n, 1)), '\0');
-    WideCharToMultiByte(CP_ACP, 0, p.c_str(), -1, out.data(), n, nullptr, nullptr);
-    out.resize(static_cast<size_t>(std::max(n - 1, 0)));
-    return out;
-}
 // Save every layer (not a flattened image) as a PaintRebuild project.
 static bool SaveLayersProject(const std::wstring& p) {
     pr::LayerStack stack(g.image->size());
@@ -3381,10 +3374,10 @@ static bool SaveLayersProject(const std::wstring& p) {
         stack.InsertLayer(std::make_unique<pr::Image>(g_layers.LayerImage(i, *g.image)), g_layers.Name(i));
         stack.Layers().back().Metadata().visible = g_layers.Visible(i);
     }
-    return pr::SaveProject(stack, NarrowPath(p));
+    return pr::SaveProject(stack, std::filesystem::path(p));
 }
 static bool LoadLayersProject(const std::wstring& p) {
-    auto stack = pr::LoadProject(NarrowPath(p));
+    auto stack = pr::LoadProject(std::filesystem::path(p));
     if (!stack || stack->Layers().empty()) return false;
     std::vector<std::unique_ptr<pr::Image>> images;
     std::vector<std::string> names;
