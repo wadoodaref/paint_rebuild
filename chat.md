@@ -2406,3 +2406,13 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 - Sketch: the lines became double-edged outlines - runs, looks plausible; judged only on thin lines, not on a photo.
 - Brush grid in a 640 x 560 window: the ribbon compresses, the popup opens under the squeezed Brushes button and shows the full icon grid and rows, nothing cut off - passes.
 - Not confirmed: Oil paint (no visible change on thin lines, and it is Advanced mode only, so it may not have run), Sketch / Oil on a real photo, Add sticker from file (file dialog), brush-grid Texture / Fill submenus, free-form float handle rotation, Shift / Ctrl magic clicks, Cut / Copy of a floating object, magic move on layered images, two app copies at once. The handoff list was trimmed to those.
+
+## 2026-12-03 - Session 182 - GUI test: Sketch, Oil paint, Remove background on a synthetic photo
+
+**Request:** "Yes, test them" (Oil paint in Advanced mode, Sketch / Oil on a coloured image).
+
+**Result (no code change):** opened a generated 600 x 400 test picture (blue-to-gold gradient, a red circle, a green square, 6000 random grey noise pixels) by passing it on the command line.
+- Sketch: white paper with fine outlines of the circle and square plus the noise as speckles - works.
+- Oil paint (after switching to Advanced mode, command 320): noise gone, flat colours kept, edges slightly rounded - works. It does nothing in Standard mode, as designed, which explains the earlier empty result.
+- Remove background: removed the corner-colour band of the gradient (a diagonal wedge turned transparent), noise pixels stayed - works as a colour key. It is not a subject cut-out.
+Only a synthetic picture was used, not a real photograph. Removed from the handoff's untried list.
