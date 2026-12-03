@@ -2427,3 +2427,11 @@ Only a synthetic picture was used, not a real photograph. Removed from the hando
 - Rectangle selection moved by dragging: the source area is filled with Color 2 (white) and the object floats; Copy keeps it, Cut removes the floating object, Paste puts the clipboard picture back as a new floating object at the top left - passes.
 - Two app copies at once (one with a file, one Untitled): both open, both respond, drawing in one does not touch the other, no recovery dialog - passes. Not checked: both saving the same file, shared recent-files list.
 Removed from the handoff's untried list. Still untried: Add sticker from file (file dialog), brush-grid Texture / Fill submenus, free-form float handle rotation, transparent-canvas edge fill, magic move on layered images.
+
+## 2026-12-04 - Session 184 - GUI test attempt: transparent-canvas edge fill (not confirmed)
+
+**Request:** "Yes, test them" (transparent-canvas edge fill, magic move on layered images).
+
+**Result (no code change):** not confirmed either way.
+- Transparent-canvas edge fill: turned on Transparent canvas (command 313), cleared, and tried to enlarge the canvas by dragging the right-middle handle with posted mouse messages (client position worked out from the window frame: client = capture - (7, 30)). In five runs (two fresh app starts) the canvas did not change size, so the harness never exercised the code. Reading the code (`WM_LBUTTONUP`, resize branch of `main.cpp`) the new area is filled with `g_transparentCanvas ? transparent : Color 2`, and `Image::ResizeCanvas` is covered by the selftest for size only. So: unverified in the real app; needs a manual drag of the right or bottom handle with Transparent canvas on, expecting a checkerboard strip.
+- Magic move on layered images: not run. Session 169 found that a magic selection cannot be dragged at all, so there is nothing to move; the item is dropped from the untried list rather than tested.

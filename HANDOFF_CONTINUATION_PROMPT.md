@@ -113,6 +113,6 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 - **Known remaining limits:** arithmetic-coded and 12-bit JPEGs fall back to a normal encode; stickers: Stickers dropdown arms a sticker and the next canvas click places it (Esc cancels; command 9500+n still places at the view centre).
 
 - **Sessions 171-173 (2026-12-03, C4-CLINIC, MinGW):** MinGW builds link statically (no pthread DLL; the dynamic build did not start here); autorecovery snapshots every dirty tab with all layers as `.prproj`; plain (no-effect) text and the opaque text box no longer come out transparent, and centred / right-aligned effect text is no longer cut off. Selftest 298 checks.
-- **Not yet tried in the real app:** Add sticker from file, brush-grid texture and fill submenus, free-form float handle rotation, transparent-canvas edge fill, magic move on layered images, 
+- **Not yet tried in the real app:** Add sticker from file, brush-grid texture and fill submenus, free-form float handle rotation, transparent-canvas edge fill (drag the canvas handle by hand with Transparent canvas on; scripted drag did not trigger it), 
 - **Session 174:** the Save / Undo / Redo / Cut / Copy / Paste ribbon icons are coloured vector drawings (`src/app/color_icons.*`). Rotate, Flip, Size and Edit colours are still one-colour.
 - **Session 175:** all ribbon tabs use coloured icons (`color_icons.cpp`; shape gallery tinted in `icons.cpp`). Open: truncated labels on the View tab, Rotate (Home) and Tolerance.
