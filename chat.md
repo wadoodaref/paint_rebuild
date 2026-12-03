@@ -2386,3 +2386,11 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** Edit colors (command 501) now edits the active slot (Color 1 or Color 2; it always edited Color 1 before). The dialog's 16-slot Custom colors grid is persisted in `%LOCALAPPDATA%\PaintRebuild\colors.txt` (hex per line, newest first) and acts as the recent-colours list: a colour accepted in the dialog or taken with the eyedropper moves to the front, and colours added with "Add to Custom Colors" are kept even when the dialog is cancelled. No new ribbon row, so the Colors group layout is unchanged.
 
 **Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (no new selftest: UI/file code). GUI: opened Edit colors with a prepared `colors.txt` (4 colours), cancelled; the file was rewritten with the 4 colours kept and the other 12 slots filled white, so load and save work. Not checked by eye: the dialog's grid showing the colours (another window covered the screen), the eyedropper path, Color 2 editing by mouse. I removed the test `colors.txt` afterwards.
+
+## 2026-12-03 - Session 180 - Stickers dropdown as an icon grid
+
+**Request:** "Yes, do it" (Stickers dropdown as an icon grid, like the Brushes one).
+
+**Change:** new `src/app/sticker_grid.*`: the 16 built-in stickers are shown as previews in a 4-wide grid (alpha-blended from `RenderSticker`, the caption shows the hovered sticker's name), followed by text rows: Textures >, My stickers > (only when there are some), Create sticker from selection, Add sticker from file..., and Small / Medium / Large size with a tick on the current one. The popup opens just under the Stickers button; the two `>` rows open the texture / my-sticker lists as a menu beside the row. Command ids are unchanged (9540+i, 9750+i, 9700+i, 9690, 9691, 9520+size).
+
+**Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (UI only, no new selftest). GUI: opened the popup (grid, caption, rows and the tick on Medium visible in a screen capture), clicked the first cell, then a canvas click placed the smiley with its selection handles. Not checked: the Textures / My stickers submenus, Create / Add rows, size change by mouse, keyboard navigation, narrow screens.

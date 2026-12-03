@@ -40,6 +40,7 @@
 #include "../core/project.h"
 #include "brush_grid.h"
 #include "history_popup.h"
+#include "sticker_grid.h"
 #include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
@@ -4242,25 +4243,30 @@ void DoCommand(WORD id) {
         return;
     }
     if (id == 830) {
-        HMENU m = CreatePopupMenu();
-        for (int i = 0; i < kStickerCount; ++i) AppendMenuW(m, MF_STRING, 9540 + i, StickerName(i));
+        // Stickers dropdown: icon grid of the built-in stickers + text rows (Paint 3D style).
         RefreshUserStickers();
-        HMENU texSticker = CreatePopupMenu();
-        for (int i = 0; i < kTextureCount; ++i) AppendMenuW(texSticker, MF_STRING, 9750 + i, TextureName(i));
-        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(texSticker), L"Textures");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        for (size_t i = 0; i < g_userStickers.size(); ++i)
-            AppendMenuW(m, MF_STRING, 9700 + static_cast<UINT>(i), UserStickerLabel(g_userStickers[i]).c_str());
-        if (!g_userStickers.empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_STRING, 9690, L"Create sticker from selection");
-        AppendMenuW(m, MF_STRING, 9691, L"Add sticker from file...");
-        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        static const wchar_t* const sizeNames[3] = {L"Small size", L"Medium size", L"Large size"};
-        for (int i = 0; i < 3; ++i)
-            AppendMenuW(m, MF_STRING | (g_stickerSize == i ? MF_CHECKED : 0), 9520 + i, sizeNames[i]);
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
-        DestroyMenu(m);
+        for (const auto& b : BuildCommandLayout().buttons) {   // anchor: just under the Stickers button
+            if (b.command != 830) continue;
+            POINT bl{b.rect.left, b.rect.bottom};
+            ClientToScreen(g.hwnd, &bl);
+            pt = bl;
+            break;
+        }
+        POINT anchor{pt};
+        int sel = ShowStickerGrid(g.hwnd, pt, static_cast<int>(g_userStickers.size()), g_stickerSize, &anchor);
+        if (sel == kStickerGridTextures || sel == kStickerGridMine) {
+            HMENU sub = CreatePopupMenu();
+            if (sel == kStickerGridTextures) {
+                for (int i = 0; i < kTextureCount; ++i) AppendMenuW(sub, MF_STRING, 9750 + i, TextureName(i));
+            } else {
+                for (size_t i = 0; i < g_userStickers.size(); ++i)
+                    AppendMenuW(sub, MF_STRING, 9700 + static_cast<UINT>(i), UserStickerLabel(g_userStickers[i]).c_str());
+            }
+            SetForegroundWindow(g.hwnd);
+            sel = TrackPopupMenuEx(sub, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, anchor.x, anchor.y, g.hwnd, nullptr);
+            DestroyMenu(sub);
+        }
         if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
         else if ((sel >= 9540 && sel < 9540 + kStickerCount) || sel == 9690 || sel == 9691 ||
                  (sel >= 9700 && sel < 9700 + kUserStickerMax) || (sel >= 9750 && sel < 9750 + kTextureCount))
