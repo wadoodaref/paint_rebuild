@@ -758,6 +758,42 @@ static void TestStampsAndTextures() {
         CHECK(hstock.JumpTo(*himg, 3) && Green(himg->GetPixel(Point{13, 2})) == 0);
         CHECK(!hstock.JumpTo(*himg, 9));
     }
+    // Editable shapes: stay live after the drag, move / resize by handles, Commit() records one undo step.
+    {
+        auto eimg = Image::Create(Size{60, 60}, MakeColor(255, 255, 255));
+        COperationStock estock;
+        CAttributeStore eattrs;
+        ToolContext ectx(*eimg, estock, eattrs, MakeColor(255, 0, 0));
+        auto shape = CreatePaintTool(ectx, PaintToolKind::Rectangle, false);
+        shape->OnStylusDown(Point{10, 10});
+        shape->OnStylusMove(Point{30, 25});
+        shape->OnStylusUp(Point{30, 25});
+        CHECK(estock.UndoCount() == 0);                                   // still live
+        CHECK(shape->EditRect().x == 10 && shape->EditRect().w == 20 && shape->EditRect().h == 15);
+        CHECK(Red(eimg->GetPixel(Point{10, 10})) == 255 && Green(eimg->GetPixel(Point{10, 10})) == 0);
+        shape->OnStylusDown(Point{20, 17});                               // inside: move by (+10,+5)
+        shape->OnStylusMove(Point{30, 22});
+        shape->OnStylusUp(Point{30, 22});
+        CHECK(shape->EditRect().x == 20 && shape->EditRect().y == 15);
+        CHECK(Green(eimg->GetPixel(Point{10, 10})) == 255);                // old spot restored
+        CHECK(Green(eimg->GetPixel(Point{20, 15})) == 0);                  // new corner drawn
+        CHECK(shape->EditRect().x + shape->EditRect().w == 40);
+        shape->OnStylusDown(Point{40, 30});                               // bottom-right handle: grow by (+5,+5)
+        shape->OnStylusMove(Point{45, 35});
+        shape->OnStylusUp(Point{45, 35});
+        CHECK(shape->EditRect().w == 25 && shape->EditRect().h == 20);
+        shape->OnKeyDown(13);                                             // Enter commits
+        CHECK(estock.UndoCount() == 1 && shape->EditRect().w == 0);
+        CHECK(estock.Undo(*eimg) && Green(eimg->GetPixel(Point{20, 15})) == 255);
+        // a click outside settles the shape and starts the next one
+        estock.Clear();
+        shape->OnStylusDown(Point{2, 2});
+        shape->OnStylusMove(Point{12, 12});
+        shape->OnStylusUp(Point{12, 12});
+        shape->OnStylusDown(Point{50, 50});
+        CHECK(estock.UndoCount() == 1);
+        shape->OnCancel();
+    }
     // Fill tool with a texture repeats the tile across the filled region.
     {
         auto fimg = Image::Create(Size{150, 150}, MakeColor(255, 255, 255));

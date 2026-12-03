@@ -343,19 +343,87 @@ CRectTool::CRectTool(ToolContext& context, PaintToolKind kind, bool filled, Shap
     : CPaintTool(context, kind), filled_(filled), shape_(shape) {}
 
 void CRectTool::DrawShape() {
-    const Rect r = NormalizeRect(Rect{start_.x, start_.y, last_.x - start_.x,
-                                      last_.y - start_.y});
+    rect_ = NormalizeRect(Rect{start_.x, start_.y, last_.x - start_.x, last_.y - start_.y});
+    const Rect r = rect_;
     pr::DrawShape(context_.image, r, shape_, context_.foreground, filled_,
                   static_cast<int>(std::max(1u, thickness_)), context_.background,
                   outlineStyle_, fillStyle_);
 }
 
+void CRectTool::Redraw() {
+    RestoreOriginal();
+    const Rect r = rect_;
+    pr::DrawShape(context_.image, r, shape_, context_.foreground, filled_,
+                  static_cast<int>(std::max(1u, thickness_)), context_.background,
+                  outlineStyle_, fillStyle_);
+}
+
+int CRectTool::HitHandle(const Point& p) const {
+    if (!editing_) return 0;
+    const int tol = std::max(1, 6 / scale_);
+    const int l = rect_.x, r = rect_.x + rect_.w, t = rect_.y, b = rect_.y + rect_.h;
+    const int cx = (l + r) / 2, cy = (t + b) / 2;
+    const Point pts[8] = {{l, cy}, {r, cy}, {cx, t}, {cx, b}, {l, t}, {r, t}, {l, b}, {r, b}};
+    for (int i = 0; i < 8; ++i)
+        if (std::abs(pts[i].x - p.x) <= tol && std::abs(pts[i].y - p.y) <= tol) return i + 1;
+    return 0;
+}
+
+void CRectTool::Commit() {
+    if (!editing_) return;
+    editing_ = false;
+    drag_ = Drag::None;
+    EndStroke(OperationKind::FillRectangle);
+}
+
+void CRectTool::OnCancel() {
+    if (editing_) RestoreOriginal();
+    editing_ = false;
+    drag_ = Drag::None;
+    CPaintTool::OnCancel();
+}
+
+void CRectTool::OnKeyDown(unsigned virtualKey) {
+    if (!editing_) return;
+    if (virtualKey == 13) Commit();   // Enter
+}
+
 void CRectTool::OnStylusDown(const Point& p) {
+    if (editing_) {
+        handle_ = HitHandle(p);
+        const bool inside = p.x >= rect_.x && p.x < rect_.x + rect_.w && p.y >= rect_.y && p.y < rect_.y + rect_.h;
+        if (handle_ != 0 || inside) {
+            drag_ = handle_ != 0 ? Drag::Resize : Drag::Move;
+            grab_ = p;
+            rectAtGrab_ = rect_;
+            return;
+        }
+        Commit();   // a click away from the shape settles it and starts the next one
+    }
     BeginStroke();
     start_ = last_ = p;
 }
 
 void CRectTool::OnStylusMove(const Point& p) {
+    if (editing_ && drag_ != Drag::None) {
+        const int dx = p.x - grab_.x, dy = p.y - grab_.y;
+        Rect r = rectAtGrab_;
+        if (drag_ == Drag::Move) {
+            r.x += dx;
+            r.y += dy;
+        } else {
+            int l = r.x, t = r.y, rt = r.x + r.w, b = r.y + r.h;
+            if (handle_ == 1 || handle_ == 5 || handle_ == 7) l += dx;
+            if (handle_ == 2 || handle_ == 6 || handle_ == 8) rt += dx;
+            if (handle_ == 3 || handle_ == 5 || handle_ == 6) t += dy;
+            if (handle_ == 4 || handle_ == 7 || handle_ == 8) b += dy;
+            r = NormalizeRect(Rect{l, t, rt - l, b - t});
+        }
+        rect_ = r;
+        Redraw();
+        modified_ = true;
+        return;
+    }
     if (!drawing_) return;
     RestoreOriginal();
     last_ = p;
@@ -363,11 +431,20 @@ void CRectTool::OnStylusMove(const Point& p) {
 }
 
 void CRectTool::OnStylusUp(const Point& p) {
+    if (editing_ && drag_ != Drag::None) {
+        drag_ = Drag::None;
+        return;
+    }
     if (!drawing_) return;
     RestoreOriginal();
     last_ = p;
     DrawShape();
-    EndStroke(OperationKind::FillRectangle);
+    if (rect_.w < 2 && rect_.h < 2) {   // a plain click: nothing to edit
+        EndStroke(OperationKind::FillRectangle);
+        return;
+    }
+    drawing_ = false;
+    editing_ = true;   // stays live until Enter, a click elsewhere, or any other command
 }
 
 void SelectionTool::OnStylusDown(const Point& p) {

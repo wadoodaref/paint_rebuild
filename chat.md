@@ -2370,3 +2370,11 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** `COperationStock` now exposes its undo/redo entries (`UndoCount/RedoCount/UndoAt/RedoAt`) and `JumpTo(image, position)`; operations carry a label (`SetLabel/Label`) and paint-tool strokes are labelled with the tool name. New `src/app/history_popup.*` is a list popup (Original, then every edit; undone entries dimmed; current entry highlighted; wheel scroll). New ribbon button History (command 9900, accent-blue clock glyph 0xE81C) beside Layers; picking an entry jumps the document there. Command id 881 was first tried and collides with the layer-select range 850-913 in `HandleLayerCommand`, hence 9900.
 
 **Verification:** MSVC build with no warnings, `pr_selftest` 307/0 FAIL (new History/JumpTo checks). GUI: cleared the image, drew three strokes, opened History (list showed Original, Clear image, Pencil x3, last highlighted), picked "Clear image" -> canvas blank and Redo enabled. Not checked: keyboard navigation, lists longer than 12 entries (scroll thumb), whole-image effects show a kind name only (Invert colors, Rotate...), not their feature name.
+
+## 2026-12-03 - Session 178 - Editable shapes
+
+**Request:** "finish all modules bigger to smaller" - second module: shapes stay editable before they are committed.
+
+**Change:** `CRectTool` (rectangle, oval, rounded rectangle and the 23 auto shapes) no longer commits on mouse-up. The shape stays live with a dashed box and 8 handles: drag inside to move, drag a handle to resize, Enter / a click away from the shape / any ribbon or menu command / tab switch / closing commits it as one undo step; Esc discards it. New `CPaintTool` hooks `EditRect()`, `Commit()`, `SetViewScale()`; `main.cpp` draws the handles and commits in `DoCommand`, `RebuildTool` (only when the tool still belongs to the current image), `StashActive` and `WM_CLOSE`. A plain click (under 2 px) still commits at once.
+
+**Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (new move / resize / Enter / click-away checks). GUI: drew a triangle, moved it, resized by the bottom-right handle (dashed box and handles visible), Enter removed the handles, Undo removed the whole shape in one step. Not checked: other handles by mouse, zoomed view, Esc, line/curve/polygon tools (not editable), no rotate handle.

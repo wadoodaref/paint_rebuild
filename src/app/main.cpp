@@ -573,6 +573,7 @@ const std::array<PaintToolKind, 18> kTools = {
 static void UpdateRecentFilesMenu();
 
 void RebuildTool() {
+    if (g.tool && g.context && &g.context->image == g.image.get()) g.tool->Commit();
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
                                               g.foreground, g.background);
@@ -1057,6 +1058,24 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
                 DeleteObject(lpen);
             }
         }
+    }
+    if (g.tool) {
+        {
+            const Rect er = g.tool->EditRect();   // a shape still being edited: dashed box + 8 handles
+            if (er.w > 0 && er.h > 0) {
+                HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+                HPEN dash = CreatePen(PS_DASH, 1, ui_theme::kSliderFill);
+                HGDIOBJ oldPen = SelectObject(hdc, dash);
+                Rectangle(hdc, canvas.left + er.x * g.zoom, canvas.top + er.y * g.zoom,
+                          canvas.left + (er.x + er.w) * g.zoom, canvas.top + (er.y + er.h) * g.zoom);
+                SelectObject(hdc, oldPen);
+                SelectObject(hdc, oldBr);
+                DeleteObject(dash);
+                DrawSelectionHandles(hdc, canvas, er);
+            }
+        }
+    }
+    if (g.tool && IsSelectionKind(g.tool->Kind())) {
         const auto regions = g.tool->SelectionRects();
         for (const Rect& r : regions) {
             if (r.w <= 0 || r.h <= 0) continue;
@@ -2977,6 +2996,7 @@ static void CommitPendingEdits() {
 }
 
 static void StashActive(DocSlot& s) {
+    if (g.tool) g.tool->Commit();   // settle an editable shape into this document's history
     s.image = std::move(g.image);
     s.stock = std::move(g.stock);
     g.stock.Clear();
@@ -3900,6 +3920,7 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
 }
 
 void DoCommand(WORD id) {
+    if (g.tool) g.tool->Commit();   // any command settles an editable shape first
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
     if (const Feature* feature = g_features.Find(id)) {
@@ -5189,7 +5210,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                             : (GetKeyState(VK_SHIFT) & 0x8000) ? MagicSelectTool::Mode::Add
                                                                : MagicSelectTool::Mode::Replace);
             }
-            if (g.tool) g.tool->OnStylusDown(p);
+            if (g.tool) { g.tool->SetViewScale(g.zoom); g.tool->OnStylusDown(p); }
             if (g.toolKind == PaintToolKind::Zoom) {
                 if (auto* z = dynamic_cast<ZoomTool*>(g.tool.get())) g.zoom = std::max(1, std::min(16, z->ZoomFactor()));
             }
@@ -5551,6 +5572,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
         case WM_CLOSE:
+            if (g.tool) g.tool->Commit();
             if (!PromptSaveAllTabs()) return 0;
             ClearOwnRecovery({});
             KillTimer(hwnd, 7001);

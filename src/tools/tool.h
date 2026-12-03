@@ -100,6 +100,11 @@ public:
     // NaturalPencil/Watercolour). Only shape tools override this.
     virtual void SetShapeStyles(ShapeBrushStyle /*outline*/, ShapeBrushStyle /*fill*/) {}
     virtual void OnCancel();
+    // Editable shapes: a shape stays live (move / resize handles) after the mouse is released.
+    // EditRect() is its box (empty when nothing is being edited); Commit() makes it permanent.
+    virtual Rect EditRect() const { return Rect{}; }
+    virtual void Commit() {}
+    virtual void SetViewScale(int /*pixelsPerImagePixel*/) {}
     virtual void OnClear() {}
     virtual void StartPreview() { previewing_ = true; }
     virtual void EndPreview() { previewing_ = false; }
@@ -226,8 +231,24 @@ public:
     void OnStylusDown(const Point& p) override;
     void OnStylusMove(const Point& p) override;
     void OnStylusUp(const Point& p) override;
+    void OnKeyDown(unsigned virtualKey) override;
+    void OnCancel() override;
+    Rect EditRect() const override { return editing_ ? rect_ : Rect{}; }
+    void Commit() override;
+    void SetViewScale(int scale) override { scale_ = scale < 1 ? 1 : scale; }
+    // 1..8 = left, right, top, bottom, top-left, top-right, bottom-left, bottom-right (as the selection handles).
+    int HitHandle(const Point& p) const;
 
 private:
+    enum class Drag { None, Move, Resize };
+    bool editing_ = false;
+    Drag drag_ = Drag::None;
+    int handle_ = 0;
+    int scale_ = 1;
+    Rect rect_{};
+    Rect rectAtGrab_{};
+    Point grab_{};
+    void Redraw();
     bool filled_;
     ShapeKind shape_ = ShapeKind::Rectangle;
     ShapeBrushStyle outlineStyle_ = ShapeBrushStyle::Color;
