@@ -2352,3 +2352,13 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** `color_icons.cpp` draws Crop, Rotate, Flip, Resize, Size, Edit colours, Zoom, Tolerance, Magic select, Outline / Fill, the Image tab (Invert, Properties, Transparent), the View tab (zoom levels, Grid, Rulers, Ribbon, Full screen, Thumbnail, Print preview, Fit to window, Status bar) and the Text tab format buttons (replacing the blurry small bitmaps). Crop, Invert and the View buttons got their own icon names instead of sharing one picture. Shape gallery outlines are tinted accent blue (`icons.cpp`). Dropdown menu icons and the status bar are unchanged.
 
 **Verification:** MinGW build with no warnings, `pr_selftest` 298/0 FAIL, window captures of the Home, Image, View and Text tabs and the Tolerance state. Not checked: high DPI, narrow windows. Seen, not changed: labels on the View tab, Rotate on Home and Tolerance are truncated.
+
+## 2026-12-03 - Session 176 - Fitted narrow ribbon labels & portable MSVC build verification
+
+**Request:** Fix portable MSVC toolchain and build all C++ projects needing MSVC, log, and push.
+
+**Change:**
+- `build.ps1`: added portable MSVC `H:\apps2\toolchain\msvc\setup_x64.bat` and `vcvars64.bat` discovery to `Find-VcVars`.
+- `src/app/main.cpp`: added `DrawFittedLabel` so ribbon button labels shrink smoothly to stay readable on narrow windows before falling back to icon-only or ellipsis.
+
+**Verification:** MSVC 14.44 build via `.\build.ps1 -Verbose` compiled `pr_selftest.exe` and `paintrebuild.exe` cleanly (0 errors); `pr_selftest.exe` passed (`298 checks, 0 FAIL`); GUI smoke launch passed (`PAINT_MSVC_ALIVE=True`). `git diff --check` clean.

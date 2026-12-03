@@ -1092,6 +1092,39 @@ static void DrawVSeparator(HDC hdc, int x, int top, int bottom) {
     DeleteObject(pen);
 }
 
+// Draws a one-line label in the current font, using a smaller size when the rect is too narrow
+// for it (the ribbon is squeezed on narrow windows but the font is not). Returns false, drawing
+// nothing, when even the smallest readable size would not fit.
+static bool DrawFittedLabel(HDC hdc, const wchar_t* text, RECT r, UINT format) {
+    const int avail = r.right - r.left;
+    const HGDIOBJ current = GetCurrentObject(hdc, OBJ_FONT);
+    LOGFONTW lf{};
+    if (avail <= 0 || !GetObjectW(current, sizeof(lf), &lf)) return false;
+    const int full = std::abs(lf.lfHeight), smallest = std::min(full, 10);
+    HFONT fitted = nullptr;
+    bool fits = false;
+    for (int height = full; height >= smallest && !fits; --height) {
+        if (height < full) {
+            if (fitted) {
+                SelectObject(hdc, current);
+                DeleteObject(fitted);
+            }
+            lf.lfHeight = -height;
+            fitted = CreateFontIndirectW(&lf);
+            SelectObject(hdc, fitted);
+        }
+        SIZE size{};
+        GetTextExtentPoint32W(hdc, text, static_cast<int>(wcslen(text)), &size);
+        fits = size.cx <= avail;
+    }
+    if (fits) DrawTextW(hdc, text, -1, &r, format | DT_SINGLELINE | DT_NOPREFIX);
+    if (fitted) {
+        SelectObject(hdc, current);
+        DeleteObject(fitted);
+    }
+    return fits;
+}
+
 static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* label,
                        bool selected, bool hovered, bool iconOnly, bool dropdown = false,
                        bool enabled = true) {
@@ -1140,17 +1173,27 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
         if (compactHoriz) {
-            RECT tr{r.left + ui_theme::Px(30), r.top, r.right - ui_theme::Px(dropdown ? 11 : 4), r.bottom};
-            DrawTextW(hdc, label, -1, &tr,
-                      DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            // The label starts after the icon as drawn (which shrinks with the ribbon).
+            const int lead = icon ? ui_theme::Px(5) + ScaledIconSize(20) + ui_theme::Px(3) : ui_theme::Px(4);
+            const RECT tr{r.left + lead, r.top, r.right - (dropdown ? 13 : ui_theme::Px(3)), r.bottom};
+            // Too narrow even for small type: the icon (with its tooltip) stands alone. A button
+            // without an icon has nothing else to show, so its label is cut instead.
+            if (!DrawFittedLabel(hdc, label, tr, icon ? DT_LEFT | DT_VCENTER : DT_CENTER | DT_VCENTER) && !icon) {
+                RECT cut = tr;
+                DrawTextW(hdc, label, -1, &cut, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
         } else {
-            RECT tr{r.left + 2, r.top + ui_theme::Px(44), r.right - 2, r.bottom - ui_theme::Px(4)};
-            DrawTextW(hdc, label, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+            const RECT tr{r.left + 2, r.top + ui_theme::Px(44), r.right - 2, r.bottom - ui_theme::Px(4)};
+            if (!DrawFittedLabel(hdc, label, tr, DT_CENTER | DT_VCENTER) && !icon) {
+                RECT cut = tr;
+                DrawTextW(hdc, label, -1, &cut, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            }
         }
     }
     if (dropdown) {
         const int cx = r.right - 8;
-        const int cy = compactHoriz ? (r.top + bh / 2) : (r.top + 58);
+        // On a large button the arrow sits beside the icon, clear of the label.
+        const int cy = bh <= ui_theme::Px(40) ? (r.top + bh / 2) : (r.top + ui_theme::Px(27));
         POINT pts[3] = {{cx - 3, cy - 1}, {cx + 3, cy - 1}, {cx, cy + 2}};
         const COLORREF arrowCol = enabled ? ui_theme::kGroupText : ui_theme::kDisabledText;
         HBRUSH ar = CreateSolidBrush(arrowCol);
@@ -1278,19 +1321,19 @@ CommandLayout BuildCommandLayout() {
     if (tab == 2) {
         // View tab: zoom, grid/rulers, window modes and print preview.
         const int viewLeft = x;
-        addBtn(x + 4, top + 4, 56, 34, 300, L"100%", "ppt_zoom.png");
-        addBtn(x + 4, top + 42, 56, 34, 301, L"200%", "ppt_zoom.png");
-        addBtn(x + 64, top + 4, 56, 34, 302, L"400%", "ppt_zoom.png");
-        addBtn(x + 64, top + 42, 56, 34, 303, L"800%", "ppt_zoom.png");
-        addBtn(x + 124, top + 4, 64, 34, 304, L"Grid", "grid.png", g.showGrid);
-        addBtn(x + 124, top + 42, 64, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
-        addBtn(x + 192, top + 4, 72, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
-        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
-        addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
-        addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "printpreview.png");
-        addBtn(x + 344, top + 4, 72, 34, 311, L"Fit to window", "fit_window.png");
-        addBtn(x + 344, top + 42, 72, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
-        x += 420;
+        addBtn(x + 4, top + 4, 66, 34, 300, L"100%", "ppt_zoom.png");
+        addBtn(x + 4, top + 42, 66, 34, 301, L"200%", "ppt_zoom.png");
+        addBtn(x + 74, top + 4, 66, 34, 302, L"400%", "ppt_zoom.png");
+        addBtn(x + 74, top + 42, 66, 34, 303, L"800%", "ppt_zoom.png");
+        addBtn(x + 144, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
+        addBtn(x + 144, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
+        addBtn(x + 222, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
+        addBtn(x + 222, top + 42, 94, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
+        addBtn(x + 320, top + 4, 106, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
+        addBtn(x + 320, top + 42, 106, 34, 108, L"Print preview", "printpreview.png");
+        addBtn(x + 430, top + 4, 110, 34, 311, L"Fit to window", "fit_window.png");
+        addBtn(x + 430, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
+        x += 546;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
     }
@@ -1632,7 +1675,7 @@ void DrawCommandBar(HDC hdc) {
             DrawVSeparator(hdc, grp.right + 2, top, top + h);
         RECT lr{grp.left, top + h - ui_theme::Px(22), grp.right, top + h - ui_theme::Px(4)};
         SetTextColor(hdc, ui_theme::kGroupText);
-        DrawTextW(hdc, grp.name, -1, &lr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        DrawFittedLabel(hdc, grp.name, lr, DT_CENTER | DT_VCENTER);
     }
     SelectObject(hdc, oldGroupFont);
 
@@ -1689,13 +1732,13 @@ void DrawCommandBar(HDC hdc) {
 
         const int cx = (r.left + r.right) / 2;
         const int cy = r.top + ui_theme::Px(24);
-        const int rad = ui_theme::Px(13);
+        const int rad = std::min(ui_theme::Px(13), static_cast<int>(r.right - r.left) / 2 - 2);
         AaEllipse(hdc, cx - rad, cy - rad, cx + rad, cy + rad, RGB(Red(c), Green(c), Blue(c)),
                   ui_theme::kDisabledText, 1.0f);
 
-        RECT lr{r.left, r.top + ui_theme::Px(44), r.right, r.bottom - ui_theme::Px(4)};
+        const RECT lr{r.left + 1, r.top + ui_theme::Px(44), r.right - 1, r.bottom - ui_theme::Px(4)};
         SetTextColor(hdc, ui_theme::kTextPrimary);
-        DrawTextW(hdc, lbl, -1, &lr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        DrawFittedLabel(hdc, lbl, lr, DT_CENTER | DT_VCENTER);
     };
     drawActiveColorBtn(L.color1, g.foreground, g_activeColorSlot == 1, g_hoverColor1, L"Color 1");
     drawActiveColorBtn(L.color2, g.background, g_activeColorSlot == 2, g_hoverColor2, L"Color 2");
