@@ -2900,6 +2900,7 @@ bool PromptSaveIfDirty() {
     return true;
 }
 
+static bool RefreshRecovery();
 // ---- Open-image tabs ----------------------------------------------------
 // The active document lives in `g` / g_layers / g_ll exactly as before (so no tool or
 // operation changed); the other open images are parked in a DocSlot. Switching swaps the two.
@@ -3060,12 +3061,14 @@ void CloseDocTab(int index) {
         g_ll = LosslessCtx{};
         NewDocument(800, 600);
         SetTitle();
+        RefreshRecovery();
         return;
     }
     g_docs.erase(g_docs.begin() + index);
     g_activeDoc = std::min(index, static_cast<int>(g_docs.size()) - 1);
     g.image.reset();
     ActivateFromSlot(*g_docs[static_cast<size_t>(g_activeDoc)]);
+    RefreshRecovery();
 }
 
 bool PromptSaveAllTabs() {
@@ -3436,7 +3439,7 @@ void SelectFile(bool save) {
             g.filePath = p;
             ResetLosslessContext(p, g.image.get());
             g.stock.MarkSaved(); g_layersDirty = false;
-            ClearAllRecovery();
+            RefreshRecovery();
             SetTitle();
             AddRecentFile(p);
         } else {
@@ -3541,12 +3544,12 @@ static bool IsProjectPath(const std::wstring& p) {
     return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".prproj") == 0;
 }
 // Save every layer (not a flattened image) as a PaintRebuild project.
-static bool SaveLayersProject(const std::wstring& p) {
-    pr::LayerStack stack(g.image->size());
+static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live) {
+    pr::LayerStack stack(live.size());
     stack.GetBackground().visible = false;
-    for (int i = 0; i < g_layers.Count(); ++i) {
-        stack.InsertLayer(std::make_unique<pr::Image>(g_layers.LayerImage(i, *g.image)), g_layers.Name(i));
-        stack.Layers().back().Metadata().visible = g_layers.Visible(i);
+    for (int i = 0; i < layers.Count(); ++i) {
+        stack.InsertLayer(std::make_unique<pr::Image>(layers.LayerImage(i, live)), layers.Name(i));
+        stack.Layers().back().Metadata().visible = layers.Visible(i);
     }
     return pr::SaveProject(stack, std::filesystem::path(p));
 }
@@ -3567,8 +3570,94 @@ static bool LoadLayersProject(const std::wstring& p) {
     return true;
 }
 
+// ---- Autorecovery -------------------------------------------------------
+// Writes a new snapshot of every document with unsaved work, then removes this copy's older
+// ones. Nothing old is removed unless the whole new set was written.
+static bool RefreshRecovery() {
+    EnsureDocTabs();
+    static int generation = 0;
+    ++generation;
+    std::vector<std::wstring> written;
+    bool complete = true;
+    for (int i = 0; i < static_cast<int>(g_docs.size()); ++i) {
+        const DocSlot& slot = *g_docs[static_cast<size_t>(i)];
+        const bool active = i == g_activeDoc;
+        const pr::Image* live = active ? g.image.get() : slot.image.get();
+        if (!live || !DocSlotDirty(i)) continue;
+        const std::wstring file = NewRecoveryPath(generation, i);
+        if (!file.empty() && SaveLayersProject(file, active ? g_layers : slot.layers, *live) &&
+            WriteRecoveryInfo(file, DocSlotPath(i))) {
+            written.push_back(file);
+        } else {
+            ClearRecovery(file);
+            complete = false;
+        }
+    }
+    if (complete) ClearOwnRecovery(written);
+    return complete;
+}
+
+// Puts one snapshot back into a tab, marked unsaved.
+static bool RestoreRecovery(const RecoveryEntry& entry) {
+    EnsureDocTabs();
+    const bool reuse = BlankActiveDoc();
+    const int prev = reuse ? -1 : BeginNewTab();
+    bool ok = false;
+    if (IsProjectPath(entry.path)) {
+        ok = LoadLayersProject(entry.path);
+    } else if (auto image = LoadBmp(entry.path)) {
+        g.image = std::move(image);
+        g_layers.Reset();
+        ok = true;
+    }
+    if (!ok) {
+        if (!reuse) AbortNewTab(prev);
+        return false;
+    }
+    g.stock.Clear();
+    g_layersDirty = true;
+    g_ll = LosslessCtx{};
+    // Keep the original name unless that file has changed since the snapshot was taken.
+    g.filePath = IsNewerThanSnapshot(entry.originalPath, entry.path) ? std::wstring() : entry.originalPath;
+    g.folderFiles.clear();
+    g.folderIndex = -1;
+    g_scrollX = g_scrollY = 0;
+    g.zoom = 1;
+    g_composite.reset();
+    RebuildTool();
+    UpdateThumbnailImage(g.image.get());
+    UpdatePrintPreviewImage(g.image.get());
+    RefreshLayersPanel();
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+    return true;
+}
+
+static void OfferRecovery(HWND hwnd) {
+    std::vector<std::wstring> superseded;
+    const std::vector<RecoveryEntry> entries = ListRecovery(&superseded);
+    if (entries.empty()) return;
+    const std::wstring question =
+        entries.size() == 1 ? std::wstring(L"An unsaved PaintRebuild image was recovered. Open it?")
+                            : std::to_wstring(entries.size()) +
+                                  L" unsaved PaintRebuild images were recovered. Open them?";
+    if (MessageBoxW(hwnd, question.c_str(), L"Document Recovery", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+        std::vector<std::wstring> restored;
+        for (const RecoveryEntry& entry : entries)
+            if (RestoreRecovery(entry)) restored.push_back(entry.path);
+        if (restored.size() < entries.size())
+            MessageBoxW(hwnd, L"Some recovered images could not be read. Their files were kept.",
+                        L"Document Recovery", MB_OK | MB_ICONWARNING);
+        if (!RefreshRecovery()) return;   // keep the old snapshots while no new copy exists
+        for (const std::wstring& path : restored) ClearRecovery(path);
+    } else {
+        for (const RecoveryEntry& entry : entries) ClearRecovery(entry.path);
+    }
+    for (const std::wstring& path : superseded) ClearRecovery(path);
+}
+
 static bool SaveDocumentTo(const std::wstring& p) {
-    if (IsProjectPath(p)) return SaveLayersProject(p);
+    if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image);
     if (g_layers.Multi()) {   // flattened export of the visible layers
         auto flat = g_layers.Composite(*g.image);
         return DetectFormat(p) == ImageFormat::Bmp ? SaveBmp(*flat, p) : SaveImageWic(*flat, p);
@@ -4250,7 +4339,7 @@ void DoCommand(WORD id) {
                 if (written) {
                     ResetLosslessContext(g.filePath, g.image.get());
                     g.stock.MarkSaved(); g_layersDirty = false;
-                    ClearAllRecovery();
+                    RefreshRecovery();
                     SetTitle();
                     AddRecentFile(g.filePath);
                 } else {
@@ -4901,22 +4990,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             SetMenu(hwnd, nullptr);
             NewDocument(800, 600);
             SetTitle();
-            const std::wstring recovery = FindLatestRecovery();
-            if (!recovery.empty()) {
-                const int answer = MessageBoxW(
-                    hwnd, L"An unsaved PaintRebuild image was recovered. Open it?",
-                    L"Document Recovery", MB_YESNO | MB_ICONQUESTION);
-                if (answer == IDYES) {
-                    auto restored = LoadRecovery(recovery);
-                    if (restored) {
-                        g.image = std::move(restored);
-                        g.stock.Clear();
-                        RebuildTool();
-                        InvalidateRect(hwnd, nullptr, TRUE);
-                    }
-                }
-                ClearAllRecovery();
-            }
+            OfferRecovery(hwnd);
             DragAcceptFiles(hwnd, TRUE);
             SetTimer(hwnd, 7001, 60000, nullptr);  // autorecovery heartbeat
             return 0;
@@ -4932,8 +5006,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_TIMER:
-            if (wParam == 7001 && DocDirty())
-                SaveRecoverySnapshot(*g.image, g.filePath);
+            if (wParam == 7001) RefreshRecovery();
             return 0;
         case WM_PAINT:
             Paint(hwnd);
@@ -5403,7 +5476,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_CLOSE:
             if (!PromptSaveAllTabs()) return 0;
-            ClearAllRecovery();
+            ClearOwnRecovery({});
             KillTimer(hwnd, 7001);
             DestroyWindow(hwnd);
             return 0;
@@ -5487,7 +5560,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
         std::wstring arg(cmdLine);
         while (!arg.empty() && (arg.front() == L' ' || arg.front() == L'"')) arg.erase(arg.begin());
         while (!arg.empty() && (arg.back() == L' ' || arg.back() == L'"')) arg.pop_back();
-        if (!arg.empty()) OpenDocumentPath(arg);
+        if (!arg.empty()) OpenInTab(arg);
     }
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
