@@ -1229,7 +1229,7 @@ CommandLayout BuildCommandLayout() {
     const int selLeft = x;
     const bool selActive = IsSelectionKind(g.toolKind);
     const char* selIcon =
-        (g.toolKind == PaintToolKind::MagicSelect) ? "ms_tolerance.png"
+        (g.toolKind == PaintToolKind::MagicSelect) ? "magic.png"
         : (g.toolKind == PaintToolKind::FreeFormSelection) ? "freeform.png" : "select.png";
     addBtn(x + 6, top + 4, 56, 72, 9004, L"Select", selIcon, selActive, true);
     x += 68;
@@ -1238,7 +1238,7 @@ CommandLayout BuildCommandLayout() {
 
     // Image group
     const int imgLeft = x;
-    addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "select.png", false, false, hasSel);
+    addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "crop.png", false, false, hasSel);
     addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
     addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
     addBtn(x + 152, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
@@ -1263,13 +1263,13 @@ CommandLayout BuildCommandLayout() {
     if (tab == 1) {
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
-        addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "select.png", false, false, hasSel);
+        addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "crop.png", false, false, hasSel);
         addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
         addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
         addBtn(x + 166, top + 4, 68, 72, 405, L"Resize", "resize.png");
-        addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "ms_palette.png");
-        addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "ppt_show.png");
-        addBtn(x + 402, top + 4, 104, 72, 313, L"Transparent", "ppt_show_hide.png", g_transparentCanvas);
+        addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "invert.png");
+        addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "properties.png");
+        addBtn(x + 402, top + 4, 104, 72, 313, L"Transparent", "transparent.png", g_transparentCanvas);
         x += 514;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
@@ -1282,14 +1282,14 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 4, top + 42, 56, 34, 301, L"200%", "ppt_zoom.png");
         addBtn(x + 64, top + 4, 56, 34, 302, L"400%", "ppt_zoom.png");
         addBtn(x + 64, top + 42, 56, 34, 303, L"800%", "ppt_zoom.png");
-        addBtn(x + 124, top + 4, 64, 34, 304, L"Grid", "ppt_show_hide.png", g.showGrid);
-        addBtn(x + 124, top + 42, 64, 34, 307, L"Rulers", "ppt_find.png", g_rulerVisible);
-        addBtn(x + 192, top + 4, 72, 34, 308, L"Ribbon", "ppt_show.png", g_commandBarVisible);
-        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "ppt_focus.png", IsFullScreen());
-        addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "ppt_pages.png", IsThumbnailVisible());
-        addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "ppt_screenshot.png");
+        addBtn(x + 124, top + 4, 64, 34, 304, L"Grid", "grid.png", g.showGrid);
+        addBtn(x + 124, top + 42, 64, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
+        addBtn(x + 192, top + 4, 72, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
+        addBtn(x + 192, top + 42, 72, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
+        addBtn(x + 268, top + 4, 72, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
+        addBtn(x + 268, top + 42, 72, 34, 108, L"Print preview", "printpreview.png");
         addBtn(x + 344, top + 4, 72, 34, 311, L"Fit to window", "fit_window.png");
-        addBtn(x + 344, top + 42, 72, 34, 312, L"Status bar", "ppt_show.png", g_statusBarVisible);
+        addBtn(x + 344, top + 42, 72, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
         x += 420;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;

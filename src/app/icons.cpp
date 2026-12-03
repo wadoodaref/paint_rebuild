@@ -179,6 +179,38 @@ Image* BestIcon(const char* fileName, int px) {
     return largest ? largest : base;
 }
 
+// The shape gallery's outline icons are black line art; they are drawn in the accent blue.
+bool IsGalleryShape(const char* file) {
+    static const char* const kShapes[] = {
+        "line.png", "curve.png", "oval.png", "rectangle.png", "rounded_rect.png", "polygon.png",
+        "triangle.png", "right_triangle.png", "diamond.png", "pentagon.png", "hexagon.png",
+        "right_arrow.png", "left_arrow.png", "up_arrow.png", "down_arrow.png", "four_point_star.png",
+        "five_point_star.png", "six_point_star.png", "rounded_rect_callout.png", "oval_callout.png",
+        "cloud_callout.png", "heart.png", "lightning.png"};
+    for (const char* s : kShapes)
+        if (std::strcmp(s, file) == 0) return true;
+    return false;
+}
+
+// Premultiplied copy of `source` with every pixel repainted in RGB(0, 95, 183), made once.
+const Image& Tinted(const Image& source) {
+    static std::unordered_map<const Image*, std::unique_ptr<Image>> cache;
+    std::unique_ptr<Image>& slot = cache[&source];
+    if (!slot) {
+        slot = std::make_unique<Image>(source);
+        auto* px = reinterpret_cast<std::uint8_t*>(slot->Bitmap());
+        const std::size_t n = static_cast<std::size_t>(slot->width()) * slot->height();
+        for (std::size_t i = 0; i < n; ++i, px += 4) {
+            const int a = std::min(255, px[3] * 3 / 2);   // thin strokes: a little more weight
+            px[0] = static_cast<std::uint8_t>(183 * a / 255);
+            px[1] = static_cast<std::uint8_t>(95 * a / 255);
+            px[2] = 0;
+            px[3] = static_cast<std::uint8_t>(a);
+        }
+    }
+    return *slot;
+}
+
 }  // namespace
 
 void SetIconDisabled(bool disabled) { g_iconDisabled = disabled; }
@@ -188,8 +220,9 @@ void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
     const bool greyed = g_iconDisabled || std::strstr(fileName, "_disabled") != nullptr;
     if (DrawColorIcon(hdc, fileName, x, y, size, greyed)) return;
     if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
-    Image* img = BestIcon(fileName, size);
+    const Image* img = BestIcon(fileName, size);
     if (!img) return;
+    if (IsGalleryShape(fileName)) img = &Tinted(*img);
     AaDrawBitmap(hdc, img->Bitmap(), img->width(), img->height(), 0, 0, img->width(), img->height(),
                  x, y, size, size);
 }

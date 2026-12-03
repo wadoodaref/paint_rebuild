@@ -1,5 +1,5 @@
-// Coloured Save / Undo / Redo / Cut / Copy / Paste icons. Paint draws these as one-colour font
-// glyphs and its asset set has no coloured art for them, so they are our own vector drawings.
+// Coloured ribbon icons. Paint draws these as one-colour glyphs and its asset set has no
+// coloured art for them, so they are our own vector drawings.
 #pragma once
 
 #include <windows.h>

@@ -2344,3 +2344,11 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** new `src/app/color_icons.*` draws the six as our own vector icons with GDI+ (purple disk, blue arrows, grey scissors with red handles, blue pages, orange clipboard with a white sheet), pale grey when disabled. `icons.cpp` keeps the font-glyph path for Layers only.
 
 **Verification:** MinGW build with no warnings, `pr_selftest` 298/0 FAIL, window captures of the real app with the buttons disabled and enabled. Not checked: high DPI.
+
+## 2026-12-03 - Session 175 - Coloured icons on every ribbon tab
+
+**Request:** "Yes, colour them" (the remaining plain ribbon icons).
+
+**Change:** `color_icons.cpp` draws Crop, Rotate, Flip, Resize, Size, Edit colours, Zoom, Tolerance, Magic select, Outline / Fill, the Image tab (Invert, Properties, Transparent), the View tab (zoom levels, Grid, Rulers, Ribbon, Full screen, Thumbnail, Print preview, Fit to window, Status bar) and the Text tab format buttons (replacing the blurry small bitmaps). Crop, Invert and the View buttons got their own icon names instead of sharing one picture. Shape gallery outlines are tinted accent blue (`icons.cpp`). Dropdown menu icons and the status bar are unchanged.
+
+**Verification:** MinGW build with no warnings, `pr_selftest` 298/0 FAIL, window captures of the Home, Image, View and Text tabs and the Tolerance state. Not checked: high DPI, narrow windows. Seen, not changed: labels on the View tab, Rotate on Home and Tolerance are truncated.
