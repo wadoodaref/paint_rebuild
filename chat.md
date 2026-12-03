@@ -2324,3 +2324,13 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change (`recovery.*`, `main.cpp`):** every minute each tab with unsaved work is written as a `.prproj` snapshot (all layers); the new set is complete before the older one is removed. Saving or closing a tab rewrites the set. Startup restores all snapshots into tabs, marked unsaved; the original file name is kept unless that file changed after the snapshot. Snapshot names carry the process id, so two running copies leave each other's files alone. Old `.bmp` snapshots are still read (newest only). A command-line file now opens in its own tab.
 
 **Verification:** real app with `LOCALAPPDATA` redirected to a scratch folder, timer message posted: two dirty tabs (one with two layers) gave two snapshots; after killing the process both tabs came back with their strokes; saving one left one snapshot; restore plus a command-line file gave two tabs; closing with "No" left no snapshots. Not tested: two copies running at once, restoring an old `.bmp` snapshot, the "file changed since snapshot" case.
+
+## 2026-12-03 - Session 173 - Text: plain text and opaque box came out transparent
+
+**Request:** "Pull, read .md files, proceed to fill gaps" (verify the text effects of session 156).
+
+**Found:** with no effect, GDI zeroed the alpha of every pixel it drew, so black text and the opaque box turned see-through (checkerboard). Effect text with centre or right alignment measured its box at the left edge and cut the glyphs off.
+
+**Change (`text_render.cpp`):** one renderer for all text: GDI draws only the glyph coverage, the app composites (source-over, correct on transparent layers). The box is shifted for centre / right alignment and text is no longer limited to eight line heights.
+
+**Verification:** real app on a grey canvas: plain, Outline, Shadow, Glow, opaque plain and opaque Glow, centred and right-aligned text all rendered correctly (screenshot checked). Not tested: multi-line text, text on a transparent layer.

@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -10,45 +11,17 @@
 #include "text_render.h"
 
 namespace pr {
-namespace {
 
-struct Dib {
-    std::vector<std::uint8_t> bytes;
-    BITMAPINFOHEADER header{};
-};
-
-Dib MakeDib(const Image& image) {
-    Dib dib;
-    const std::size_t pixelBytes = static_cast<std::size_t>(image.width()) * image.height() * 4u;
-    dib.bytes.resize(sizeof(BITMAPINFOHEADER) + pixelBytes);
-    dib.header.biSize = sizeof(BITMAPINFOHEADER);
-    dib.header.biWidth = image.width();
-    dib.header.biHeight = image.height();  // positive => bottom-up
-    dib.header.biPlanes = 1;
-    dib.header.biBitCount = 32;
-    dib.header.biCompression = BI_RGB;
-    std::memcpy(dib.bytes.data(), &dib.header, sizeof(dib.header));
-    std::uint8_t* rows = dib.bytes.data() + sizeof(BITMAPINFOHEADER);
-    const std::size_t stride = static_cast<std::size_t>(image.width()) * 4u;
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const Color c = image.GetPixel(Point{x, y});
-            std::uint8_t* p = rows + static_cast<std::size_t>(image.height() - 1 - y) * stride +
-                              static_cast<std::size_t>(x) * 4;
-            p[0] = Blue(c);
-            p[1] = Green(c);
-            p[2] = Red(c);
-            p[3] = Alpha(c);
-        }
-    }
-    return dib;
-}
-
-// Text with an effect: the glyph coverage is rendered once (white on black), the effect layer is
-// derived from it (dilated outline / offset shadow / blurred glow) and both are alpha-composited.
-bool RenderEffectText(Image& image, const Point& at, const std::wstring& text, Color color,
-                      const TextFormat& format, int fontHeightPx) {
+// GDI zeroes the alpha byte of whatever it draws on a 32-bit surface, so it never touches the
+// picture: only the glyph coverage is rendered (white on black), the optional effect layer is
+// derived from it (dilated outline / offset shadow / blurred glow) and everything is
+// alpha-composited here.
+bool RenderTextIntoImage(Image& image, const Point& at, const std::wstring& text, Color color,
+                         const TextFormat& format) {
     const int W = image.width(), H = image.height();
+    if (text.empty() || W <= 0 || H <= 0) return false;
+    if (at.x < 0 || at.y < 0 || at.x >= W || at.y >= H) return false;
+    const int fontHeightPx = std::max(6, format.heightPx);
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = W;
@@ -76,7 +49,8 @@ bool RenderEffectText(Image& image, const Point& at, const std::wstring& text, C
     const HGDIOBJ oldFont = SelectObject(memory, font);
     SetTextColor(memory, RGB(255, 255, 255));
     SetBkMode(memory, TRANSPARENT);
-    RECT rect{at.x, at.y, W, std::min(H, at.y + fontHeightPx * 8)};
+    // Text flows to the right edge of the canvas, matching the in-place box.
+    RECT rect{at.x, at.y, W, H};
     UINT alignFlags = DT_LEFT;
     if (format.align == TextAlign::Center) alignFlags = DT_CENTER;
     else if (format.align == TextAlign::Right) alignFlags = DT_RIGHT;
@@ -88,9 +62,13 @@ bool RenderEffectText(Image& image, const Point& at, const std::wstring& text, C
     DeleteObject(font);
     GdiFlush();
     SelectObject(memory, oldBitmapFx);
+    // DT_CALCRECT keeps the box at the left edge; move it to where aligned text was drawn.
+    const LONG textWidth = measured.right - measured.left;
+    if (format.align == TextAlign::Center) OffsetRect(&measured, (rect.right - rect.left - textWidth) / 2, 0);
+    else if (format.align == TextAlign::Right) OffsetRect(&measured, rect.right - rect.left - textWidth, 0);
 
     const int pad = std::max(3, fontHeightPx / 4);
-    const int x0 = std::max(0, std::min<int>(at.x, measured.left) - pad);
+    const int x0 = std::max(0, static_cast<int>(measured.left) - pad);
     const int y0 = std::max(0, at.y - pad);
     const int x1 = std::min(W, std::max<int>(measured.right, at.x + 1) + pad);
     const int y1 = std::min(H, std::max<int>(measured.bottom, at.y + 1) + pad);
@@ -161,11 +139,13 @@ bool RenderEffectText(Image& image, const Point& at, const std::wstring& text, C
         if (a <= 0.003f) return;
         a = std::min(1.0f, a);
         const Color dst = image.GetPixel(Point{x, y});
-        const auto mix = [a](std::uint8_t s, std::uint8_t d) {
-            return static_cast<std::uint8_t>(std::lround(s * a + d * (1.0f - a)));
+        const float under = Alpha(dst) / 255.0f * (1.0f - a);   // source-over, straight alpha
+        const float out = a + under;
+        const auto mix = [a, under, out](std::uint8_t s, std::uint8_t d) {
+            return static_cast<std::uint8_t>(std::lround((s * a + d * under) / out));
         };
-        const std::uint8_t outA = static_cast<std::uint8_t>(std::max<int>(Alpha(dst), std::lround(a * 255.0f)));
-        image.SetPixel(Point{x, y}, MakeColor(mix(Red(c), Red(dst)), mix(Green(c), Green(dst)), mix(Blue(c), Blue(dst)), outA));
+        image.SetPixel(Point{x, y}, MakeColor(mix(Red(c), Red(dst)), mix(Green(c), Green(dst)), mix(Blue(c), Blue(dst)),
+                                              static_cast<std::uint8_t>(std::lround(out * 255.0f))));
     };
     if (format.opaqueBackground) {
         for (int y = 0; y < bh; ++y)
@@ -179,78 +159,6 @@ bool RenderEffectText(Image& image, const Point& at, const std::wstring& text, C
             over(x0 + x, y0 + y, format.effectColor, effect[i]);
             over(x0 + x, y0 + y, color, cover[i]);
         }
-    DeleteObject(section);
-    DeleteDC(memory);
-    ReleaseDC(nullptr, screen);
-    return true;
-}
-
-}  // namespace
-
-bool RenderTextIntoImage(Image& image, const Point& at, const std::wstring& text,
-                         Color color, const TextFormat& format) {
-    if (text.empty() || image.width() <= 0 || image.height() <= 0) return false;
-    if (at.x < 0 || at.y < 0 || at.x >= image.width() || at.y >= image.height()) return false;
-    const int fontHeightPx = std::max(6, format.heightPx);
-    if (format.effect != TextFormat::Effect::None)
-        return RenderEffectText(image, at, text, color, format, fontHeightPx);
-
-    Dib dib = MakeDib(image);
-    HDC screen = GetDC(nullptr);
-    HDC memory = CreateCompatibleDC(screen);
-    void* bits = nullptr;
-    HBITMAP section = CreateDIBSection(memory, reinterpret_cast<BITMAPINFO*>(&dib.header),
-                                       DIB_RGB_COLORS, &bits, nullptr, 0);
-    if (!memory || !section || !bits) {
-        if (section) DeleteObject(section);
-        if (memory) DeleteDC(memory);
-        ReleaseDC(nullptr, screen);
-        return false;
-    }
-    const std::size_t pixelBytes = static_cast<std::size_t>(image.width()) * image.height() * 4u;
-    std::memcpy(bits, dib.bytes.data() + sizeof(BITMAPINFOHEADER), pixelBytes);
-    const HGDIOBJ oldBitmap = SelectObject(memory, section);   // GDI draws into the DIB only when selected
-
-    HFONT font = CreateFontW(fontHeightPx, 0, 0, 0,
-                             format.bold ? FW_BOLD : FW_NORMAL,
-                             format.italic ? TRUE : FALSE,
-                             format.underline ? TRUE : FALSE,
-                             format.strikeOut ? TRUE : FALSE,
-                             DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             ANTIALIASED_QUALITY, FF_DONTCARE,
-                             format.fontFamily.empty() ? L"Segoe UI" : format.fontFamily.c_str());
-    const HGDIOBJ oldFont = SelectObject(memory, font);
-    SetTextColor(memory, RGB(Red(color), Green(color), Blue(color)));
-    if (format.opaqueBackground) {
-        SetBkMode(memory, OPAQUE);
-        SetBkColor(memory, RGB(Red(format.background), Green(format.background),
-                               Blue(format.background)));
-    } else {
-        SetBkMode(memory, TRANSPARENT);
-    }
-    // Text flows to the right edge of the canvas, matching the in-place box.
-    RECT rect{at.x, at.y, image.width(),
-              std::min(image.height(), at.y + fontHeightPx * 8)};
-    UINT alignFlags = DT_LEFT;
-    if (format.align == TextAlign::Center) alignFlags = DT_CENTER;
-    else if (format.align == TextAlign::Right) alignFlags = DT_RIGHT;
-    DrawTextW(memory, text.c_str(), static_cast<int>(text.size()), &rect,
-              alignFlags | DT_TOP | DT_NOPREFIX);
-    SelectObject(memory, oldFont);
-    DeleteObject(font);
-    GdiFlush();
-    SelectObject(memory, oldBitmap);
-
-    std::memcpy(dib.bytes.data() + sizeof(BITMAPINFOHEADER), bits, pixelBytes);
-    const std::uint8_t* rows = dib.bytes.data() + sizeof(BITMAPINFOHEADER);
-    const std::size_t stride = static_cast<std::size_t>(image.width()) * 4u;
-    for (int y = 0; y < image.height(); ++y) {
-        for (int x = 0; x < image.width(); ++x) {
-            const std::uint8_t* p = rows + static_cast<std::size_t>(image.height() - 1 - y) * stride +
-                                    static_cast<std::size_t>(x) * 4;
-            image.SetPixel(Point{x, y}, MakeColor(p[2], p[1], p[0], p[3]));
-        }
-    }
     DeleteObject(section);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
