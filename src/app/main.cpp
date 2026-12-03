@@ -3785,6 +3785,52 @@ static std::wstring UserStickerDir() {
     return dir;
 }
 
+// Custom / recent colours: the 16 slots of the Edit colors dialog's "Custom colors" grid, kept in
+// %LOCALAPPDATA%\PaintRebuild\colors.txt (one BBGGRR hex per line, newest first). A colour picked in the
+// dialog or with the eyedropper moves to the front; colours the user adds in the dialog are kept too.
+static COLORREF g_customColors[16];
+static bool g_customColorsLoaded = false;
+
+static std::wstring CustomColorsFile() {
+    wchar_t localAppData[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) == 0) return {};
+    std::wstring dir = std::wstring(localAppData) + L"\\PaintRebuild";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\colors.txt";
+}
+
+static void LoadCustomColors() {
+    if (g_customColorsLoaded) return;
+    g_customColorsLoaded = true;
+    for (COLORREF& c : g_customColors) c = RGB(255, 255, 255);
+    const std::wstring path = CustomColorsFile();
+    if (path.empty()) return;
+    FILE* f = _wfopen(path.c_str(), L"r");
+    if (!f) return;
+    unsigned v = 0;
+    for (int i = 0; i < 16 && fscanf(f, "%x", &v) == 1; ++i) g_customColors[i] = static_cast<COLORREF>(v);
+    fclose(f);
+}
+
+static void SaveCustomColors() {
+    const std::wstring path = CustomColorsFile();
+    if (path.empty()) return;
+    FILE* f = _wfopen(path.c_str(), L"w");
+    if (!f) return;
+    for (COLORREF c : g_customColors) fprintf(f, "%06X\n", static_cast<unsigned>(c & 0xFFFFFF));
+    fclose(f);
+}
+
+static void RememberColor(Color c) {
+    LoadCustomColors();
+    const COLORREF cr = RGB(Red(c), Green(c), Blue(c));
+    int at = 15;   // reuse the slot of an existing identical colour, else drop the oldest
+    for (int i = 0; i < 16; ++i) if (g_customColors[i] == cr) { at = i; break; }
+    for (int i = at; i > 0; --i) g_customColors[i] = g_customColors[i - 1];
+    g_customColors[0] = cr;
+    SaveCustomColors();
+}
+
 static void RefreshUserStickers() {
     g_userStickers.clear();
     const std::wstring dir = UserStickerDir();
@@ -4807,16 +4853,21 @@ void DoCommand(WORD id) {
             break;
         }
         case 501: {
+            // Edits the active colour slot (Color 1 or Color 2); the dialog's custom grid holds the recent colours.
+            LoadCustomColors();
+            Color& target = (g_activeColorSlot == 2) ? g.background : g.foreground;
             CHOOSECOLORW color{};
             color.lStructSize = sizeof(color);
             color.hwndOwner = g.hwnd;
-            color.rgbResult = RGB(Red(g.foreground), Green(g.foreground), Blue(g.foreground));
-            static COLORREF customColors[16] = {};
-            color.lpCustColors = customColors;
+            color.rgbResult = RGB(Red(target), Green(target), Blue(target));
+            color.lpCustColors = g_customColors;
             color.Flags = CC_RGBINIT | CC_FULLOPEN;
-            if (ChooseColorW(&color)) {
-                g.foreground = MakeColor(GetRValue(color.rgbResult), GetGValue(color.rgbResult),
-                                         GetBValue(color.rgbResult), 255);
+            const bool accepted = ChooseColorW(&color) != 0;
+            SaveCustomColors();   // colours added with "Add to Custom Colors" persist even on Cancel
+            if (accepted) {
+                target = MakeColor(GetRValue(color.rgbResult), GetGValue(color.rgbResult),
+                                   GetBValue(color.rgbResult), 255);
+                RememberColor(target);
                 RebuildTool();
                 InvalidateRect(g.hwnd, nullptr, TRUE);
             }
@@ -5216,6 +5267,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
             if (g.toolKind == PaintToolKind::PickColor && g.context) {
                 g.foreground = g.context->foreground;
+                RememberColor(g.foreground);
                 RebuildTool();
             }
             g.drawing = true;

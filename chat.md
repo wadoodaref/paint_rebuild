@@ -2378,3 +2378,11 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** `CRectTool` (rectangle, oval, rounded rectangle and the 23 auto shapes) no longer commits on mouse-up. The shape stays live with a dashed box and 8 handles: drag inside to move, drag a handle to resize, Enter / a click away from the shape / any ribbon or menu command / tab switch / closing commits it as one undo step; Esc discards it. New `CPaintTool` hooks `EditRect()`, `Commit()`, `SetViewScale()`; `main.cpp` draws the handles and commits in `DoCommand`, `RebuildTool` (only when the tool still belongs to the current image), `StashActive` and `WM_CLOSE`. A plain click (under 2 px) still commits at once.
 
 **Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (new move / resize / Enter / click-away checks). GUI: drew a triangle, moved it, resized by the bottom-right handle (dashed box and handles visible), Enter removed the handles, Undo removed the whole shape in one step. Not checked: other handles by mouse, zoomed view, Esc, line/curve/polygon tools (not editable), no rotate handle.
+
+## 2026-12-03 - Session 179 - Custom and recent colours
+
+**Request:** "finish all modules bigger to smaller" - third module: colour palette management.
+
+**Change:** Edit colors (command 501) now edits the active slot (Color 1 or Color 2; it always edited Color 1 before). The dialog's 16-slot Custom colors grid is persisted in `%LOCALAPPDATA%\PaintRebuild\colors.txt` (hex per line, newest first) and acts as the recent-colours list: a colour accepted in the dialog or taken with the eyedropper moves to the front, and colours added with "Add to Custom Colors" are kept even when the dialog is cancelled. No new ribbon row, so the Colors group layout is unchanged.
+
+**Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (no new selftest: UI/file code). GUI: opened Edit colors with a prepared `colors.txt` (4 colours), cancelled; the file was rewritten with the 4 colours kept and the other 12 slots filled white, so load and save work. Not checked by eye: the dialog's grid showing the colours (another window covered the screen), the eyedropper path, Color 2 editing by mouse. I removed the test `colors.txt` afterwards.
