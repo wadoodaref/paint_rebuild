@@ -2259,3 +2259,21 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Bug (from my session 150):** `.prproj` open/save converted the path to the ANSI code page, so a project with an Arabic file name did not open. `core/project.*` now take `std::filesystem::path`; the `NarrowPath` helper in `main.cpp` is gone.
 
 **Verification:** MSVC build OK, `pr_selftest` 285/0 FAIL. Real app opened from the command line with generated 3-layer projects (`ascii.prproj` and an Arabic-named one), Image > Flip Horizontal + Save: in both files every layer was flipped (including the hidden one), names and visibility preserved. This also covers the project round trip and layered flip that session 150 left untested. Not tested: crop / resize / rotate with several layers.
+
+
+## 2026-12-03 - Session 168 - Free-rotation handle for floating objects; five selection bugs fixed
+
+**Request:** "proceed with other paint 3d features, 2d features".
+
+**Feature (Paint 3D style):** selections, pasted pictures and stickers have a round handle above the box (below it near the top of the view). Dragging it turns the object freely; Shift snaps to 15 degrees. Repeated turns resample from the unrotated copy (`pr::RotatedSmooth`, bilinear, transparent corners, exact at right angles). A floating object now stays floating after a move or turn until a click elsewhere commits it; one undo step covers the whole manipulation.
+
+**Bugs found and fixed:**
+1. Moving a pasted object or sticker erased what lay under its starting spot (filled with Color 2). Only lifted selections leave a hole now.
+2. The canvas could show a stale drag position: assigning one `Image` over another repeated an old revision, so the view cache was not rebuilt. Assignment now always advances the revision.
+3. Pasting something larger than the canvas stretched the existing picture; the canvas is now extended (all layers grow when there are several, and the undo history is cleared in that case).
+4. Selection outline / Select All were one pixel short (the selection tool's end point is exclusive).
+5. The tab close mark and other non-ASCII UI text showed as mojibake: `build.ps1` now passes `/utf-8`.
+
+**Verification:** MSVC build OK, `pr_selftest` 293/0 FAIL. Real app (messages posted to the window, window-only captures): sticker moved twice then turned 45 degrees with no hole; undo restored the picture; rectangle selection turned 90 degrees (80 x 140) and moved, one undo gave zero differing canvas pixels from the original; click inside a selection without moving changed nothing; sticker on a 30 x 30 image grew the canvas to 48 x 48 without stretching, undo returned 30 x 30. Not tested in the app: Shift snap, free-form / magic selections with the handle, paste-grow with several layers, zoom other than 100%, crop / resize / rotate with several layers (still open from Session 167).
+
+**Packaging:** `tools/build_portable.ps1` hung in `Compress-Archive` (0-byte zip, also at the end of the previous session); it now writes the zip with `System.IO.Compression.ZipFile`.

@@ -60,7 +60,10 @@ Autorecovery snapshots and settings are stored per user under
 Set-Content -LiteralPath (Join-Path $app 'README.txt') -Value $readme -Encoding UTF8
 
 $zip = Join-Path $outputRoot "$projectName.zip"
-Compress-Archive -Path $app -DestinationPath $zip -Force
+# Compress-Archive has hung here leaving a 0-byte zip; the .NET writer takes about a second.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+[IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 
 $iconCount = (Get-ChildItem -LiteralPath (Join-Path $app 'assets\icons') -Filter *.png | Measure-Object).Count
 $zipSize = (Get-Item -LiteralPath $zip).Length

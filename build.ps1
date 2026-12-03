@@ -75,7 +75,7 @@ function Build-Step([string]$key, [string]$name, [string]$cmd) {
 Push-Location $build
 try {
     if ($vcvars) {
-        $common = '/nologo /EHsc /std:c++17 /W3 /O2 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS'
+        $common = '/nologo /utf-8 /EHsc /std:c++17 /W3 /O2 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS'
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'selftest' 'pr_selftest.exe' "call `"$vcvars`" >nul && cl $common $src /Fe:pr_selftest.exe /link /SUBSYSTEM:CONSOLE"
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '

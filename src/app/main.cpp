@@ -188,7 +188,8 @@ AppState g;
 // Layers module: the active layer lives in g.image, the others in g_layers.
 pr::LayerDoc g_layers;
 bool g_layersDirty = false;      // layer structure changed since the last save
-bool DocDirty() { return g.stock.IsDirty() || g_layersDirty; }
+bool g_floatDirty = false;       // a floating object has been placed or changed but not committed
+bool DocDirty() { return g.stock.IsDirty() || g_layersDirty || g_floatDirty; }
 
 // What the canvas shows (and what flattened output writes): the composite when there are
 // several layers, otherwise the one image itself.
@@ -267,9 +268,12 @@ struct SelectionDragState {
     bool floatingPending = false;  // pasted/floating content placed but not committed
     Rect src{};
     Point start{};
-    std::unique_ptr<Image> original;  // image before lift/paste
-    std::unique_ptr<Image> content;   // lifted/pasted pixels
-    std::unique_ptr<Image> undoBefore; // when set: the image to undo to (rotate/flip of a selection)
+    bool freshLift = false;           // lifted by the current gesture and not changed yet
+    std::unique_ptr<Image> original;  // the canvas under the floating content (lift: with the hole filled)
+    std::unique_ptr<Image> content;   // lifted/pasted pixels, positioned at src (may overhang the canvas)
+    std::unique_ptr<Image> unrotated; // content before free rotation, so repeated turns do not blur it
+    double angle = 0.0;               // free rotation applied to `unrotated`
+    std::unique_ptr<Image> undoBefore; // when set: the image to undo to (lift, or paste that grew the canvas)
     const Image& UndoBeforeImage() const { return undoBefore ? *undoBefore : *original; }
 };
 SelectionDragState g_selDrag;
@@ -277,12 +281,16 @@ SelectionDragState g_selDrag;
 void SetTitle();
 void RebuildTool();
 
-void ClearFloatingSelectionState() {
+void ResetFloat() {
+    g_floatDirty = false;
     g_selDrag.floatingPending = false;
-    if (!g_selDrag.active) {
-        g_selDrag.original.reset();
-        g_selDrag.content.reset();
-    }
+    g_selDrag.active = false;
+    g_selDrag.freshLift = false;
+    g_selDrag.original.reset();
+    g_selDrag.content.reset();
+    g_selDrag.unrotated.reset();
+    g_selDrag.angle = 0.0;
+    g_selDrag.undoBefore.reset();
 }
 
 void CommitFloatingSelection() {
@@ -290,53 +298,117 @@ void CommitFloatingSelection() {
     auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
     auto after = std::make_unique<Image>(*g.image);
     g.stock.Commit(std::make_unique<SnapshotOperation>(OperationKind::FillRectangle, std::move(before), std::move(after)));
-    g_selDrag.floatingPending = false;
-    g_selDrag.active = false;
-    g_selDrag.original.reset();
-    g_selDrag.content.reset();
-    g_selDrag.undoBefore.reset();
+    ResetFloat();
     SetTitle();
 }
 
 void CancelFloatingSelection() {
     if (!g_selDrag.floatingPending || !g_selDrag.original) return;
     *g.image = g_selDrag.UndoBeforeImage();
-    g_selDrag.floatingPending = false;
-    g_selDrag.active = false;
-    g_selDrag.original.reset();
-    g_selDrag.content.reset();
-    g_selDrag.undoBefore.reset();
+    ResetFloat();
     if (g.tool) g.tool->OnCancel();
+    SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+// Keeps at least one pixel of a floating object on the canvas.
+Point ClampFloatPos(Point at) {
+    at.x = std::max(1 - g_selDrag.content->width(), std::min(at.x, g.image->width() - 1));
+    at.y = std::max(1 - g_selDrag.content->height(), std::min(at.y, g.image->height() - 1));
+    return at;
+}
+
+// Redraws the floating content with its top-left corner at `at` and outlines the visible part.
+void ComposeFloat(Point at) {
+    if (!g_selDrag.original || !g_selDrag.content) return;
+    const int cw = g_selDrag.content->width(), ch = g_selDrag.content->height();
+    *g.image = *g_selDrag.original;
+    at = ClampFloatPos(at);
+    g.image->Blit(*g_selDrag.content, at, g_transparentSelection, g.background);
+    g_floatDirty = !g_selDrag.freshLift;
+    if (g.toolKind != PaintToolKind::Selection) {   // a floating object is outlined by its box
+        g.toolKind = PaintToolKind::Selection;
+        g.tool = std::make_unique<SelectionTool>(*g.context);
+    }
+    if (!g.tool) return;
+    const int left = std::max(0, static_cast<int>(at.x)), top = std::max(0, static_cast<int>(at.y));
+    const int right = std::min(g.image->width(), static_cast<int>(at.x) + cw);
+    const int bottom = std::min(g.image->height(), static_cast<int>(at.y) + ch);
+    g.tool->OnStylusDown(Point{left, top});
+    g.tool->OnStylusMove(Point{right, bottom});   // the tool's end point is exclusive
+    g.tool->OnStylusUp(Point{right, bottom});
+}
+
+// Lifts the selected pixels off the canvas (leaving Color 2 behind) so they can be moved,
+// turned or flipped. Nothing visible changes until the float is first altered.
+bool LiftSelection(const Rect& sel) {
+    if (sel.w <= 0 || sel.h <= 0 || sel.x < 0 || sel.y < 0 ||
+        sel.x + sel.w > g.image->width() || sel.y + sel.h > g.image->height()) return false;
+    ResetFloat();
+    g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h});
+    for (int sy = 0; sy < sel.h; ++sy)
+        for (int sx = 0; sx < sel.w; ++sx)
+            g_selDrag.content->SetPixel(Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
+    g_selDrag.undoBefore = std::make_unique<Image>(*g.image);
+    g_selDrag.original = std::make_unique<Image>(*g.image);
+    g_selDrag.original->FillRect(sel, g.background);
+    g_selDrag.src = sel;
+    g_selDrag.floatingPending = true;
+    g_selDrag.freshLift = true;
+    return true;
+}
+
+// Ends a gesture that lifted the selection but changed nothing: put the canvas back as it was.
+void DropFreshLift() {
+    if (g_selDrag.undoBefore) *g.image = *g_selDrag.undoBefore;
+    ResetFloat();
 }
 
 bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0}) {
     if (!pasted) return false;
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     origin.x = std::max(0, std::min(origin.x, g.image->width() - pasted->width()));
     origin.y = std::max(0, std::min(origin.y, g.image->height() - pasted->height()));
-    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-    auto original = std::make_unique<Image>(*g.image);
+    std::unique_ptr<Image> beforeGrow;
     const int nw = std::max(g.image->width(), pasted->width());
     const int nh = std::max(g.image->height(), pasted->height());
-    if (nw != g.image->width() || nh != g.image->height())
-        g.image->Resize(Size{nw, nh}, ResizeMode::Nearest, ResizeDirection::Both);
-    g.image->Blit(*pasted, origin, g_transparentSelection, g.background);
-    g_selDrag.src = Rect{origin.x, origin.y, pasted->width(), pasted->height()};
-    g_selDrag.content = std::move(pasted);
-    g_selDrag.original = std::move(original);
-    g_selDrag.active = false;
-    g_selDrag.floatingPending = false; // prevent RebuildTool from committing
+    if (nw != g.image->width() || nh != g.image->height()) {
+        // A bigger paste enlarges the canvas (existing pixels are not stretched). With several
+        // layers all of them grow and the single-image undo history is dropped.
+        if (g_layers.Multi()) {
+            g_layers.ForEachInactive([&](Image& i) { i.ResizeCanvas(Size{nw, nh}, MakeColor(0, 0, 0, 0)); });
+            g.image->ResizeCanvas(Size{nw, nh}, MakeColor(0, 0, 0, 0));
+            g.stock.Clear();
+            g_layersDirty = true;
+        } else {
+            beforeGrow = std::make_unique<Image>(*g.image);
+            g.image->ResizeCanvas(Size{nw, nh}, g.background);
+        }
+    }
+    auto base = std::make_unique<Image>(*g.image);
+    ResetFloat();   // nothing pending while the tool is rebuilt
     g.toolKind = PaintToolKind::Selection;
     RebuildTool();
+    g_selDrag.src = Rect{origin.x, origin.y, pasted->width(), pasted->height()};
+    g_selDrag.content = std::move(pasted);
+    g_selDrag.original = std::move(base);
+    g_selDrag.undoBefore = std::move(beforeGrow);
     g_selDrag.floatingPending = true;
-    if (g.tool) {
-        g.tool->OnStylusDown(Point{origin.x, origin.y});
-        g.tool->OnStylusMove(Point{origin.x + g_selDrag.src.w - 1, origin.y + g_selDrag.src.h - 1});
-        g.tool->OnStylusUp(Point{origin.x + g_selDrag.src.w - 1, origin.y + g_selDrag.src.h - 1});
-    }
+    ComposeFloat(origin);
     SetTitle();
     InvalidateRect(g.hwnd, nullptr, TRUE);
     return true;
+}
+
+// Swaps the floating content for a transformed one, keeping its centre where it was.
+void SetFloatContent(std::unique_ptr<Image> next, double cx, double cy) {
+    if (!next) return;
+    const Point at{static_cast<int>(std::floor(cx - next->width() / 2.0 + 0.5)),
+                   static_cast<int>(std::floor(cy - next->height() / 2.0 + 0.5))};
+    g_selDrag.src = Rect{at.x, at.y, next->width(), next->height()};
+    g_selDrag.content = std::move(next);
+    g_selDrag.freshLift = false;
+    ComposeFloat(at);
 }
 
 // Paint's Rotate/Flip act on the selection when there is one: the selected pixels are lifted,
@@ -345,22 +417,26 @@ bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0
 bool TransformSelection(const std::function<void(Image&)>& transform) {
     if (!g.tool || !HasActiveSelection() || SelectionIsInverted()) return false;
     if (g.toolKind != PaintToolKind::Selection && g.toolKind != PaintToolKind::FreeFormSelection) return false;
-    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-    const Rect sel = g.tool->SelectionRect();
-    if (sel.w <= 0 || sel.h <= 0 || sel.x < 0 || sel.y < 0 ||
-        sel.x + sel.w > g.image->width() || sel.y + sel.h > g.image->height()) return false;
-    auto content = std::make_unique<Image>(Size{sel.w, sel.h});
-    for (int sy = 0; sy < sel.h; ++sy)
-        for (int sx = 0; sx < sel.w; ++sx)
-            content->SetPixel(Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
-    transform(*content);
-    auto before = std::make_unique<Image>(*g.image);
-    g.image->FillRect(sel, g.background);
-    const Point origin{sel.x + sel.w / 2 - content->width() / 2, sel.y + sel.h / 2 - content->height() / 2};
-    if (!StartFloatingPaste(std::move(content), origin)) { *g.image = *before; return false; }
-    g_selDrag.undoBefore = std::move(before);
+    if (!g_selDrag.floatingPending && !LiftSelection(g.tool->SelectionRect())) return false;
+    auto next = std::make_unique<Image>(*g_selDrag.content);
+    transform(*next);
+    const double cx = g_selDrag.src.x + g_selDrag.src.w / 2, cy = g_selDrag.src.y + g_selDrag.src.h / 2;
+    g_selDrag.unrotated.reset();
+    g_selDrag.angle = 0.0;
+    SetFloatContent(std::move(next), cx, cy);
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
     return true;
 }
+
+// Paint 3D-style free rotation: drag the round handle above the selection (Shift: 15 degree steps).
+struct SelectionRotateDrag {
+    bool active = false;
+    double cx = 0, cy = 0;          // centre in image coordinates
+    double screenX = 0, screenY = 0; // centre in client coordinates
+    double startPointer = 0, startAngle = 0;
+};
+SelectionRotateDrag g_selRotate;
 
 // Paint-style selection handles (8: 4 corners + 4 edges).
 struct SelectionHandleDrag {
@@ -704,6 +780,72 @@ void DrawSelectionHandles(HDC hdc, const RECT& canvas, const Rect& r) {
     }
 }
 
+POINT RotateHandlePoint(const RECT& canvas, const Rect& r) {
+    const POINT top = SelectionHandlePoint(canvas, r, 3);
+    if (top.y - 22 >= ViewportRect().top + 6) return POINT{top.x, top.y - 22};
+    const POINT bottom = SelectionHandlePoint(canvas, r, 4);
+    return POINT{bottom.x, bottom.y + 22};
+}
+
+bool HitRotateHandle(int x, int y) {
+    if (!g.tool || !HasActiveSelection() || SelectionIsInverted()) return false;
+    if (g.toolKind != PaintToolKind::Selection &&
+        g.toolKind != PaintToolKind::FreeFormSelection) return false;
+    const Rect r = g.tool->SelectionRect();
+    if (r.w <= 1 || r.h <= 1) return false;
+    const POINT p = RotateHandlePoint(CanvasRect(), r);
+    return std::abs(p.x - x) <= 7 && std::abs(p.y - y) <= 7;
+}
+
+void DrawRotateHandle(HDC hdc, const RECT& canvas, const Rect& r) {
+    if (r.w <= 1 || r.h <= 1) return;
+    const POINT p = RotateHandlePoint(canvas, r);
+    const bool above = p.y < SelectionHandlePoint(canvas, r, 3).y;
+    const POINT edge = SelectionHandlePoint(canvas, r, above ? 3 : 4);
+    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+    HBRUSH br = CreateSolidBrush(RGB(255, 255, 255));
+    HGDIOBJ op = SelectObject(hdc, pen);
+    HGDIOBJ ob = SelectObject(hdc, br);
+    MoveToEx(hdc, edge.x, edge.y + (above ? -3 : 3), nullptr);
+    LineTo(hdc, p.x, p.y);
+    Ellipse(hdc, p.x - 6, p.y - 6, p.x + 7, p.y + 7);
+    SelectObject(hdc, ob);
+    SelectObject(hdc, op);
+    DeleteObject(br);
+    DeleteObject(pen);
+}
+
+bool BeginSelectionRotate(int x, int y) {
+    const Rect sel = g.tool->SelectionRect();
+    const POINT mid{(SelectionHandlePoint(CanvasRect(), sel, 5).x + SelectionHandlePoint(CanvasRect(), sel, 8).x) / 2,
+                    (SelectionHandlePoint(CanvasRect(), sel, 5).y + SelectionHandlePoint(CanvasRect(), sel, 8).y) / 2};
+    if (!g_selDrag.floatingPending && !LiftSelection(sel)) return false;
+    if (!g_selDrag.unrotated) {
+        g_selDrag.unrotated = std::make_unique<Image>(*g_selDrag.content);
+        g_selDrag.angle = 0.0;
+    }
+    g_selRotate.active = true;
+    g_selRotate.cx = g_selDrag.src.x + g_selDrag.src.w / 2.0;
+    g_selRotate.cy = g_selDrag.src.y + g_selDrag.src.h / 2.0;
+    g_selRotate.screenX = mid.x;
+    g_selRotate.screenY = mid.y;
+    g_selRotate.startPointer = std::atan2(y - g_selRotate.screenY, x - g_selRotate.screenX);
+    g_selRotate.startAngle = g_selDrag.angle;
+    return true;
+}
+
+void ApplySelectionRotate(int x, int y, bool snap) {
+    if (!g_selDrag.unrotated) return;
+    constexpr double kStep = 3.14159265358979323846 / 12.0;
+    double angle = g_selRotate.startAngle +
+                   std::atan2(y - g_selRotate.screenY, x - g_selRotate.screenX) - g_selRotate.startPointer;
+    if (snap) angle = std::round(angle / kStep) * kStep;
+    if (std::abs(angle - g_selDrag.angle) < 1e-9) return;
+    g_selDrag.angle = angle;
+    SetFloatContent(std::make_unique<Image>(pr::RotatedSmooth(*g_selDrag.unrotated, angle)),
+                    g_selRotate.cx, g_selRotate.cy);
+}
+
 void ApplySelectionHandleDrag(int x, int y) {
     if (!g.image) return;
     const int dx = (x - g_selHandle.startX) / std::max(1, g.zoom);
@@ -892,7 +1034,12 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             SelectObject(hdc, oldBr);
             DeleteObject(wpen);
             DeleteObject(dash);
-            if (regions.size() == 1) DrawSelectionHandles(hdc, canvas, r);
+            if (regions.size() == 1) {
+                DrawSelectionHandles(hdc, canvas, r);
+                if ((g.toolKind == PaintToolKind::Selection || g.toolKind == PaintToolKind::FreeFormSelection) &&
+                    !SelectionIsInverted())
+                    DrawRotateHandle(hdc, canvas, r);
+            }
         }
     }
 }
@@ -992,25 +1139,13 @@ bool SelectionIsInverted() {
 
 void SetSelectionRect(const Rect& rect) {
     if (!g.tool) return;
-    const Point end{rect.x + std::max(0, rect.w - 1), rect.y + std::max(0, rect.h - 1)};
+    const Point end{rect.x + std::max(0, rect.w), rect.y + std::max(0, rect.h)};
     g.tool->OnStylusDown(Point{rect.x, rect.y});
     g.tool->OnStylusMove(end);
 }
 
 void ApplySelectionDragPreview(int dx, int dy) {
-    if (!g_selDrag.original || !g_selDrag.content) return;
-    *g.image = *g_selDrag.original;
-    g.image->FillRect(g_selDrag.src, g.background);
-    g.image->Blit(*g_selDrag.content, Point{g_selDrag.src.x + dx, g_selDrag.src.y + dy},
-                  g_transparentSelection, g.background);
-    Rect moved = g_selDrag.src;
-    moved.x += dx;
-    moved.y += dy;
-    moved.x = std::max(0, std::min(moved.x, g.image->width() - 1));
-    moved.y = std::max(0, std::min(moved.y, g.image->height() - 1));
-    moved.w = std::min(moved.w, g.image->width() - moved.x);
-    moved.h = std::min(moved.h, g.image->height() - moved.y);
-    SetSelectionRect(moved);
+    ComposeFloat(Point{g_selDrag.src.x + dx, g_selDrag.src.y + dy});
 }
 
 CommandLayout BuildCommandLayout() {
@@ -4259,8 +4394,8 @@ void DoCommand(WORD id) {
             g.toolKind = PaintToolKind::Selection;
             g.tool = std::make_unique<SelectionTool>(*g.context);
             g.tool->OnStylusDown(Point{0, 0});
-            g.tool->OnStylusMove(Point{g.image->width() - 1, g.image->height() - 1});
-            g.tool->OnStylusUp(Point{g.image->width() - 1, g.image->height() - 1});
+            g.tool->OnStylusMove(Point{g.image->width(), g.image->height()});
+            g.tool->OnStylusUp(Point{g.image->width(), g.image->height()});
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
         }
@@ -4586,6 +4721,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 POINT cp; GetCursorPos(&cp); ScreenToClient(hwnd, &cp);
                 if (HitRect(ViewportRect(), cp.x, cp.y)) { SetCursor(LoadCursor(nullptr, IDC_CROSS)); return TRUE; }
             }
+            if (LOWORD(lParam) == HTCLIENT) {
+                POINT cp; GetCursorPos(&cp); ScreenToClient(hwnd, &cp);
+                if (g_selRotate.active || (HitRect(ViewportRect(), cp.x, cp.y) && HitRotateHandle(cp.x, cp.y))) {
+                    SetCursor(LoadCursor(nullptr, IDC_HAND)); return TRUE;
+                }
+            }
             return DefWindowProc(hwnd, message, wParam, lParam);
         case WM_LBUTTONDBLCLK: {
             // Double-click on the canvas area: switch to full-screen view mode.
@@ -4779,6 +4920,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     return 0;
                 }
             }
+            if (g_armedSticker < 0 && HitRect(ViewportRect(), x, y) && HitRotateHandle(x, y)) {
+                if (BeginSelectionRotate(x, y)) SetCapture(hwnd);
+                return 0;
+            }
             const pr::Point p = ToImagePoint(x, y);
             if (p.x < 0 || p.y < 0 || p.x >= g.image->width() || p.y >= g.image->height())
                 return 0;
@@ -4794,6 +4939,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 const Rect sel = g.tool->SelectionRect();
                 const int handle = HitSelectionHandle(x, y);
                 if (handle != 0) {
+                    // Resizing the outline reselects canvas pixels, so settle a floating object first.
+                    if (g_selDrag.floatingPending) CommitFloatingSelection();
                     g_selHandle.active = true;
                     g_selHandle.handle = handle;
                     g_selHandle.original = sel;
@@ -4802,25 +4949,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     SetCapture(hwnd);
                     return 0;
                 }
-                if (Contains(sel, p)) {
-                    if (g_selDrag.floatingPending && g_selDrag.original && g_selDrag.content) {
-                        g_selDrag.active = true;
-                        g_selDrag.src = sel;
-                        g_selDrag.start = p;
-                        // keep floatingPending/original/content for commit on mouse up
-                    } else {
-                        g_selDrag.active = true;
-                        g_selDrag.src = sel;
-                        g_selDrag.start = p;
-                        g_selDrag.original = std::make_unique<Image>(*g.image);
-                        g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h});
-                        for (int sy = 0; sy < sel.h; ++sy) {
-                            for (int sx = 0; sx < sel.w; ++sx) {
-                                g_selDrag.content->SetPixel(
-                                    Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
-                            }
-                        }
-                    }
+                if (Contains(sel, p) && (g_selDrag.floatingPending || LiftSelection(sel))) {
+                    g_selDrag.active = true;
+                    g_selDrag.start = p;
                     g.drawing = true;
                     SetCapture(hwnd);
                     SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
@@ -4883,6 +5014,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_dragControl == 2) { ApplyOpacitySliderY(y); return 0; }
             if (g_dragControl == 4) { ApplyToleranceSliderY(y); return 0; }
             if (g_dragControl == 3) { ApplyZoomSliderX(x); return 0; }
+            if (g_selRotate.active) {
+                ApplySelectionRotate(x, y, (wParam & MK_SHIFT) != 0);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (g_selHandle.active) {
                 ApplySelectionHandleDrag(x, y);
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -4890,7 +5026,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
             if (g_selDrag.active) {
                 const pr::Point p = ToImagePoint(x, y);
-                ApplySelectionDragPreview(p.x - g_selDrag.start.x, p.y - g_selDrag.start.y);
+                const int dx = p.x - g_selDrag.start.x, dy = p.y - g_selDrag.start.y;
+                if (dx != 0 || dy != 0) g_selDrag.freshLift = false;
+                if (!g_selDrag.freshLift) ApplySelectionDragPreview(dx, dy);
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -4980,6 +5118,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 ReleaseCapture();
                 return 0;
             }
+            if (g_selRotate.active) {
+                g_selRotate.active = false;
+                if (g_selDrag.freshLift) DropFreshLift();
+                ReleaseCapture();
+                SetTitle();
+                InvalidateRect(hwnd, nullptr, TRUE);
+                return 0;
+            }
             if (g_selHandle.active) {
                 g_selHandle.active = false;
                 ReleaseCapture();
@@ -4990,25 +5136,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 const pr::Point p = ToImagePoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
                 const int dx = p.x - g_selDrag.start.x;
                 const int dy = p.y - g_selDrag.start.y;
-                ApplySelectionDragPreview(dx, dy);
                 if (dx != 0 || dy != 0) {
-                    auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
-                    auto after = std::make_unique<Image>(*g.image);
-                    g.stock.Commit(std::make_unique<SnapshotOperation>(
-                        OperationKind::Selection, std::move(before), std::move(after)));
-                    if (g.tool) g.tool->OnStylusUp(Point{g_selDrag.src.x + dx + g_selDrag.src.w - 1,
-                                                        g_selDrag.src.y + dy + g_selDrag.src.h - 1});
-                } else if (g_selDrag.floatingPending) {
-                    auto before = std::make_unique<Image>(g_selDrag.UndoBeforeImage());
-                    auto after = std::make_unique<Image>(*g.image);
-                    g.stock.Commit(std::make_unique<SnapshotOperation>(
-                        OperationKind::FillRectangle, std::move(before), std::move(after)));
+                    // The object stays floating (movable, rotatable) until a click elsewhere commits it.
+                    const Point at = ClampFloatPos(Point{g_selDrag.src.x + dx, g_selDrag.src.y + dy});
+                    g_selDrag.src.x = at.x;
+                    g_selDrag.src.y = at.y;
+                    g_selDrag.freshLift = false;
+                    ComposeFloat(at);
+                } else if (g_selDrag.freshLift) {
+                    DropFreshLift();
+                } else {
+                    ComposeFloat(Point{g_selDrag.src.x, g_selDrag.src.y});
                 }
-                g_selDrag.floatingPending = false;
                 g_selDrag.active = false;
-                g_selDrag.original.reset();
-                g_selDrag.content.reset();
-                g_selDrag.undoBefore.reset();
                 g.drawing = false;
                 ReleaseCapture();
                 SetTitle();
@@ -5147,6 +5287,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 ToggleFullScreen(hwnd);
             } else if (wParam == VK_ESCAPE && g.tool) {
                 g_selHandle.active = false;
+                if (g_selRotate.active) { g_selRotate.active = false; ReleaseCapture(); }
                 if (g_selDrag.floatingPending) {
                     CancelFloatingSelection();
                 } else {

@@ -223,6 +223,46 @@ bool Image::RotateWithFill(double radians, Color fill) {
     return true;
 }
 
+Image RotatedSmooth(const Image& source, double radians) {
+    const double quarter = radians / 1.57079632679489661923;
+    if (std::abs(quarter - std::round(quarter)) < 1e-6) {
+        Image exact(source);
+        exact.RotateWithFill(radians, Color{0});
+        return exact;
+    }
+    const int w = source.width(), h = source.height();
+    const double c = std::cos(radians), s = std::sin(radians);
+    const Size target{static_cast<int>(std::ceil(std::abs(w * c) + std::abs(h * s) - 1e-6)),
+                      static_cast<int>(std::ceil(std::abs(w * s) + std::abs(h * c) - 1e-6))};
+    Image result(target, Color{0});
+    const std::uint32_t* in = source.Bitmap();
+    std::uint32_t* out = result.Bitmap();
+    for (int y = 0; y < target.h; ++y) {
+        for (int x = 0; x < target.w; ++x) {
+            const double rx = x + 0.5 - target.w / 2.0, ry = y + 0.5 - target.h / 2.0;
+            const double sx = rx * c + ry * s + w / 2.0 - 0.5, sy = -rx * s + ry * c + h / 2.0 - 0.5;
+            const int x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
+            const double fx = sx - x0, fy = sy - y0;
+            double a = 0, r = 0, g = 0, b = 0;
+            for (int k = 0; k < 4; ++k) {
+                const int ix = x0 + (k & 1), iy = y0 + (k >> 1);
+                if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+                const std::uint32_t p = in[static_cast<size_t>(iy) * w + ix];
+                const double wa = ((k & 1) ? fx : 1 - fx) * ((k >> 1) ? fy : 1 - fy) * (p >> 24);
+                a += wa;
+                r += wa * ((p >> 16) & 0xFF);
+                g += wa * ((p >> 8) & 0xFF);
+                b += wa * (p & 0xFF);
+            }
+            if (a < 0.5) continue;
+            auto q = [](double v) { return static_cast<std::uint32_t>(std::min(255.0, v + 0.5)); };
+            out[static_cast<size_t>(y) * target.w + x] = (q(a) << 24) | (q(r / a) << 16) | (q(g / a) << 8) | q(b / a);
+        }
+    }
+    result.RefreshTransparency();
+    return result;
+}
+
 void Image::HorizontalFlip() {
     touch();
     for (int y = 0; y < size_.h; ++y) {

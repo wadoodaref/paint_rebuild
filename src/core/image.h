@@ -41,6 +41,18 @@ public:
 
     explicit Image(const Size& size);
     Image(const Size& size, Color background);
+    Image(const Image&) = default;
+    Image(Image&&) = default;
+    // Assigning over an image must never repeat an older revision: the canvas cache is keyed on it.
+    Image& operator=(const Image& other) { AssignPixels(other); return *this; }
+    Image& operator=(Image&& other) noexcept {
+        const std::uint64_t next = (revision_ > other.revision_ ? revision_ : other.revision_) + 1;
+        size_ = other.size_;
+        pixels_ = std::move(other.pixels_);
+        hasAlpha_ = other.hasAlpha_;
+        revision_ = next;
+        return *this;
+    }
 
     const Size& size() const { return size_; }
     int width() const { return size_.w; }
@@ -94,6 +106,10 @@ private:
     void touch() { ++revision_; }
     void RecomputeAlphaFlag();
 };
+
+// Free rotation of a floating object: bilinear (alpha-weighted), clockwise on screen, the box grows
+// to hold the corners and everything outside the source is transparent. Right angles are exact.
+Image RotatedSmooth(const Image& source, double radians);
 
 inline double NormalizeAngle(double radians) {
     constexpr double twoPi = 6.28318530717958647692;

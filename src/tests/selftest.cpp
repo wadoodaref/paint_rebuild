@@ -920,6 +920,28 @@ static void TestMagicSelect() {
     CHECK(!tool.HasMask());
 }
 
+static void TestFloatingRotationAndRevision() {
+    Image dot(Size{5, 3}, MakeColor(10, 20, 30));
+    const Image quarter = RotatedSmooth(dot, 1.57079632679489661923);
+    CHECK(quarter.width() == 3 && quarter.height() == 5);
+    CHECK(quarter.GetPixel(Point{1, 2}).argb == MakeColor(10, 20, 30).argb);
+    Image square(Size{40, 40}, MakeColor(200, 0, 0));
+    const Image turned = RotatedSmooth(square, 0.78539816339744830962);
+    CHECK(turned.width() == 57 && turned.height() == 57);
+    CHECK((turned.GetPixel(Point{0, 0}).argb >> 24) == 0);                    // corner is transparent
+    CHECK(turned.GetPixel(Point{28, 28}).argb == MakeColor(200, 0, 0).argb);  // centre keeps its colour
+    CHECK(turned.HasTransparentPixels());
+    Image live(Size{4, 4}, MakeColor(1, 1, 1));
+    const Image base(live);
+    live = base;
+    const auto first = live.revision();
+    live = base;
+    CHECK(live.revision() > first);   // re-assigning the same source still invalidates caches
+    const auto second = live.revision();
+    live = Image(Size{2, 2}, MakeColor(2, 2, 2));
+    CHECK(live.revision() > second);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -945,6 +967,7 @@ int main() {
     TestEditRecipe();
     TestFeatureRegistry();
     TestMagicSelect();
+    TestFloatingRotationAndRevision();
     TestSprayAndPixelPen();
     TestExifOrientation();
     TestJpegMetadataKeep();
