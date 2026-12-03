@@ -2394,3 +2394,15 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change:** new `src/app/sticker_grid.*`: the 16 built-in stickers are shown as previews in a 4-wide grid (alpha-blended from `RenderSticker`, the caption shows the hovered sticker's name), followed by text rows: Textures >, My stickers > (only when there are some), Create sticker from selection, Add sticker from file..., and Small / Medium / Large size with a tick on the current one. The popup opens just under the Stickers button; the two `>` rows open the texture / my-sticker lists as a menu beside the row. Command ids are unchanged (9540+i, 9750+i, 9700+i, 9690, 9691, 9520+size).
 
 **Verification:** MSVC build, 0 warnings, `pr_selftest` 318/0 FAIL (UI only, no new selftest). GUI: opened the popup (grid, caption, rows and the tick on Medium visible in a screen capture), clicked the first cell, then a canvas click placed the smiley with its selection handles. Not checked: the Textures / My stickers submenus, Create / Add rows, size change by mouse, keyboard navigation, narrow screens.
+
+## 2026-12-03 - Session 181 - GUI test pass (masked effects, effects, narrow brush grid)
+
+**Request:** "Yes, start testing" (the handoff's "not yet tried in the real app" list).
+
+**Result (no code change):** driven in the real app with posted commands and mouse messages.
+- Free-form selection (triangle) + Invert colors: only the triangle inverted, the black lines inside it turned white, the rest untouched - passes.
+- Magic select on the white area + Invert colors: the whole connected white area went black and the black lines stayed - passes.
+- Remove background: white became transparent (checkerboard), the black line kept - passes.
+- Sketch: the lines became double-edged outlines - runs, looks plausible; judged only on thin lines, not on a photo.
+- Brush grid in a 640 x 560 window: the ribbon compresses, the popup opens under the squeezed Brushes button and shows the full icon grid and rows, nothing cut off - passes.
+- Not confirmed: Oil paint (no visible change on thin lines, and it is Advanced mode only, so it may not have run), Sketch / Oil on a real photo, Add sticker from file (file dialog), brush-grid Texture / Fill submenus, free-form float handle rotation, Shift / Ctrl magic clicks, Cut / Copy of a floating object, magic move on layered images, two app copies at once. The handoff list was trimmed to those.
