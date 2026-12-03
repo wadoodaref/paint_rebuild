@@ -2447,3 +2447,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - New `src/app/icon_menu.h/.cpp`: `ShowIconMenu` renders any HMENU tree as a Fluent panel – 38 px button rows (rounded hover/checked plate), 24 px icon, label, right-aligned shortcut, separators, disabled state, sub-menus as a second panel, wheel scroll when taller than the screen. `PanelMenu()` in main.cpp (with `PanelIconForId` id->icon map and owner-draw decoding) replaced every `TrackPopupMenuEx(... TPM_RETURNCMD ...)` (11 sites), the File tab menu and the canvas right-click menu.
 - "Menu ≡" button removed. New **Edit** ribbon tab: Select all, Copy merged, Invert selection, Paste from, Clear image, Copy to, Advanced mode, View mode, About. Image tab gained Adjust, Effects (dropdown panel, id 9008) and Canvas size, so every old Edit/View/Image/Help menu entry is now reachable from the ribbon.
 - Build clean, portable rebuilt. Not yet checked by eye: Edit-tab button actions, File tab panel, right-click panel, sub-menu panels (Aspect ratio, Texture brush).
+
+## Session 187 – icon panels and Edit tab tried in the real app; recent-file names readable
+- Found an uncommitted change in `src/app/icon_menu.cpp` at session start: panel width is clamped (200-440 px at 100%) and rows get tighter when a list is taller than the screen. Built, tested and committed here. The tighter-row path did not trigger on this display (no list was tall enough), so it is untried.
+- Bug fixed: recent files in the File panel were cut at the end, so the file name was hidden. Paths are now shortened in the middle (`DT_PATH_ELLIPSIS`); `&` in labels is no longer treated as a second mnemonic (`DT_NOPREFIX`).
+- Tried by posted input and window capture: File panel (and Esc), right-click panel, Select dropdown, Aspect ratio sub-menu, Image > Effects panel, brush grid > Texture brush and Fill with texture sub-menus (pick, stroke, fill), Edit tab Select all, Clear image, Undo.
+- Not tried: Edit tab Copy merged, Invert selection, Paste from, Copy to, Advanced mode, View mode, About; picking an entry in the Aspect ratio or Effects panels.
+- One Effects click opened no panel once; three further runs and the command path all opened it. Cause not found.
+- Build clean, selftest 318 checks / 0 FAIL, portable rebuilt.

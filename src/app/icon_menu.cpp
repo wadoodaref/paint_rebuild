@@ -130,7 +130,11 @@ void Paint(HWND hwnd) {
             GetTextExtentPoint32W(hdc, e.shortcut.c_str(), static_cast<int>(e.shortcut.size()), &sz);
             tr.right -= sz.cx + ui_theme::Px(12);
         }
-        DrawTextW(hdc, e.label.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        // File paths (recent files) are shortened in the middle so the file name stays readable.
+        const UINT cut = e.label.find(L":\\") != std::wstring::npos || e.label.find(L"\\\\") != std::wstring::npos
+                             ? DT_PATH_ELLIPSIS
+                             : DT_END_ELLIPSIS;
+        DrawTextW(hdc, e.label.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | cut);
     }
     HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
     FrameRect(hdc, &client, border);
@@ -213,14 +217,23 @@ int ShowIconMenu(HWND owner, POINT screenPt, HMENU menu, const IconMenuResolver&
     }
     SelectObject(dc, of);
     ReleaseDC(nullptr, dc);
-    s.width = std::max(ui_theme::Px(200), s.pad * 2 + ui_theme::Px(8 + 24 + 10 + 24) + maxText);
+    s.width = std::min(ui_theme::Px(440),
+                       std::max(ui_theme::Px(200), s.pad * 2 + ui_theme::Px(8 + 24 + 10 + 24) + maxText));
 
-    s.contentH = s.pad * 2;
-    for (const Entry& e : s.items) s.contentH += e.separator ? s.sepH : s.rowH;
     const HMONITOR mon = MonitorFromPoint(screenPt, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(mon, &mi);
+    auto measure = [&]() {
+        s.contentH = s.pad * 2;
+        for (const Entry& e : s.items) s.contentH += e.separator ? s.sepH : s.rowH;
+    };
+    measure();
+    if (s.contentH > mi.rcWork.bottom - mi.rcWork.top - ui_theme::Px(8)) {   // long list: tighter rows
+        s.rowH = ui_theme::Px(30);
+        s.sepH = ui_theme::Px(7);
+        measure();
+    }
     s.height = std::min<int>(s.contentH, mi.rcWork.bottom - mi.rcWork.top - ui_theme::Px(8));
     int x = static_cast<int>(std::min<LONG>(screenPt.x, mi.rcWork.right - s.width));
     int y = static_cast<int>(std::min<LONG>(screenPt.y, mi.rcWork.bottom - s.height));
