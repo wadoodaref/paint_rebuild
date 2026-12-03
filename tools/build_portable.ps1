@@ -1,7 +1,5 @@
 # Build a portable PaintRebuild folder + zip (no installer, no registry setup).
 # Usage: powershell -ExecutionPolicy Bypass -File tools\build_portable.ps1
-param([string]$ToolchainBin = '')
-
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $build = Join-Path $root 'build'
@@ -19,28 +17,12 @@ if (-not (Test-Path -LiteralPath $exe)) {
 }
 if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
 
-if (-not $ToolchainBin) {
-    $candidates = @(
-        'G:\PROJECTS\.toolchain\winlibs-mingw64\bin',
-        'G:\PROJECTS\.toolchain\mingw64\bin',
-        "$env:USERPROFILE\.toolchain\winlibs-mingw64\bin"
-    )
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath (Join-Path $c 'libwinpthread-1.dll')) { $ToolchainBin = $c; break }
-    }
-}
-
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $app 'assets\icons') | Out-Null
 
 Copy-Item -LiteralPath $exe -Destination (Join-Path $app 'PaintRebuild.exe')
 Copy-Item -Path (Join-Path $root 'assets\icons\*.png') -Destination (Join-Path $app 'assets\icons') -Force
-
-# MinGW builds need the pthread runtime beside the exe; MSVC builds do not.
-if ($ToolchainBin -and (Test-Path -LiteralPath (Join-Path $ToolchainBin 'libwinpthread-1.dll'))) {
-    Copy-Item -LiteralPath (Join-Path $ToolchainBin 'libwinpthread-1.dll') -Destination $app -Force
-}
 
 $readme = @'
 PaintRebuild — portable Win32/C++17 rebuild of the Microsoft Paint workflow.

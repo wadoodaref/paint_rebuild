@@ -396,12 +396,6 @@ bool BuildEncTable(const std::uint8_t* bits, const std::uint8_t* vals, int nvals
     return k == nvals;
 }
 
-bool BuildEncTables(const std::vector<std::uint8_t>& dhtPayloads, std::array<HuffEnc, 4>& dc, std::array<HuffEnc, 4>& ac) {
-    // dhtPayloads is a sequence of DHT marker payloads (no FF C4 len). We stored them concatenated in a custom form.
-    // Instead, rebuild from raw DHT segments parsed during scan. Easier: pass in original DHT markers.
-    return false; (void)dc; (void)ac;
-}
-
 struct HuffEncTables {
     std::array<HuffEnc, 4> dc{};
     std::array<HuffEnc, 4> ac{};
@@ -992,7 +986,7 @@ static size_t FindExifOrientationOffset(const std::vector<std::uint8_t>& b, bool
         if (m == 0xDA || m == 0xD9) return 0;
         const size_t len = (static_cast<size_t>(b[i + 2]) << 8) | b[i + 3];
         const size_t seg = i + 4;
-        if (m == 0xE1 && len >= 8 && seg + 6 <= b.size() && std::memcmp(&b[seg], "Exif  ", 6) == 0) {
+        if (m == 0xE1 && len >= 8 && seg + 6 <= b.size() && std::memcmp(&b[seg], "Exif\0\0", 6) == 0) {
             const size_t t = seg + 6;                  // TIFF header
             if (t + 8 > b.size()) return 0;
             const bool le = (b[t] == 'I');
@@ -1220,7 +1214,6 @@ bool JpegLosslessTransform(const std::wstring& srcPath, const std::wstring& dstP
     // we handle the common 8x8 block case generally by transforming block arrays.
     // Implement rotate 180 and flips fully; 90/270 for square MCU grids.
     const bool rotate90 = (angleDeg == 90 || angleDeg == 270);
-    const bool rotate180 = (angleDeg == 180);
     // Partial edge MCUs would move their padding into the visible area when the
     // grid is mirrored/rotated (jpegtran needs -trim). Refuse so callers use the
     // exact pixel path instead of producing a shifted picture.
@@ -1373,9 +1366,9 @@ std::vector<std::uint8_t> ReadJpegMetadata(const std::wstring& path) {
         if (len < 2 || i + 2 + len > b.size()) break;
         const std::uint8_t* pl = &b[i + 4];
         const size_t pn = len - 2;
-        const bool exif = m == 0xE1 && pn >= 6 && std::memcmp(pl, "Exif  ", 6) == 0;
+        const bool exif = m == 0xE1 && pn >= 6 && std::memcmp(pl, "Exif\0\0", 6) == 0;
         const bool xmp = m == 0xE1 && pn >= 29 && std::memcmp(pl, "http://ns.adobe.com/xap/1.0/", 28) == 0;
-        const bool icc = m == 0xE2 && pn >= 12 && std::memcmp(pl, "ICC_PROFILE ", 12) == 0;
+        const bool icc = m == 0xE2 && pn >= 12 && std::memcmp(pl, "ICC_PROFILE\0", 12) == 0;
         if (exif || xmp || icc) segs.insert(segs.end(), b.begin() + i, b.begin() + i + 2 + len);
         i += 2 + len;
     }

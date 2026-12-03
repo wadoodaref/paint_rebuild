@@ -2304,3 +2304,13 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 Delete and Cut / Copy on any floating object now act on the object itself: before, they used its bounding box, so Delete also painted over whatever surrounded or lay under it.
 
 **Verification:** MSVC build OK, `pr_selftest` 298/0 FAIL. Real app, blue triangle on red, canvas pixel counts: move kept all 7260 blue pixels and left a 7260 pixel hole; undo restored the start counts; 90 degree handle turn; Delete removed only the triangle and undo restored it; Flip Horizontal changed only the selection; Delete on a placed sticker left the picture intact. Not tested: Shift / Ctrl clicks after this change, Cut / Copy of a floating object (would overwrite the clipboard), inverted magic selections, magic move on layered images.
+
+## 2026-12-03 - Session 171 - MinGW build: static linking, no warnings
+
+**Request:** "Pull, read .md files, proceed to fill gaps".
+
+**Found:** after pulling sessions 157-170, the MinGW build on C4-CLINIC compiled, but `build/paintrebuild.exe` never showed a window: it needed `libwinpthread-1.dll`, picked up a different copy from PATH and stalled in the loader (0 CPU time, no window).
+
+**Change:** `build.ps1` links MinGW builds with `-static`, so the exe depends on system DLLs only; `tools/build_portable.ps1` no longer copies the pthread DLL. `jpeg_lossless.cpp`: raw NUL bytes inside three string literals written as escapes, unused `BuildEncTables` and `rotate180` removed.
+
+**Verification:** MinGW build with no warnings, `pr_selftest` 298/0 FAIL, no pthread import in the exe, app starts and runs the GUI scripts of sessions 172-173.
