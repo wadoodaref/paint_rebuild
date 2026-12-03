@@ -2294,3 +2294,13 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Found, not changed:** magic select has no rotate handle and its selection cannot be dragged. Rotating a free-form float by the handle and the edge fill of transparent canvas mode were not tried.
 
 **Test note:** a failed first harness run left an app instance sitting in a Save dialog, which wrote three blank untitled auto-recovery snapshots (04:02-04:04); they were moved out of `%LOCALAPPDATA%/PaintRebuild/AutoRecover` into the session scratch folder.
+
+## 2026-12-03 - Session 170 - Magic select: move and rotate; Delete/Cut/Copy of floating objects
+
+**Request:** "Yes, add it" (moving and rotating magic selections).
+
+**Change (`src/app/main.cpp`):** a magic selection can be dragged by its selected pixels and turned with the rotation handle; Rotate / Flip act on it instead of the whole image. Only the masked pixels come off, Color 2 is left behind. Shift / Ctrl clicks still add and subtract. The non-working resize boxes are no longer drawn on magic selections. After the first change the object is an ordinary floating selection.
+
+Delete and Cut / Copy on any floating object now act on the object itself: before, they used its bounding box, so Delete also painted over whatever surrounded or lay under it.
+
+**Verification:** MSVC build OK, `pr_selftest` 298/0 FAIL. Real app, blue triangle on red, canvas pixel counts: move kept all 7260 blue pixels and left a 7260 pixel hole; undo restored the start counts; 90 degree handle turn; Delete removed only the triangle and undo restored it; Flip Horizontal changed only the selection; Delete on a placed sticker left the picture intact. Not tested: Shift / Ctrl clicks after this change, Cut / Copy of a floating object (would overwrite the clipboard), inverted magic selections, magic move on layered images.

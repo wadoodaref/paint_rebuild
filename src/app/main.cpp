@@ -427,12 +427,38 @@ void SetFloatContent(std::unique_ptr<Image> next, double cx, double cy) {
     ComposeFloat(at);
 }
 
+// Selections whose pixels can be dragged, turned and flipped as an object.
+bool IsMovableSelectionTool() {
+    return g.toolKind == PaintToolKind::Selection || g.toolKind == PaintToolKind::FreeFormSelection ||
+           g.toolKind == PaintToolKind::MagicSelect;
+}
+
+// A press here grabs the selection: the selected pixels for magic select, otherwise the box.
+bool HitsSelectedContent(Point p) {
+    if (!g.tool) return false;
+    if (g.toolKind == PaintToolKind::MagicSelect) return g.tool->InSelection(p);
+    return Contains(g.tool->SelectionRect(), p);
+}
+
+// Delete / Cut of a floating object removes just the object: what lies under it stays.
+void RemoveFloatingContent() {
+    if (!g_selDrag.floatingPending || !g_selDrag.original) return;
+    *g.image = *g_selDrag.original;
+    if (g_selDrag.undoBefore)   // lifted pixels (or a paste that grew the canvas) need an undo step
+        g.stock.Commit(std::make_unique<SnapshotOperation>(
+            OperationKind::Erase, std::make_unique<Image>(*g_selDrag.undoBefore), std::make_unique<Image>(*g.image)));
+    ResetFloat();
+    if (g.tool) g.tool->OnCancel();
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
 // Paint's Rotate/Flip act on the selection when there is one: the selected pixels are lifted,
 // transformed (rotation grows the box around its centre) and left floating, so they can still
 // be moved; one undo step restores the image from before the transform.
 bool TransformSelection(const std::function<void(Image&)>& transform) {
     if (!g.tool || !HasActiveSelection() || SelectionIsInverted()) return false;
-    if (g.toolKind != PaintToolKind::Selection && g.toolKind != PaintToolKind::FreeFormSelection) return false;
+    if (!IsMovableSelectionTool()) return false;
     if (!g_selDrag.floatingPending && !LiftSelection(g.tool->SelectionRect())) return false;
     auto next = std::make_unique<Image>(*g_selDrag.content);
     transform(*next);
@@ -804,8 +830,7 @@ POINT RotateHandlePoint(const RECT& canvas, const Rect& r) {
 
 bool HitRotateHandle(int x, int y) {
     if (!g.tool || !HasActiveSelection() || SelectionIsInverted()) return false;
-    if (g.toolKind != PaintToolKind::Selection &&
-        g.toolKind != PaintToolKind::FreeFormSelection) return false;
+    if (!IsMovableSelectionTool()) return false;
     const Rect r = g.tool->SelectionRect();
     if (r.w <= 1 || r.h <= 1) return false;
     const POINT p = RotateHandlePoint(CanvasRect(), r);
@@ -1050,10 +1075,9 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             DeleteObject(wpen);
             DeleteObject(dash);
             if (regions.size() == 1) {
-                DrawSelectionHandles(hdc, canvas, r);
-                if ((g.toolKind == PaintToolKind::Selection || g.toolKind == PaintToolKind::FreeFormSelection) &&
-                    !SelectionIsInverted())
-                    DrawRotateHandle(hdc, canvas, r);
+                if (g.toolKind != PaintToolKind::MagicSelect)   // a magic mask has no box to resize
+                    DrawSelectionHandles(hdc, canvas, r);
+                if (IsMovableSelectionTool() && !SelectionIsInverted()) DrawRotateHandle(hdc, canvas, r);
             }
         }
     }
@@ -4316,6 +4340,14 @@ void DoCommand(WORD id) {
             // Like the source, Cut/Copy require an active selection; Copy
             // merged (207) is the command for the whole flattened image.
             if (SelectionIsInverted()) break;  // non-rectangular selection
+            if (g_selDrag.floatingPending && !g_selDrag.active && g_selDrag.content) {
+                const Image& object = *g_selDrag.content;
+                const Rect bounds{0, 0, object.width(), object.height()};
+                const bool copied = CopyImageToClipboard(g.hwnd, object, bounds);
+                if (!copied) g.clipboard.Copy(object, bounds);
+                if (id == 202 && (copied || g.clipboard.HasContent())) RemoveFloatingContent();
+                break;
+            }
             const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w <= 0 || r.h <= 0) break;
             const bool hasMask = g.tool && g.tool->HasMask();
@@ -4948,9 +4980,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 PlaceStickerAt(idx, p);
                 return 0;
             }
-            if ((g.toolKind == PaintToolKind::Selection ||
-                 g.toolKind == PaintToolKind::FreeFormSelection) && HasActiveSelection() &&
-                !SelectionIsInverted()) {
+            // Shift / Ctrl clicks keep adding to and subtracting from a magic selection.
+            const bool magicEdit = g.toolKind == PaintToolKind::MagicSelect &&
+                                   (wParam & (MK_SHIFT | MK_CONTROL)) != 0;
+            if (IsMovableSelectionTool() && !magicEdit && HasActiveSelection() && !SelectionIsInverted()) {
                 const Rect sel = g.tool->SelectionRect();
                 const int handle = HitSelectionHandle(x, y);
                 if (handle != 0) {
@@ -4964,7 +4997,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     SetCapture(hwnd);
                     return 0;
                 }
-                if (Contains(sel, p) && (g_selDrag.floatingPending || LiftSelection(sel))) {
+                if (HitsSelectedContent(p) && (g_selDrag.floatingPending || LiftSelection(sel))) {
                     g_selDrag.active = true;
                     g_selDrag.start = p;
                     g.drawing = true;
@@ -5070,10 +5103,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const ResizeEdge hovEdge = CanvasResizeHit(x, y, canvas);
             if (hovEdge != ResizeEdge::None) {
                 SetCursor(LoadCursor(nullptr, hovEdge == ResizeEdge::Right ? IDC_SIZEWE : hovEdge == ResizeEdge::Bottom ? IDC_SIZENS : IDC_SIZENWSE));
-            } else if ((g.toolKind == PaintToolKind::Selection ||
-                        g.toolKind == PaintToolKind::FreeFormSelection) &&
-                       HasActiveSelection() && !SelectionIsInverted() &&
-                       Contains(g.tool->SelectionRect(), p)) {
+            } else if (IsMovableSelectionTool() && (wParam & (MK_SHIFT | MK_CONTROL)) == 0 &&
+                       HasActiveSelection() && !SelectionIsInverted() && HitsSelectedContent(p)) {
                 SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
             } else if (HitRect(canvas, x, y)) {
                 SetCursor(LoadCursor(nullptr, g.toolKind == PaintToolKind::Text ? IDC_IBEAM : IDC_CROSS));
@@ -5310,6 +5341,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     g.drawing = false;
                     InvalidateRect(hwnd, nullptr, TRUE);
                 }
+            } else if (wParam == VK_DELETE && g_selDrag.floatingPending && !g_selDrag.active) {
+                RemoveFloatingContent();
             } else if (wParam == VK_DELETE) {
                 const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
                 const bool any = std::any_of(regions.begin(), regions.end(),
