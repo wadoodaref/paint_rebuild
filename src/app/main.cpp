@@ -39,6 +39,7 @@
 #include "../core/layer_doc.h"
 #include "../core/project.h"
 #include "brush_grid.h"
+#include "history_popup.h"
 #include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
@@ -1401,7 +1402,8 @@ CommandLayout BuildCommandLayout() {
         // Layers group (source module): opens the Layers panel
         const int layersLeft = x;
         addBtn(x + 6, top + 4, 66, 72, kLayerToggle, L"Layers", "layers_glyph.png", IsLayersPanelVisible(), false);
-        x += 74;
+        addBtn(x + 6 + 74, top + 4, 66, 72, 9900, L"History", "history_glyph.png", false, false);
+        x += 148;
         L.groups.push_back({L"Layers", layersLeft, x});
         x += 6;
 
@@ -2462,6 +2464,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 807: return L"Brushes";
         case 830: return L"Stickers";
         case kLayerToggle: return L"Layers panel";
+        case 9900: return L"History";
         case 9001: return L"Outline";
         case 9002: return L"Fill";
         case 9003: return L"Size";
@@ -4247,6 +4250,36 @@ void DoCommand(WORD id) {
         const int cx = (std::max<LONG>(vp.left, cv.left) + std::min<LONG>(vp.right, cv.right)) / 2;
         const int cy = (std::max<LONG>(vp.top, cv.top) + std::min<LONG>(vp.bottom, cv.bottom)) / 2;
         PlaceStickerAt(id - 9500, ToImagePoint(cx, cy));
+        return;
+    }
+    if (id == 9900) {
+        // History panel: every edit of the document; picking one jumps there.
+        static const wchar_t* const kindNames[] = {L"Pixel", L"Fill rectangle", L"Stroke", L"Fill", L"Erase", L"Clear image",
+            L"Crop", L"Resize", L"Rotate", L"Flip horizontal", L"Flip vertical", L"Skew", L"Invert colors", L"Selection", L"Text"};
+        std::vector<std::wstring> entries{L"Original"};
+        auto nameOf = [&](const Operation& op) {
+            if (!op.Label().empty()) return op.Label();
+            const size_t k = static_cast<size_t>(op.Kind());
+            return std::wstring(k < sizeof(kindNames) / sizeof(kindNames[0]) ? kindNames[k] : L"Edit");
+        };
+        for (size_t i = 0; i < g.stock.UndoCount(); ++i) entries.push_back(nameOf(g.stock.UndoAt(i)));
+        const int current = static_cast<int>(g.stock.UndoCount());
+        for (size_t i = 0; i < g.stock.RedoCount(); ++i) entries.push_back(nameOf(g.stock.RedoAt(i)));
+        POINT pt; GetCursorPos(&pt);
+        for (const auto& b : BuildCommandLayout().buttons) {
+            if (b.command != 9900) continue;
+            POINT bl{b.rect.left, b.rect.bottom};
+            ClientToScreen(g.hwnd, &bl);
+            pt = bl;
+            break;
+        }
+        const int sel = ShowHistoryPopup(g.hwnd, pt, entries, current);
+        if (sel >= 0 && sel != current) {
+            if (g.tool) g.tool->OnCancel();
+            g.stock.JumpTo(*g.image, static_cast<size_t>(sel));
+            SetTitle();
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+        }
         return;
     }
     if (id == 807) {

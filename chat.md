@@ -2362,3 +2362,11 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 - `src/app/main.cpp`: added `DrawFittedLabel` so ribbon button labels shrink smoothly to stay readable on narrow windows before falling back to icon-only or ellipsis.
 
 **Verification:** MSVC 14.44 build via `.\build.ps1 -Verbose` compiled `pr_selftest.exe` and `paintrebuild.exe` cleanly (0 errors); `pr_selftest.exe` passed (`298 checks, 0 FAIL`); GUI smoke launch passed (`PAINT_MSVC_ALIVE=True`). `git diff --check` clean.
+
+## 2026-12-03 - Session 177 - History panel
+
+**Request:** "pull, read .md files and proceed to finish all modules bigger to smaller" - first module: History (Paint 3D's history list).
+
+**Change:** `COperationStock` now exposes its undo/redo entries (`UndoCount/RedoCount/UndoAt/RedoAt`) and `JumpTo(image, position)`; operations carry a label (`SetLabel/Label`) and paint-tool strokes are labelled with the tool name. New `src/app/history_popup.*` is a list popup (Original, then every edit; undone entries dimmed; current entry highlighted; wheel scroll). New ribbon button History (command 9900, accent-blue clock glyph 0xE81C) beside Layers; picking an entry jumps the document there. Command id 881 was first tried and collides with the layer-select range 850-913 in `HandleLayerCommand`, hence 9900.
+
+**Verification:** MSVC build with no warnings, `pr_selftest` 307/0 FAIL (new History/JumpTo checks). GUI: cleared the image, drew three strokes, opened History (list showed Original, Clear image, Pencil x3, last highlighted), picked "Clear image" -> canvas blank and Redo enabled. Not checked: keyboard navigation, lists longer than 12 entries (scroll thumb), whole-image effects show a kind name only (Invert colors, Rotate...), not their feature name.

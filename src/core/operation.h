@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "image.h"
@@ -52,6 +53,12 @@ public:
     virtual void Apply(Image& image) = 0;
     virtual void Revert(Image& image) = 0;
     virtual const Rect& BoundingRect() const = 0;
+    // Human-readable name shown in the History list (empty = derive from Kind()).
+    void SetLabel(std::wstring label) { label_ = std::move(label); }
+    const std::wstring& Label() const { return label_; }
+
+private:
+    std::wstring label_;
 };
 
 // Patch-based operation for local drawing actions.
@@ -107,6 +114,14 @@ public:
         savedValid_ = true;
     }
     void Clear();
+
+    // History view: undo entries oldest first (0 = first edit), redo entries nearest first.
+    std::size_t UndoCount() const { return undo_.size(); }
+    std::size_t RedoCount() const { return redo_.size(); }
+    const Operation& UndoAt(std::size_t i) const { return *undo_[i]; }
+    const Operation& RedoAt(std::size_t i) const { return *redo_[redo_.size() - 1 - i]; }
+    // Moves to the state after `position` edits (0 = untouched document). Returns false if out of range.
+    bool JumpTo(Image& image, std::size_t position);
 
 private:
     std::deque<std::unique_ptr<Operation>> undo_;

@@ -102,6 +102,13 @@ bool COperationStock::Redo(Image& image) {
     return true;
 }
 
+bool COperationStock::JumpTo(Image& image, std::size_t position) {
+    if (position > undo_.size() + redo_.size()) return false;
+    while (undo_.size() > position) Undo(image);
+    while (undo_.size() < position) Redo(image);
+    return true;
+}
+
 void COperationStock::Clear() {
     undo_.clear();
     redo_.clear();

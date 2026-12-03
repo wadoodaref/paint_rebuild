@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <queue>
+#include <string>
 #include <vector>
 
 namespace pr {
@@ -30,7 +31,10 @@ void CPaintTool::RestoreOriginal() {
 void CPaintTool::EndStroke(OperationKind kind) {
     patch_.CaptureAfter(context_.image);
     if (!patch_.Empty()) {
-        context_.stock.Commit(std::make_unique<PatchOperation>(kind, std::move(patch_)));
+        auto op = std::make_unique<PatchOperation>(kind, std::move(patch_));
+        const std::string name = ToolName(kind_);
+        op->SetLabel(std::wstring(name.begin(), name.end()));   // History list shows the tool, e.g. "Oil brush"
+        context_.stock.Commit(std::move(op));
         modified_ = true;
     }
     drawing_ = false;

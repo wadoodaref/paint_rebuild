@@ -736,6 +736,28 @@ static void TestStampsAndTextures() {
     CHECK(Red(img->GetPixel(Point{80, 150})) == 255);   // untouched far away
     stock.Undo(*img);
     CHECK(Red(img->GetPixel(Point{80, 50})) == 255);
+    // History: labels survive and JumpTo walks undo/redo to any position.
+    {
+        auto himg = Image::Create(Size{20, 20}, MakeColor(255, 255, 255));
+        COperationStock hstock;
+        CAttributeStore hattrs;
+        ToolContext hctx(*himg, hstock, hattrs, MakeColor(255, 0, 0));
+        auto pen = CreatePaintTool(hctx, PaintToolKind::Pencil, false);
+        for (int i = 0; i < 3; ++i) {
+            pen->OnStylusDown(Point{2 + i * 5, 2});
+            pen->OnStylusMove(Point{4 + i * 5, 2});
+            pen->OnStylusUp(Point{4 + i * 5, 2});
+        }
+        CHECK(hstock.UndoCount() == 3 && hstock.RedoCount() == 0);
+        CHECK(hstock.UndoAt(0).Label() == L"Pencil");
+        CHECK(hstock.JumpTo(*himg, 1));
+        CHECK(hstock.UndoCount() == 1 && hstock.RedoCount() == 2);
+        CHECK(Red(himg->GetPixel(Point{3, 2})) == 255 && Green(himg->GetPixel(Point{3, 2})) == 0);   // first stroke kept
+        CHECK(Green(himg->GetPixel(Point{13, 2})) == 255);                                           // third stroke undone
+        CHECK(hstock.JumpTo(*himg, 0) && Green(himg->GetPixel(Point{3, 2})) == 255);
+        CHECK(hstock.JumpTo(*himg, 3) && Green(himg->GetPixel(Point{13, 2})) == 0);
+        CHECK(!hstock.JumpTo(*himg, 9));
+    }
     // Fill tool with a texture repeats the tile across the filled region.
     {
         auto fimg = Image::Create(Size{150, 150}, MakeColor(255, 255, 255));
