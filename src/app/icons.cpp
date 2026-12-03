@@ -9,6 +9,7 @@
 
 #include "../core/codec.h"
 #include "aa_draw.h"
+#include "color_icons.h"
 #include "icons.h"
 
 #ifdef _MSC_VER
@@ -111,15 +112,10 @@ namespace {
 
 bool g_iconDisabled = false;
 
-// Clipboard / undo / redo are font glyphs in Paint (Segoe Fluent Icons), not SVG art:
-// draw the real glyph as text so it is vector-sharp at any size.
-struct GlyphIcon { const char* file; wchar_t glyph; bool disabled; };
-const GlyphIcon kGlyphIcons[] = {
-    {"ms_undo.png", 0xE7A7, false},          {"ms_undo_disabled.png", 0xE7A7, true},
-    {"ms_redo.png", 0xE7A6, false},          {"ms_redo_disabled.png", 0xE7A6, true},
-    {"office_cut.png", 0xE8C6, false},       {"office_copy.png", 0xE8C8, false},
-    {"office_paste.png", 0xE77F, false},     {"layers_glyph.png", 0xE81E, false},
-};
+// Layers is a font glyph in Paint (Segoe Fluent Icons), not SVG art: draw the real glyph as text
+// so it is vector-sharp at any size.
+struct GlyphIcon { const char* file; wchar_t glyph; };
+const GlyphIcon kGlyphIcons[] = {{"layers_glyph.png", 0xE81E}};
 
 const GlyphIcon* FindGlyph(const char* fileName) {
     for (const GlyphIcon& g : kGlyphIcons)
@@ -155,15 +151,11 @@ bool DrawGlyphIcon(HDC hdc, const GlyphIcon& gi, int x, int y, int size) {
     if (!f) return false;
     HGDIOBJ old = SelectObject(hdc, f);
     SetBkMode(hdc, TRANSPARENT);
-    const bool accent = gi.glyph == 0xE81E;   // Layers glyph uses Paint 11's accent blue like its other coloured icons
-    SetTextColor(hdc, (gi.disabled || g_iconDisabled) ? RGB(150, 150, 150) : accent ? RGB(0, 95, 183) : RGB(50, 50, 50));
+    // Paint 11's accent blue, like its other coloured icons.
+    SetTextColor(hdc, g_iconDisabled ? RGB(150, 150, 150) : RGB(0, 95, 183));
     RECT r{x, y, x + size, y + size};
     wchar_t ch[2] = {gi.glyph, 0};
     DrawTextW(hdc, ch, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    if (gi.glyph == 0xE7A7 || gi.glyph == 0xE7A6) {   // undo / redo arrows are hairline: embolden
-        RECT r2 = r; OffsetRect(&r2, 1, 0);
-        DrawTextW(hdc, ch, 1, &r2, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    }
     SelectObject(hdc, old);
     return true;
 }
@@ -193,6 +185,8 @@ void SetIconDisabled(bool disabled) { g_iconDisabled = disabled; }
 
 void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
     if (!fileName || size <= 0) return;
+    const bool greyed = g_iconDisabled || std::strstr(fileName, "_disabled") != nullptr;
+    if (DrawColorIcon(hdc, fileName, x, y, size, greyed)) return;
     if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
     Image* img = BestIcon(fileName, size);
     if (!img) return;
@@ -202,6 +196,8 @@ void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
 
 void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size) {
     if (!fileName || size <= 0) return;
+    const bool greyed = g_iconDisabled || std::strstr(fileName, "_disabled") != nullptr;
+    if (DrawColorIcon(hdc, fileName, x, y, size, greyed)) return;
     if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
     Image* img = BestIcon(fileName, size);
     if (!img) return;

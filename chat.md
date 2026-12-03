@@ -2334,3 +2334,13 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 **Change (`text_render.cpp`):** one renderer for all text: GDI draws only the glyph coverage, the app composites (source-over, correct on transparent layers). The box is shifted for centre / right alignment and text is no longer limited to eight line heights.
 
 **Verification:** real app on a grey canvas: plain, Outline, Shadow, Glow, opaque plain and opaque Glow, centred and right-aligned text all rendered correctly (screenshot checked). Not tested: multi-line text, text on a transparent layer.
+
+## 2026-12-03 - Session 174 - Coloured Save, Undo, Redo, Cut, Copy, Paste icons
+
+**Request:** "Why save, copy, paste, redo, undo, all of this group not colored??"
+
+**Why:** Paint 11 draws these as one-colour glyphs (Save is a plain SVG, the rest are Segoe Fluent Icons), and the session 163 recolour covered Select, Brushes, Text, Stickers and Layers only.
+
+**Change:** new `src/app/color_icons.*` draws the six as our own vector icons with GDI+ (purple disk, blue arrows, grey scissors with red handles, blue pages, orange clipboard with a white sheet), pale grey when disabled. `icons.cpp` keeps the font-glyph path for Layers only.
+
+**Verification:** MinGW build with no warnings, `pr_selftest` 298/0 FAIL, window captures of the real app with the buttons disabled and enabled. Not checked: high DPI.
