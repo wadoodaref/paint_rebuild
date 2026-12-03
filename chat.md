@@ -2416,3 +2416,14 @@ Delete and Cut / Copy on any floating object now act on the object itself: befor
 - Oil paint (after switching to Advanced mode, command 320): noise gone, flat colours kept, edges slightly rounded - works. It does nothing in Standard mode, as designed, which explains the earlier empty result.
 - Remove background: removed the corner-colour band of the gradient (a diagonal wedge turned transparent), noise pixels stayed - works as a colour key. It is not a subject cut-out.
 Only a synthetic picture was used, not a real photograph. Removed from the handoff's untried list.
+
+## 2026-12-04 - Session 183 - GUI test: magic Shift / Ctrl clicks, floating Cut / Copy / Paste, two copies
+
+**Request:** "Yes, test them".
+
+**Result (no code change):** on the generated test picture.
+- Magic select on the red circle, Shift + click on the green square: both are selected (union) - passes.
+- Ctrl + click on the circle: the circle drops out and only the square stays selected - passes. My first attempt showed no change because the posted mouse message lacked the MK_CONTROL flag (the tool also reads the real key state); with the flag set it works, so that was the harness, not the app.
+- Rectangle selection moved by dragging: the source area is filled with Color 2 (white) and the object floats; Copy keeps it, Cut removes the floating object, Paste puts the clipboard picture back as a new floating object at the top left - passes.
+- Two app copies at once (one with a file, one Untitled): both open, both respond, drawing in one does not touch the other, no recovery dialog - passes. Not checked: both saving the same file, shared recent-files list.
+Removed from the handoff's untried list. Still untried: Add sticker from file (file dialog), brush-grid Texture / Fill submenus, free-form float handle rotation, transparent-canvas edge fill, magic move on layered images.
