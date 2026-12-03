@@ -2277,3 +2277,20 @@ User supplied a capture of Paint's Edit colors dialog; cropped to the Paint wind
 **Verification:** MSVC build OK, `pr_selftest` 293/0 FAIL. Real app (messages posted to the window, window-only captures): sticker moved twice then turned 45 degrees with no hole; undo restored the picture; rectangle selection turned 90 degrees (80 x 140) and moved, one undo gave zero differing canvas pixels from the original; click inside a selection without moving changed nothing; sticker on a 30 x 30 image grew the canvas to 48 x 48 without stretching, undo returned 30 x 30. Not tested in the app: Shift snap, free-form / magic selections with the handle, paste-grow with several layers, zoom other than 100%, crop / resize / rotate with several layers (still open from Session 167).
 
 **Packaging:** `tools/build_portable.ps1` hung in `Compress-Archive` (0-byte zip, also at the end of the previous session); it now writes the zip with `System.IO.Compression.ZipFile`.
+
+## 2026-12-03 - Session 169 - Layer geometry, free-form move and dialog bugs found by testing
+
+**Request:** "Yes, test them" (the untested items of Sessions 167/168).
+
+**Bugs found and fixed:**
+1. With several layers, canvas enlarge, skew and custom (non right-angle) rotation filled the uncovered area of the upper layers with opaque white, hiding the layers below. Only the bottom layer is filled now (`UncoveredFillScope`, `LayerDoc::ForEachLayer`).
+2. Stretch (bilinear) left dark edges around shapes on see-through layers; colour is now weighted by alpha.
+3. Paste that grows a layered canvas left the bottom layer see-through in the new area; it is filled with Color 2.
+4. Moving or rotating a free-form selection took the whole bounding rectangle; now only the drawn shape.
+5. Rotate and Flip dialog: check boxes overlapped the angle field and the buttons were clipped. Dialogs are now sized from the client area.
+
+**Verification:** MSVC build OK, `pr_selftest` 298/0 FAIL. Real app with generated 3-layer projects (one hidden), saved and parsed per layer: rotate 90, crop, canvas enlarge by edge drag, stretch 200% x 100%, skew 20, custom rotate 30, image properties resize, sticker paste-grow on 30 x 30. Single image: Shift snap (36 degree drag gave the 30 degree box, 182 x 182), free-form triangle moved with the handle shown and one undo back to zero differing canvas pixels, handle rotate and move at 200% zoom.
+
+**Found, not changed:** magic select has no rotate handle and its selection cannot be dragged. Rotating a free-form float by the handle and the edge fill of transparent canvas mode were not tried.
+
+**Test note:** a failed first harness run left an app instance sitting in a Save dialog, which wrote three blank untitled auto-recovery snapshots (04:02-04:04); they were moved out of `%LOCALAPPDATA%/PaintRebuild/AutoRecover` into the session scratch folder.

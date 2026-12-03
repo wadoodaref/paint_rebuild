@@ -48,6 +48,8 @@ public:
     std::uint64_t Signature(const Image& live) const;            // changes whenever Composite would
     // Runs `fn` on every inactive layer (geometry operations that must hit all layers).
     void ForEachInactive(const std::function<void(Image&)>& fn);
+    // Every layer including the active one (`live`); `bottom` marks layer 0.
+    void ForEachLayer(Image& live, const std::function<void(Image&, bool bottom)>& fn);
 
 private:
     struct Slot {

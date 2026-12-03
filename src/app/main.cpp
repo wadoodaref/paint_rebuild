@@ -345,13 +345,18 @@ bool LiftSelection(const Rect& sel) {
     if (sel.w <= 0 || sel.h <= 0 || sel.x < 0 || sel.y < 0 ||
         sel.x + sel.w > g.image->width() || sel.y + sel.h > g.image->height()) return false;
     ResetFloat();
-    g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h});
-    for (int sy = 0; sy < sel.h; ++sy)
-        for (int sx = 0; sx < sel.w; ++sx)
-            g_selDrag.content->SetPixel(Point{sx, sy}, g.image->GetPixel(Point{sel.x + sx, sel.y + sy}));
+    g_selDrag.content = std::make_unique<Image>(Size{sel.w, sel.h}, MakeColor(0, 0, 0, 0));
     g_selDrag.undoBefore = std::make_unique<Image>(*g.image);
     g_selDrag.original = std::make_unique<Image>(*g.image);
-    g_selDrag.original->FillRect(sel, g.background);
+    const bool shaped = g.tool && g.tool->HasMask();   // free-form: only the drawn shape comes off
+    for (int sy = 0; sy < sel.h; ++sy)
+        for (int sx = 0; sx < sel.w; ++sx) {
+            const Point from{sel.x + sx, sel.y + sy};
+            if (shaped && !g.tool->InSelection(from)) continue;
+            g_selDrag.content->SetPixel(Point{sx, sy}, g.image->GetPixel(from));
+            g_selDrag.original->SetPixel(from, g.background);
+        }
+    g_selDrag.content->RefreshTransparency();
     g_selDrag.src = sel;
     g_selDrag.floatingPending = true;
     g_selDrag.freshLift = true;
@@ -362,6 +367,17 @@ bool LiftSelection(const Rect& sel) {
 void DropFreshLift() {
     if (g_selDrag.undoBefore) *g.image = *g_selDrag.undoBefore;
     ResetFloat();
+}
+
+// Applies a size / orientation change to every layer. Only the bottom layer gets an opaque fill
+// where the change uncovers new area; the layers above stay see-through there.
+void ApplyToAllLayers(const std::function<void(Image&)>& change) {
+    g_layers.ForEachLayer(*g.image, [&](Image& image, bool bottom) {
+        if (bottom) { change(image); return; }
+        const pr::UncoveredFillScope clear(MakeColor(0, 0, 0, 0));
+        change(image);
+        image.RefreshTransparency();
+    });
 }
 
 bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0}) {
@@ -376,8 +392,8 @@ bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0
         // A bigger paste enlarges the canvas (existing pixels are not stretched). With several
         // layers all of them grow and the single-image undo history is dropped.
         if (g_layers.Multi()) {
-            g_layers.ForEachInactive([&](Image& i) { i.ResizeCanvas(Size{nw, nh}, MakeColor(0, 0, 0, 0)); });
-            g.image->ResizeCanvas(Size{nw, nh}, MakeColor(0, 0, 0, 0));
+            const Color fill = g_transparentCanvas ? MakeColor(0, 0, 0, 0) : g.background;
+            ApplyToAllLayers([&](Image& i) { i.ResizeCanvas(Size{nw, nh}, fill); });
             g.stock.Clear();
             g_layersDirty = true;
         } else {
@@ -614,8 +630,7 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
          kind == OperationKind::Skew);
     if (geometry) {
         // Size/orientation edits apply to every layer; the undo history cannot span layers.
-        mutate(*g.image);
-        g_layers.ForEachInactive(mutate);
+        ApplyToAllLayers(mutate);
         g.stock.Clear();
         g_layersDirty = true;
         RebuildToolAfterLayerChange();

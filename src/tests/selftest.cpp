@@ -942,6 +942,33 @@ static void TestFloatingRotationAndRevision() {
     CHECK(live.revision() > second);
 }
 
+static void TestLayerGeometryFill() {
+    Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
+    upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
+    {
+        const UncoveredFillScope clear(MakeColor(0, 0, 0, 0));
+        upper.ResizeCanvas(Size{20, 10}, MakeColor(255, 255, 255));
+        CHECK((upper.GetPixel(Point{15, 5}).argb >> 24) == 0);
+        upper.HorizontalSkew(20);
+        CHECK((upper.GetPixel(Point{19, 0}).argb >> 24) == 0 || (upper.GetPixel(Point{0, 0}).argb >> 24) == 0);
+        upper.Rotate(0.5);
+        CHECK((upper.GetPixel(Point{0, 0}).argb >> 24) == 0);
+    }
+    Image plain(Size{4, 4}, MakeColor(1, 2, 3));
+    plain.ResizeCanvas(Size{8, 4}, MakeColor(255, 255, 255));
+    CHECK(plain.GetPixel(Point{6, 1}).argb == MakeColor(255, 255, 255).argb);   // scope has ended
+    Image dot(Size{4, 4}, MakeColor(0, 0, 0, 0));
+    dot.FillRect(Rect{1, 1, 2, 2}, MakeColor(0, 255, 0));
+    dot.Resize(Size{16, 16}, ResizeMode::Bilinear, ResizeDirection::Both);
+    bool darkened = false;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const Color p = dot.GetPixel(Point{x, y});
+            if ((p.argb >> 24) != 0 && ((p.argb >> 8) & 0xFF) != 255) darkened = true;
+        }
+    CHECK(!darkened);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -968,6 +995,7 @@ int main() {
     TestFeatureRegistry();
     TestMagicSelect();
     TestFloatingRotationAndRevision();
+    TestLayerGeometryFill();
     TestSprayAndPixelPen();
     TestExifOrientation();
     TestJpegMetadataKeep();

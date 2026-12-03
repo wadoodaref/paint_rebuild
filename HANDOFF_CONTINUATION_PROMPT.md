@@ -107,5 +107,6 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 - **Sessions 150-157:** Layers, Adjust sliders + 12 filter presets, selection-aware rotate/flip, texture brush + picture stamps, text effects, and (157) My stickers library (create from selection / file, stored in `%LOCALAPPDATA%PaintRebuildstickers`).
 - **Sessions 158-167:** fill with texture, texture swatches, Sketch / Oil paint / Remove background, effects on selections (rect, free-form, magic), coloured ribbon and Paint 3D brush icons, Brushes icon-grid popup; (167) layered `.prproj` with non-ANSI (Arabic) file names fixed. Selftest 285 checks.
 - **Session 168:** free-rotation handle on selections/pasted objects/stickers (Shift = 15 degrees); floating objects stay floating after a move or turn; build uses `/utf-8`. Selftest 293 checks.
+- **Session 169:** layered canvas enlarge / skew / custom rotate / stretch / paste-grow fill fixed (upper layers stay see-through); free-form selections move only the drawn shape; Rotate and Flip dialog layout fixed. Open: magic selections cannot be moved or rotated. Selftest 298 checks.
 - **Known remaining limits:** arithmetic-coded and 12-bit JPEGs fall back to a normal encode; stickers: Stickers dropdown arms a sticker and the next canvas click places it (Esc cancels; command 9500+n still places at the view centre).
 

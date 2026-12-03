@@ -152,4 +152,11 @@ void LayerDoc::ForEachInactive(const std::function<void(Image&)>& fn) {
         if (i != active_ && slots_[static_cast<size_t>(i)].img) fn(*slots_[static_cast<size_t>(i)].img);
 }
 
+void LayerDoc::ForEachLayer(Image& live, const std::function<void(Image&, bool)>& fn) {
+    for (int i = 0; i < Count(); ++i) {
+        Image* image = i == active_ ? &live : slots_[static_cast<size_t>(i)].img.get();
+        if (image) fn(*image, i == 0);
+    }
+}
+
 }  // namespace pr

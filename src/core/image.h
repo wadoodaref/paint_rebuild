@@ -111,6 +111,19 @@ private:
 // to hold the corners and everything outside the source is transparent. Right angles are exact.
 Image RotatedSmooth(const Image& source, double radians);
 
+// While alive, the areas that rotate / skew / canvas growth uncover get `fill` instead of their usual
+// colour. Used for the upper layers of a layered image, which must stay see-through there.
+class UncoveredFillScope {
+public:
+    explicit UncoveredFillScope(Color fill);
+    ~UncoveredFillScope();
+    UncoveredFillScope(const UncoveredFillScope&) = delete;
+    UncoveredFillScope& operator=(const UncoveredFillScope&) = delete;
+private:
+    Color fill_;
+    const Color* previous_;
+};
+
 inline double NormalizeAngle(double radians) {
     constexpr double twoPi = 6.28318530717958647692;
     double r = std::fmod(radians, twoPi);

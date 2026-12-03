@@ -23,7 +23,14 @@ Color BlendOver(Color destination, Color source) {
                      mix(Blue(source), Blue(destination)),
                      static_cast<std::uint8_t>(outA));
 }
+const Color* g_uncoveredFill = nullptr;
+Color Uncovered(Color usual) { return g_uncoveredFill ? *g_uncoveredFill : usual; }
 }  // namespace
+
+UncoveredFillScope::UncoveredFillScope(Color fill) : fill_(fill), previous_(g_uncoveredFill) {
+    g_uncoveredFill = &fill_;
+}
+UncoveredFillScope::~UncoveredFillScope() { g_uncoveredFill = previous_; }
 
 std::unique_ptr<Image> Image::Create(const Size& size) {
     return std::make_unique<Image>(size);
@@ -135,7 +142,21 @@ bool Image::Resize(const Size& newSize, ResizeMode mode, ResizeDirection directi
                 };
                 // Proper 4-tap bilinear: the previous version mixed the green
                 // channel vertically with the wrong x column and kept alpha flat.
-                c = MakeColor(lerp4(Red(c00), Red(c10), Red(c01), Red(c11)),
+                if ((Alpha(c00) & Alpha(c10) & Alpha(c01) & Alpha(c11)) != 255) {
+                    // Weight colour by alpha, otherwise see-through neighbours darken the edges.
+                    const Color taps[4] = {c00, c10, c01, c11};
+                    const double weights[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+                    double a = 0, r = 0, gr = 0, b = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        const double wa = weights[k] * Alpha(taps[k]);
+                        a += wa;
+                        r += wa * Red(taps[k]);
+                        gr += wa * Green(taps[k]);
+                        b += wa * Blue(taps[k]);
+                    }
+                    const auto q = [](double v) { return static_cast<std::uint8_t>(std::min(255.0, v + 0.5)); };
+                    c = a < 0.5 ? Color{0} : MakeColor(q(r / a), q(gr / a), q(b / a), q(a));
+                } else c = MakeColor(lerp4(Red(c00), Red(c10), Red(c01), Red(c11)),
                               lerp4(Green(c00), Green(c10), Green(c01), Green(c11)),
                               lerp4(Blue(c00), Blue(c10), Blue(c01), Blue(c11)),
                               lerp4(Alpha(c00), Alpha(c10), Alpha(c01), Alpha(c11)));
@@ -151,7 +172,7 @@ bool Image::ResizeCanvas(const Size& newSize, Color background) {
     if (newSize.w <= 0 || newSize.h <= 0) return false;
     if (newSize.w == size_.w && newSize.h == size_.h) return true;
     touch();
-    Image result(newSize, background);
+    Image result(newSize, Uncovered(background));
     const int cw = std::min(size_.w, newSize.w);
     const int ch = std::min(size_.h, newSize.h);
     for (int y = 0; y < ch; ++y)
@@ -206,7 +227,7 @@ bool Image::RotateWithFill(double radians, Color fill) {
         minY = std::min<double>(minY, r.y);
     }
 
-    Image result(target, fill);
+    Image result(target, Uncovered(fill));
     const double c = std::cos(-radians);
     const double s = std::sin(-radians);
     for (int y = 0; y < target.h; ++y) {
@@ -288,7 +309,7 @@ void Image::VerticalFlip() {
 bool Image::HorizontalSkew(int degrees) {
     if (!IsValidSkewValue(degrees)) return false;
     touch();
-    Image result(size_, kCanvasBackground);
+    Image result(size_, Uncovered(kCanvasBackground));
     const double t = std::tan(ToRadian(static_cast<double>(degrees)));
     const double cy = static_cast<double>(size_.h) / 2.0;
     for (int y = 0; y < size_.h; ++y) {
@@ -305,7 +326,7 @@ bool Image::HorizontalSkew(int degrees) {
 bool Image::VerticalSkew(int degrees) {
     if (!IsValidSkewValue(degrees)) return false;
     touch();
-    Image result(size_, kCanvasBackground);
+    Image result(size_, Uncovered(kCanvasBackground));
     const double t = std::tan(ToRadian(static_cast<double>(degrees)));
     const double cx = static_cast<double>(size_.w) / 2.0;
     for (int x = 0; x < size_.w; ++x) {

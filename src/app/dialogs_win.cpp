@@ -119,9 +119,9 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 AddControl(hwnd, L"Edit", buffer, WS_BORDER | WS_TABSTOP, 10, 150, 18, 90, 22);
                 AddLabel(hwnd, L"(positive = clockwise)", 16, 52, 240);
                 AddControl(hwnd, L"Button", L"Flip horizontally", BS_AUTOCHECKBOX | WS_TABSTOP,
-                           20, 84, 16, 180, 20);
+                           20, 16, 84, 180, 20);
                 AddControl(hwnd, L"Button", L"Flip vertically", BS_AUTOCHECKBOX | WS_TABSTOP,
-                           21, 108, 16, 180, 20);
+                           21, 16, 108, 180, 20);
                 if (g_dialog.values[2]) CheckDlgButton(hwnd, 20, BST_CHECKED);
                 if (g_dialog.values[3]) CheckDlgButton(hwnd, 21, BST_CHECKED);
             } else if (kind == DialogKind::Adjust) {
@@ -317,6 +317,13 @@ bool RunModal(HWND owner, DialogKind kind, const wchar_t* title, int width, int 
     g_dialog.hwnd = nullptr;
     g_dialog.accepted = false;
     g_dialog.running = true;
+
+    // Size the frame so the controls (which end below the OK button) are never clipped.
+    const int buttonY = kind == DialogKind::Attributes ? 200 : kind == DialogKind::Adjust ? 276 : 160;
+    RECT frame{0, 0, width, buttonY + 24 + 14};
+    AdjustWindowRectEx(&frame, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
+    width = std::max(width, static_cast<int>(frame.right - frame.left));
+    height = std::max(height, static_cast<int>(frame.bottom - frame.top));
 
     RECT ownerRect{};
     if (owner && GetWindowRect(owner, &ownerRect)) {
