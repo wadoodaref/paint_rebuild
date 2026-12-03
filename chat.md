@@ -2455,3 +2455,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Not tried: Edit tab Copy merged, Invert selection, Paste from, Copy to, Advanced mode, View mode, About; picking an entry in the Aspect ratio or Effects panels.
 - One Effects click opened no panel once; three further runs and the command path all opened it. Cause not found.
 - Build clean, selftest 318 checks / 0 FAIL, portable rebuilt.
+
+## Session 188 – rest of the Edit tab tried; Select all after moving a selection fixed
+- Bug fixed: after dragging a selection, Select all (and Ctrl+A, same command) did not take; the next drag moved only the old floating piece. Select all and Invert selection now commit the floating object first.
+- Effects panel hint in Standard mode pointed at the removed menu; it now says Edit tab > Advanced mode.
+- Tried in the real app (posted input, window capture): Invert selection + Delete (only the outside cleared), Copy merged (600 x 400 on the clipboard; the previous clipboard text was restored), Copy to (100 x 100 selection saved as PNG), Paste from (arrives as a floating object), About, Advanced mode on/off (Effects list changes with it), View mode and Esc.
+- Still untried: Paste from / Copy to cancel paths, Invert selection on free-form and magic selections, applying Aspect ratio and Effects entries from their panels, tighter rows on very tall lists.

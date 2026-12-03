@@ -3402,7 +3402,7 @@ static void RebuildEffectsMenu() {
         AppendMenuW(g_effectsMenu, MF_STRING, static_cast<UINT>(f->id), f->name.c_str());
     if (g_mode == EditorMode::Standard) {
         AppendMenuW(g_effectsMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(g_effectsMenu, MF_STRING | MF_GRAYED, 0, L"More effects: View > Advanced mode");
+        AppendMenuW(g_effectsMenu, MF_STRING | MF_GRAYED, 0, L"More effects: Edit tab > Advanced mode");
     }
 }
 
@@ -4731,6 +4731,8 @@ void DoCommand(WORD id) {
             });
             break;
         case 206: {
+            // A moved object settles first, otherwise the next drag would still move only it.
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             // Select All must drive a SelectionTool, not whatever tool is active.
             g.toolKind = PaintToolKind::Selection;
             g.tool = std::make_unique<SelectionTool>(*g.context);
@@ -4742,6 +4744,7 @@ void DoCommand(WORD id) {
         }
         case 208: {
             // REA: InvertSelection selects the image minus the current region.
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             if (g.toolKind != PaintToolKind::Selection) {
                 g.toolKind = PaintToolKind::Selection;
                 RebuildTool();
