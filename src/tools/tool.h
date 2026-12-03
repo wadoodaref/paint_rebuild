@@ -305,6 +305,8 @@ public:
     void OnStylusUp(const Point&) override {}
     void OnCancel() override;
     void InvertSelection() override;
+    // Takes over a mask built elsewhere (image-sized, 1 = selected), e.g. an inverted free-form shape.
+    void SetMask(int width, int height, std::vector<std::uint8_t> mask);
     bool HasMask() const override { return count_ > 0; }
     bool InSelection(const Point& p) const override;
     int SelectedPixels() const { return count_; }

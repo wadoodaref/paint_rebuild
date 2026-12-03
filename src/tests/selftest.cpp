@@ -976,6 +976,32 @@ static void TestMagicSelect() {
     CHECK(tool.InSelection(Point{1, 1}));
     tool.OnCancel();
     CHECK(!tool.HasMask());
+
+    // A mask built elsewhere (an inverted free-form shape) is taken over as is.
+    std::vector<std::uint8_t> mask(10 * 6, 1);
+    mask[0] = 0;
+    tool.SetMask(10, 6, mask);
+    CHECK(tool.HasMask() && tool.SelectedPixels() == 59);
+    CHECK(!tool.InSelection(Point{0, 0}) && tool.InSelection(Point{9, 5}));
+    tool.SetMask(10, 6, std::vector<std::uint8_t>(5, 1));   // wrong size is ignored
+    CHECK(tool.SelectedPixels() == 59);
+}
+
+static void TestLockedAspectStaysOnCanvas() {
+    auto img = Image::Create(Size{60, 40});
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    SelectionTool tool(ctx);
+    tool.SetAspectRatio(1, 1);
+    tool.OnStylusDown(Point{10, 10});
+    tool.OnStylusMove(Point{50, 15});   // a 40 x 40 square would pass the bottom edge
+    CHECK(tool.SelectionRect().w == 30 && tool.SelectionRect().h == 30);
+    tool.OnStylusDown(Point{10, 10});
+    tool.OnStylusMove(Point{-20, 5});   // up and to the left: limited by the 10 px of room
+    CHECK(tool.SelectionRect().x == 0 && tool.SelectionRect().y == 0);
+    CHECK(tool.SelectionRect().w == 10 && tool.SelectionRect().h == 10);
 }
 
 static void TestFloatingRotationAndRevision() {
@@ -1036,6 +1062,7 @@ int main() {
     TestOperations();
     TestDirtyTracking();
     TestInvertSelection();
+    TestLockedAspectStaysOnCanvas();
     TestPointInPolygon();
     TestCropLossless();
     TestResizeBilinear();

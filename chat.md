@@ -2461,3 +2461,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Effects panel hint in Standard mode pointed at the removed menu; it now says Edit tab > Advanced mode.
 - Tried in the real app (posted input, window capture): Invert selection + Delete (only the outside cleared), Copy merged (600 x 400 on the clipboard; the previous clipboard text was restored), Copy to (100 x 100 selection saved as PNG), Paste from (arrives as a floating object), About, Advanced mode on/off (Effects list changes with it), View mode and Esc.
 - Still untried: Paste from / Copy to cancel paths, Invert selection on free-form and magic selections, applying Aspect ratio and Effects entries from their panels, tighter rows on very tall lists.
+
+## Session 189 – invert free-form / magic selections fixed; locked aspect stays on the canvas
+- Bug fixed: Invert selection on a free-form or magic selection swapped in a new rectangle tool and selected everything, so a following Delete wiped the image. Magic masks are now inverted in place; a free-form shape is carried over as an inverted pixel mask (the tool becomes Magic select; new `MagicSelectTool::SetMask`).
+- Bug fixed: with a locked aspect ratio the selection box could grow past the canvas (1:1 gave 320 x 320 on a 400 px high image). Both sides now shrink together at the edge.
+- Tried in the real app: Aspect ratio entries from the panel (16:9, 1:1, free), Grayscale from the Effects panel with and without a selection, Cancel in Paste from and Copy to (no change, no file), and the tighter rows plus wheel scroll and bottom-row click on a long panel (temporary test build that assumed a 500 px work area; reverted).
+- Open: twice in these panel tests (once Effects, once the Select panel or its sub-menu) a posted click ended with no panel; six repeated runs and other retries opened it. Not reproduced on demand, cause unknown, not checked with a real mouse.
+- Build clean, selftest 324 checks / 0 FAIL, portable rebuilt.

@@ -470,6 +470,15 @@ void SelectionTool::OnStylusMove(const Point& p) {
         // keep sign
         if (p.x < start_.x) dx = -std::abs(dx); else dx = std::abs(dx);
         if (p.y < start_.y) dy = -std::abs(dy); else dy = std::abs(dy);
+        // The locked box must not grow past the canvas: shrink both sides together at an edge.
+        const int w = context_.image.width(), h = context_.image.height();
+        if (start_.x >= 0 && start_.y >= 0 && start_.x <= w && start_.y <= h) {
+            const int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+            const int roomX = dx < 0 ? start_.x : w - start_.x;
+            const int roomY = dy < 0 ? start_.y : h - start_.y;
+            if (std::abs(dx) > roomX) { dx = sx * roomX; dy = sy * (roomX * aspectH_ / aspectW_); }
+            if (std::abs(dy) > roomY) { dy = sy * roomY; dx = sx * (roomY * aspectW_ / aspectH_); }
+        }
     }
     selection_ = NormalizeRect(Rect{start_.x, start_.y, dx, dy});
 }
@@ -589,6 +598,15 @@ void MagicSelectTool::Recompute() {
 void MagicSelectTool::InvertSelection() {
     if (mask_.empty()) return;
     for (auto& m : mask_) m = m ? 0 : 1;
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+void MagicSelectTool::SetMask(int width, int height, std::vector<std::uint8_t> mask) {
+    if (width <= 0 || height <= 0 || mask.size() != static_cast<std::size_t>(width) * height) return;
+    w_ = width;
+    h_ = height;
+    mask_ = std::move(mask);
     Recompute();
     modified_ = count_ > 0;
 }

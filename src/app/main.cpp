@@ -4745,7 +4745,21 @@ void DoCommand(WORD id) {
         case 208: {
             // REA: InvertSelection selects the image minus the current region.
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-            if (g.toolKind != PaintToolKind::Selection) {
+            if (g.toolKind == PaintToolKind::FreeFormSelection && g.tool && g.tool->HasMask()) {
+                // The outline cannot express "everything but the shape": carry it over as a pixel mask.
+                const int w = g.image->width(), h = g.image->height();
+                std::vector<std::uint8_t> mask(static_cast<std::size_t>(w) * h);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        mask[static_cast<std::size_t>(y) * w + x] = g.tool->InSelection(Point{x, y}) ? 0 : 1;
+                g.toolKind = PaintToolKind::MagicSelect;
+                RebuildTool();
+                if (auto* magic = dynamic_cast<MagicSelectTool*>(g.tool.get())) magic->SetMask(w, h, std::move(mask));
+                InvalidateRect(g.hwnd, nullptr, TRUE);
+                break;
+            }
+            const bool magicMask = g.toolKind == PaintToolKind::MagicSelect && g.tool && g.tool->HasMask();
+            if (g.toolKind != PaintToolKind::Selection && !magicMask) {
                 g.toolKind = PaintToolKind::Selection;
                 RebuildTool();
             }
