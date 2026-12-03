@@ -114,6 +114,7 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 
 - **Sessions 171-173 (2026-12-03, C4-CLINIC, MinGW):** MinGW builds link statically (no pthread DLL; the dynamic build did not start here); autorecovery snapshots every dirty tab with all layers as `.prproj`; plain (no-effect) text and the opaque text box no longer come out transparent, and centred / right-aligned effect text is no longer cut off. Selftest 298 checks.
 - **Not yet tried in the real app:** Add sticker from file, brush-grid texture and fill submenus, free-form float handle rotation, 
+- **Session 186:** drop-downs use `icon_menu.cpp` (`PanelMenu`); the old Menu button is gone, replaced by an Edit ribbon tab. Panels beyond Outline, the Edit-tab actions and sub-menu panels are untested by eye.
 - **Harness tip:** the PowerShell GUI test harness must call SetProcessDPIAware() first, otherwise cross-process mouse coordinates are scaled by the display factor (session 185). Transparent-canvas edge fill is verified.
 - **Session 174:** the Save / Undo / Redo / Cut / Copy / Paste ribbon icons are coloured vector drawings (`src/app/color_icons.*`). Rotate, Flip, Size and Edit colours are still one-colour.
 - **Session 175:** all ribbon tabs use coloured icons (`color_icons.cpp`; shape gallery tinted in `icons.cpp`). Open: truncated labels on the View tab, Rotate (Home) and Tolerance.

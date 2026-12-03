@@ -39,6 +39,7 @@
 #include "../core/layer_doc.h"
 #include "../core/project.h"
 #include "brush_grid.h"
+#include "icon_menu.h"
 #include "history_popup.h"
 #include "sticker_grid.h"
 #include "stickers.h"
@@ -69,7 +70,8 @@ constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/to
 
 bool g_commandBarVisible = true;
 bool g_statusBarVisible = true;
-int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text
+static EditorMode g_mode = EditorMode::Standard;
+int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text, 4 = Edit
 HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
 HWND g_hwndTip = nullptr;   // ribbon command tooltip
@@ -1334,7 +1336,10 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "invert.png");
         addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "properties.png");
         addBtn(x + 402, top + 4, 104, 72, 313, L"Transparent", "transparent.png", g_transparentCanvas);
-        x += 514;
+        addBtn(x + 510, top + 4, 72, 72, 410, L"Adjust", "ms_opacity.png");
+        addBtn(x + 586, top + 4, 76, 72, 9008, L"Effects", "ms_palette.png", false, true);
+        addBtn(x + 666, top + 4, 104, 72, 319, L"Canvas size", "ms_size.png");
+        x += 778;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
     }
@@ -1356,6 +1361,31 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 430, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
         x += 546;
         L.groups.push_back({L"View", viewLeft, x});
+        x += 6;
+    }
+
+    if (tab == 4) {
+        // Edit tab: everything the old "Menu" button held (Edit / View mode / Help).
+        const int editLeft = x;
+        addBtn(x + 4, top + 4, 112, 34, 206, L"Select all", "select.png");
+        addBtn(x + 4, top + 42, 112, 34, 207, L"Copy merged", "office_copy.png");
+        addBtn(x + 120, top + 4, 124, 34, 208, L"Invert selection", "invert.png", false, false, hasSel);
+        addBtn(x + 120, top + 42, 124, 34, 112, L"Paste from...", "office_paste.png");
+        addBtn(x + 248, top + 4, 112, 34, 205, L"Clear image", "eraser.png");
+        addBtn(x + 248, top + 42, 112, 34, 113, L"Copy to...", "office_copy.png");
+        x += 366;
+        L.groups.push_back({L"Edit", editLeft, x});
+        x += 6;
+        const int modeLeft = x;
+        addBtn(x + 4, top + 4, 128, 34, 320, L"Advanced mode", "ms_palette.png", g_mode == EditorMode::Advanced);
+        addBtn(x + 4, top + 42, 128, 34, 321, L"View mode", "thumbnail.png");
+        x += 138;
+        L.groups.push_back({L"Mode", modeLeft, x});
+        x += 6;
+        const int helpLeft = x;
+        addBtn(x + 4, top + 4, 76, 72, 500, L"About", "properties.png");
+        x += 86;
+        L.groups.push_back({L"Help", helpLeft, x});
         x += 6;
     }
 
@@ -1578,11 +1608,7 @@ RECT HomeTabRect() { return TabRect(1); }
 RECT ImageTabRect() { return TabRect(2); }
 RECT ViewTabRect() { return TabRect(3); }
 RECT TextTabRect() { return TabRect(4); }
-RECT MenuButtonRect(const RECT& client) {
-    return RECT{client.right - ui_theme::Px(84), kMenuBarHeight, client.right - ui_theme::Px(8),
-                kMenuBarHeight + kRibbonTabHeight};
-}
-
+RECT EditTabRect() { return TabRect(5); }
 void DrawRibbonTabs(HDC hdc) {
     RECT client{};
     GetClientRect(g.hwnd, &client);
@@ -1638,22 +1664,7 @@ void DrawRibbonTabs(HDC hdc) {
     drawTab(ImageTabRect(), L"Image", g_activeRibbonTab == 1, g_hoverMenu == 2);
     drawTab(ViewTabRect(), L"View", g_activeRibbonTab == 2, g_hoverMenu == 3);
     drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3, g_hoverMenu == 4);
-
-    const RECT menuRect = MenuButtonRect(client);
-    if (g_hoverMenu == 9) {
-        HBRUSH mbr = CreateSolidBrush(ui_theme::kBtnHover);
-        HPEN mp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
-        HGDIOBJ ob = SelectObject(hdc, mbr);
-        HGDIOBJ op = SelectObject(hdc, mp);
-        RoundRect(hdc, menuRect.left + 1, menuRect.top + 4, menuRect.right - 1, menuRect.bottom - 1, 6, 6);
-        SelectObject(hdc, op);
-        SelectObject(hdc, ob);
-        DeleteObject(mp);
-        DeleteObject(mbr);
-    }
-    SetTextColor(hdc, ui_theme::kTextPrimary);
-    DrawTextW(hdc, L"Menu \u2261", -1, const_cast<RECT*>(&menuRect),
-              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    drawTab(EditTabRect(), L"Edit", g_activeRibbonTab == 4, g_hoverMenu == 5);
 
     HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
@@ -2281,6 +2292,62 @@ void Paint(HWND hwnd) {
     EndPaint(hwnd, &ps);
 }
 
+static const char* PanelIconForId(UINT id) {
+    switch (id) {
+        case 100: return "select.png";
+        case 102: case 103: return "save.png";
+        case 107: case 108: return "printpreview.png";
+        case 200: return "ms_undo.png";
+        case 201: return "ms_redo.png";
+        case 202: return "office_cut.png";
+        case 203: case 207: case 113: return "office_copy.png";
+        case 204: case 112: return "office_paste.png";
+        case 205: case 210: return "eraser.png";
+        case 206: case 800: return "select.png";
+        case 208: case 400: return "invert.png";
+        case 801: return "freeform.png";
+        case 818: return "magic.png";
+        case 300: case 301: case 302: case 303: return "ms_zoom.png";
+        case 304: return "grid.png";
+        case 307: return "ruler.png";
+        case 308: return "ribbon.png";
+        case 309: return "fullscreen.png";
+        case 310: return "thumbnail.png";
+        case 311: return "fit_window.png";
+        case 312: return "statusbar.png";
+        case 313: return "transparent.png";
+        case 319: return "ms_size.png";
+        case 401: return "ms_flip_h.png";
+        case 402: return "ms_flip_v.png";
+        case 403: case 406: return "ms_rotate.png";
+        case 404: case 500: return "properties.png";
+        case 405: return "resize.png";
+        case 407: return "crop.png";
+        case 410: return "ms_opacity.png";
+        case 9900: return "history_glyph.png";
+        case 9231: case 9232: case 9233: case 9234: case 9235:
+        case 9241: case 9242: case 9243: case 9244: case 9245: return "brush.png";
+        default: break;
+    }
+    if (id >= 408 && id <= 421) return "ms_palette.png";
+    if (id == kLayerToggle) return "layers_glyph.png";
+    return nullptr;
+}
+static bool PanelDecodeOwnerDraw(ULONG_PTR data, const wchar_t** label, const char** icon) {
+    const auto* item = reinterpret_cast<const MenuIconItem*>(data);
+    if (!item) return false;
+    *label = item->label;
+    *icon = item->icon;
+    return true;
+}
+// Shows a menu tree as the icon-button panel (replaces TrackPopupMenuEx); returns the chosen id or 0.
+static int PanelMenu(HMENU menu, int x, int y) {
+    pr::IconMenuResolver r;
+    r.iconForId = PanelIconForId;
+    r.decodeOwnerDraw = PanelDecodeOwnerDraw;
+    return pr::ShowIconMenu(g.hwnd, POINT{x, y}, menu, r);
+}
+
 void DoCommand(WORD id);
 
 bool HandleRibbonTabClick(int x, int y) {
@@ -2292,27 +2359,13 @@ bool HandleRibbonTabClick(int x, int y) {
         if (popup) {
             POINT screen{x, y};
             ClientToScreen(g.hwnd, &screen);
-            TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
-                             screen.x, screen.y + kRibbonTabHeight, g.hwnd, nullptr);
+            const int sel = PanelMenu(popup, screen.x, screen.y + kRibbonTabHeight);
+            if (sel) PostMessageW(g.hwnd, WM_COMMAND, static_cast<WPARAM>(sel), 0);
         }
         return true;
     }
-    if (g_mainMenu && HitRect(MenuButtonRect(client), x, y)) {
-        HMENU popup = CreatePopupMenu();
-        static const wchar_t* names[] = {L"Edit", L"View", L"Image", L"Help"};
-        for (int i = 0; i < 4; ++i) {
-            HMENU sub = GetSubMenu(g_mainMenu, i + 1);
-            if (sub) AppendMenuW(popup, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), names[i]);
-        }
-        POINT screen{x, y};
-        ClientToScreen(g.hwnd, &screen);
-        TrackPopupMenuEx(popup, TPM_LEFTALIGN | TPM_TOPALIGN,
-                         screen.x, screen.y + kRibbonTabHeight, g.hwnd, nullptr);
-        DestroyMenu(popup);
-        return true;
-    }
-    const RECT tabRects[] = {HomeTabRect(), ImageTabRect(), ViewTabRect(), TextTabRect()};
-    for (int i = 0; i < 4; ++i) {
+    const RECT tabRects[] = {HomeTabRect(), ImageTabRect(), ViewTabRect(), TextTabRect(), EditTabRect()};
+    for (int i = 0; i < 5; ++i) {
         if (HitRect(tabRects[i], x, y)) {
             g_activeRibbonTab = i;
             InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -3314,7 +3367,6 @@ static std::wstring RecentFilesPath() {
 // registry and filtered by the active mode. An Advanced editor adds features
 // by registering more entries, with no change to the shell.
 static FeatureRegistry g_features;
-static EditorMode g_mode = EditorMode::Standard;
 static HMENU g_effectsMenu = nullptr;
 constexpr WORD kCmdAdvancedMode = 320;
 constexpr WORD kCmdViewMode = 321;
@@ -4063,7 +4115,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_STRING | (g_outlineStyle == static_cast<ShapeBrushStyle>(i + 2) ? MF_CHECKED : 0),
                         9231 + i, outlineStyles[i]);
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel == 9201 || sel == 9202 || (sel >= 9203 && sel <= 9206) ||
             (sel >= 9231 && sel <= 9235)) {
@@ -4090,7 +4142,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_STRING | (g_shapeFilled && g_fillStyle == static_cast<ShapeBrushStyle>(i + 2) ? MF_CHECKED : 0),
                         9241 + i, fillStyles[i]);
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel == 9211) { g_shapeFilled = false; RebuildTool(); InvalidateRect(g.hwnd, nullptr, TRUE); }
         if (sel == 9212 || (sel >= 9241 && sel <= 9245)) {
@@ -4100,6 +4152,12 @@ void DoCommand(WORD id) {
             RebuildTool();
             InvalidateRect(g.hwnd, nullptr, TRUE);
         }
+        return;
+    }
+    if (id == 9008) {   // Image > Effects as an icon panel
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(g_effectsMenu, pt.x, pt.y);
+        if (sel) DoCommand(static_cast<WORD>(sel));
         return;
     }
     if (id == 9004) {
@@ -4130,7 +4188,7 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_STRING, 210, L"Delete\tDel");
         AppendMenuW(m, MF_STRING, 205, L"Clear image");
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         DestroyMenu(aspect);
         if (sel) DoCommand(static_cast<WORD>(sel));
@@ -4145,8 +4203,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_STRING | (g_textFontFamily == fonts[i] ? MF_CHECKED : 0),
                         9400 + i, fonts[i]);
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
-                                   pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel >= 9400 && sel < 9400 + static_cast<int>(std::size(fonts))) {
             g_textFontFamily = fonts[sel - 9400];
@@ -4164,8 +4221,7 @@ void DoCommand(WORD id) {
                         9450 + i, label.c_str());
         }
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
-                                   pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel >= 9450 && sel < 9450 + static_cast<int>(std::size(sizes))) {
             g_textFontSizePx = sizes[sel - 9450];
@@ -4179,7 +4235,7 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_OWNERDRAW, 401, reinterpret_cast<LPCWSTR>(&kMenuFlipH));
         AppendMenuW(m, MF_OWNERDRAW, 402, reinterpret_cast<LPCWSTR>(&kMenuFlipV));
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel) DoCommand(static_cast<WORD>(sel));
         return;
@@ -4192,7 +4248,7 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_OWNERDRAW, 406, reinterpret_cast<LPCWSTR>(&kMenuRotCustom));
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel == 9221) {
             if (TransformSelection([](Image& i) { i.RotateWithFill(4.7123889803846899, g.background); })) return;
@@ -4216,7 +4272,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_OWNERDRAW | (curT == sizes[i] ? MF_CHECKED : 0),
                         9100 + sizes[i], reinterpret_cast<LPCWSTR>(sizeItems[i]));
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel >= 9101) { g.attributes.SetValue(1, sel - 9100); if (g.tool) g.tool->SetThickness(static_cast<unsigned>(sel - 9100)); InvalidateRect(g.hwnd, nullptr, TRUE); }
         return;
@@ -4230,7 +4286,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_STRING | (static_cast<int>(curTol) == v ? MF_CHECKED : 0), 9400 + v, buf);
         }
         POINT pt; GetCursorPos(&pt);
-        int sel = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, g.hwnd, nullptr);
+        int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);
         if (sel >= 9400) { double t = static_cast<double>(sel - 9400); g.attributes.SetValue(2, t); if (g.tool) g.tool->SetTolerance(t); InvalidateRect(g.hwnd, nullptr, TRUE); }
         return;
@@ -4264,7 +4320,7 @@ void DoCommand(WORD id) {
                     AppendMenuW(sub, MF_STRING, 9700 + static_cast<UINT>(i), UserStickerLabel(g_userStickers[i]).c_str());
             }
             SetForegroundWindow(g.hwnd);
-            sel = TrackPopupMenuEx(sub, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, anchor.x, anchor.y, g.hwnd, nullptr);
+            sel = PanelMenu(sub, anchor.x, anchor.y);
             DestroyMenu(sub);
         }
         if (sel >= 9520 && sel <= 9522) { g_stickerSize = sel - 9520; SaveEditorMode(); }
@@ -4389,7 +4445,7 @@ void DoCommand(WORD id) {
                             (sel == kBrushGridTextureBrush ? 9600 : 9620) + i, TextureName(i));
             }
             SetForegroundWindow(g.hwnd);
-            sel = TrackPopupMenuEx(sub, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, anchor.x, anchor.y, g.hwnd, nullptr);
+            sel = PanelMenu(sub, anchor.x, anchor.y);
             DestroyMenu(sub);
         }
         if (sel >= 700) DoCommand(static_cast<WORD>(sel));
@@ -5318,8 +5374,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             RECT menuClient{};
             GetClientRect(hwnd, &menuClient);
             if (y < kRibbonChromeHeight) {
-                if (HitRect(MenuButtonRect(menuClient), x, y)) newHoverMenu = 9;
-                for (int ti = 0; ti < 5; ++ti)
+                for (int ti = 0; ti < 6; ++ti)
                     if (HitRect(TabRect(ti), x, y)) newHoverMenu = ti;
             }
             if (newHoverMenu != g_hoverMenu) {
@@ -5506,9 +5561,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 AppendMenuW(menu, MF_STRING, 406, L"Flip / Rotate...");
                 POINT screen{x, y};
                 ClientToScreen(hwnd, &screen);
-                TrackPopupMenuEx(menu, TPM_LEFTALIGN | TPM_RIGHTBUTTON, screen.x, screen.y,
-                                 hwnd, nullptr);
+                const int picked = PanelMenu(menu, screen.x, screen.y);
                 DestroyMenu(menu);
+                if (picked) PostMessageW(hwnd, WM_COMMAND, static_cast<WPARAM>(picked), 0);
             }
             return 0;
         }
