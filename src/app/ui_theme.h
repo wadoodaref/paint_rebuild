@@ -52,6 +52,100 @@ constexpr COLORREF kRulerText        = RGB(90, 90, 90);     // sibling ruler num
 constexpr COLORREF kShadowDark       = RGB(180, 180, 180);  // #B4B4B4
 constexpr COLORREF kShadowLight      = RGB(210, 210, 210);  // #D2D2D2
 
+// Theme selection. The k* constants above ARE the light set and stay
+// byte-identical for compatibility. A ThemeTokens struct holds one full set
+// per theme; ActiveTokens() returns the set for the current theme, so UI code
+// reads ui_theme::ActiveTokens().kFoo and never forks per theme.
+//
+// Dark values are Windows 11 Fluent dark ESTIMATES, unverified against real
+// Paint 11. Measure them against Paint 11 before treating them as faithful:
+// surface #202020, surface-top #2C2C2C, workspace #1A1A1A, status #252525,
+// title #1F1F1F, text #FFFFFF, group text #CCCCCC, divider #3A3A3A,
+// checked fill #0F3B66 with accent border #4CC2FF (light accent #005FB8 kept).
+enum class Theme { Light, Dark };
+
+struct ThemeTokens {
+    COLORREF kSurface;
+    COLORREF kSurfaceTop;
+    COLORREF kDivider;
+    COLORREF kCardBorder;
+    COLORREF kGroupText;
+    COLORREF kTextPrimary;
+    COLORREF kBtnHover;
+    COLORREF kBtnActive;
+    COLORREF kBtnChecked;
+    COLORREF kBtnCheckedBorder;
+    COLORREF kDisabledText;
+    COLORREF kTitleBg;
+    COLORREF kTitleText;
+    COLORREF kSwatchOutline;
+    COLORREF kSliderTrack;
+    COLORREF kSliderFill;
+    COLORREF kWorkspaceBg;
+    COLORREF kStatusBg;
+    COLORREF kStatusTop;
+    COLORREF kStatusText;
+    COLORREF kStatusHover;
+    COLORREF kRulerFace;
+    COLORREF kRulerTick;
+    COLORREF kRulerText;
+    COLORREF kShadowDark;
+    COLORREF kShadowLight;
+};
+
+// Light set mirrors the k* constants above, field for field.
+inline constexpr ThemeTokens kLightTokens = {
+    kSurface, kSurfaceTop, kDivider, kCardBorder, kGroupText, kTextPrimary,
+    kBtnHover, kBtnActive, kBtnChecked, kBtnCheckedBorder, kDisabledText,
+    kTitleBg, kTitleText, kSwatchOutline, kSliderTrack, kSliderFill,
+    kWorkspaceBg, kStatusBg, kStatusTop, kStatusText, kStatusHover,
+    kRulerFace, kRulerTick, kRulerText, kShadowDark, kShadowLight,
+};
+
+// Dark set: Windows 11 Fluent dark ESTIMATES (see note above).
+inline constexpr ThemeTokens kDarkTokens = {
+    RGB(32, 32, 32),    // kSurface        #202020
+    RGB(44, 44, 44),    // kSurfaceTop     #2C2C2C
+    RGB(58, 58, 58),    // kDivider        #3A3A3A
+    RGB(51, 51, 51),    // kCardBorder     #333333
+    RGB(204, 204, 204), // kGroupText      #CCCCCC
+    RGB(255, 255, 255), // kTextPrimary    #FFFFFF
+    RGB(58, 58, 58),    // kBtnHover       #3A3A3A
+    RGB(74, 74, 74),    // kBtnActive      #4A4A4A
+    RGB(15, 59, 102),   // kBtnChecked     #0F3B66
+    RGB(76, 194, 255),  // kBtnCheckedBorder #4CC2FF (dark accent)
+    RGB(119, 119, 119), // kDisabledText   #777777
+    RGB(31, 31, 31),    // kTitleBg        #1F1F1F
+    RGB(255, 255, 255), // kTitleText      #FFFFFF
+    RGB(102, 102, 102), // kSwatchOutline  #666666
+    RGB(85, 85, 85),    // kSliderTrack    #555555
+    RGB(76, 194, 255),  // kSliderFill     #4CC2FF (dark accent)
+    RGB(26, 26, 26),    // kWorkspaceBg    #1A1A1A
+    RGB(37, 37, 37),    // kStatusBg       #252525
+    RGB(46, 46, 46),    // kStatusTop      #2E2E2E
+    RGB(224, 224, 224), // kStatusText     #E0E0E0
+    RGB(58, 58, 58),    // kStatusHover    #3A3A3A
+    RGB(37, 37, 37),    // kRulerFace      #252525
+    RGB(136, 136, 136), // kRulerTick      #888888
+    RGB(187, 187, 187), // kRulerText      #BBBBBB
+    RGB(0, 0, 0),       // kShadowDark     #000000
+    RGB(26, 26, 26),    // kShadowLight    #1A1A1A
+};
+
+// NOTE: the accessor is named ActiveTokens(), not Theme(), because a function
+// named Theme cannot share a namespace with `enum class Theme` in C++.
+inline Theme g_activeTheme = Theme::Light;
+inline const ThemeTokens& ActiveTokens() {
+    return g_activeTheme == Theme::Dark ? kDarkTokens : kLightTokens;
+}
+inline void SetTheme(Theme theme) { g_activeTheme = theme; }
+inline Theme CurrentTheme() { return g_activeTheme; }
+
+// mode.txt persistence: theme is one char, 'D' dark / 'L' light. Any other
+// char (including a missing 3rd byte in old 2-byte files) loads as Light.
+inline char EncodeThemeChar(Theme theme) { return theme == Theme::Dark ? 'D' : 'L'; }
+inline Theme DecodeThemeChar(char c) { return c == 'D' ? Theme::Dark : Theme::Light; }
+
 // UI size scale. Fonts / colours are unchanged; only SIZES grow. Derived from
 // the system DPI (125% -> 1.25) with a floor so the chrome never looks tiny.
 inline double g_scale = 1.0;

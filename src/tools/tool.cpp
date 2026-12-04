@@ -547,6 +547,176 @@ bool FreeFormSelectionTool::InSelection(const Point& p) const {
     return points_.size() >= 3 && PointInPolygon(p, points_);
 }
 
+namespace {
+// Rectangle drags count as a rectangle once the pointer moved this far
+// (Chebyshev distance); anything shorter stays the quick click flood.
+constexpr int kRectDragThreshold = 3;
+// The rectangle flood is constrained to the rectangle expanded by this
+// many px, so a loosely drawn rectangle still catches the subject's edge.
+constexpr int kRectMargin = 4;
+// Sobel magnitude (luminance 0..255) that counts as a hard edge, and the
+// radius within which a mask boundary snaps to one.
+constexpr double kStrongEdge = 64.0;
+constexpr int kSnapRadius = 2;
+}  // namespace
+
+double LuminanceGradient(const Image& img, int x, int y) {
+    const int w = img.width(), h = img.height();
+    if (w <= 0 || h <= 0) return 0.0;
+    auto lum = [&](int xx, int yy) {
+        xx = std::max(0, std::min(w - 1, xx));
+        yy = std::max(0, std::min(h - 1, yy));
+        const Color c = img.GetPixel(Point{xx, yy});
+        return 0.299 * Red(c) + 0.587 * Green(c) + 0.114 * Blue(c);
+    };
+    const double gx = (lum(x + 1, y - 1) + 2.0 * lum(x + 1, y) + lum(x + 1, y + 1)) -
+                      (lum(x - 1, y - 1) + 2.0 * lum(x - 1, y) + lum(x - 1, y + 1));
+    const double gy = (lum(x - 1, y + 1) + 2.0 * lum(x, y + 1) + lum(x + 1, y + 1)) -
+                      (lum(x - 1, y - 1) + 2.0 * lum(x, y - 1) + lum(x + 1, y - 1));
+    return std::sqrt(gx * gx + gy * gy);
+}
+
+void RefineMaskEdges(const Image& img, std::vector<std::uint8_t>& mask, int w, int h) {
+    if (w <= 0 || h <= 0 || mask.size() != static_cast<std::size_t>(w) * h) return;
+    std::vector<double> grad(static_cast<std::size_t>(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            grad[static_cast<std::size_t>(y) * w + x] = LuminanceGradient(img, x, y);
+    // Work from a snapshot: every removal is judged on the incoming mask.
+    // A weak-gradient boundary pixel only snaps along its own boundary
+    // normal: for each in-image unselected neighbour (the outside
+    // direction), the strong edge must lie inward along that same axis.
+    // A strong edge sideways must not eat the boundary: e.g. a mask pixel
+    // on the image's top row has no gradient of its own, but the vertical
+    // edge two pixels away is perpendicular to its boundary, not its edge.
+    // Likewise a pixel on the image border (unselected neighbours only
+    // outside the image) has no outside direction and is left alone.
+    const Point dirs[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    std::vector<std::uint8_t> next = mask;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (!mask[static_cast<std::size_t>(y) * w + x]) continue;
+            if (grad[static_cast<std::size_t>(y) * w + x] >= kStrongEdge) continue;
+            bool shrink = false;
+            for (const Point& d : dirs) {
+                const int ox = x + d.x, oy = y + d.y;
+                if (ox < 0 || oy < 0 || ox >= w || oy >= h) continue;
+                if (mask[static_cast<std::size_t>(oy) * w + ox]) continue;
+                for (int step = 1; step <= kSnapRadius; ++step) {
+                    const int ix = x - d.x * step, iy = y - d.y * step;
+                    if (ix < 0 || iy < 0 || ix >= w || iy >= h) break;
+                    if (!mask[static_cast<std::size_t>(iy) * w + ix]) break;
+                    if (grad[static_cast<std::size_t>(iy) * w + ix] >= kStrongEdge) {
+                        shrink = true;
+                        break;
+                    }
+                }
+                if (shrink) break;
+            }
+            // Shrink-only: move the boundary inward only when the strong edge
+            // is inside the mask. Never grow: expanding would fatten isolated
+            // 1 px features (their centre has no gradient, the ring around
+            // them is strong) and leak past real edges.
+            if (shrink) next[static_cast<std::size_t>(y) * w + x] = 0;
+        }
+    }
+    mask = std::move(next);
+}
+
+void FillHoleDiffusion(Image& img, const std::vector<std::uint8_t>& hole, int w, int h) {
+    if (w <= 0 || h <= 0 || hole.size() != static_cast<std::size_t>(w) * h) return;
+    if (img.width() != w || img.height() != h) return;
+    const auto idx = [&](int x, int y) { return static_cast<std::size_t>(y) * w + x; };
+    std::vector<std::uint8_t> filled(static_cast<std::size_t>(w) * h, 0);
+    std::vector<std::uint8_t> queued(static_cast<std::size_t>(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            filled[idx(x, y)] = hole[idx(x, y)] ? 0 : 1;
+    std::queue<Point> pending;
+    auto tryQueue = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        if (!hole[idx(x, y)] || filled[idx(x, y)] || queued[idx(x, y)]) return;
+        queued[idx(x, y)] = 1;
+        pending.push(Point{x, y});
+    };
+    // Seed with hole pixels touching already-filled (surrounding) pixels.
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!hole[idx(x, y)]) continue;
+            const Point nb[4] = {{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}};
+            for (const Point& n : nb)
+                if (n.x >= 0 && n.y >= 0 && n.x < w && n.y < h && filled[idx(n.x, n.y)])
+                    tryQueue(x, y);
+        }
+    while (!pending.empty()) {
+        const Point c = pending.front();
+        pending.pop();
+        long sr = 0, sg = 0, sb = 0;
+        int n = 0;
+        const Point nb[4] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
+        for (const Point& p : nb) {
+            if (p.x < 0 || p.y < 0 || p.x >= w || p.y >= h) continue;
+            if (!filled[idx(p.x, p.y)]) continue;
+            const Color col = img.GetPixel(p);
+            sr += Red(col); sg += Green(col); sb += Blue(col);
+            ++n;
+        }
+        if (n == 0) continue;   // unreachable: a queued pixel always has a filled neighbour
+        img.SetPixel(c, MakeColor(static_cast<int>(sr / n), static_cast<int>(sg / n),
+                                  static_cast<int>(sb / n), 255));
+        filled[idx(c.x, c.y)] = 1;
+        for (const Point& p : nb) tryQueue(p.x, p.y);
+    }
+}
+
+void MagicSelectTool::FloodFrom(const Point& seed, const Rect& bounds) {
+    Image& img = context_.image;
+    // Default tolerance so a bare click on a photo selects something useful.
+    const int limit = static_cast<int>(std::lround(tolerance_ > 0.0 ? tolerance_ : 40.0));
+    const Color target = img.GetPixel(seed);
+    std::vector<std::uint8_t> visited(mask_.size(), 0);
+    std::vector<Point> stack{seed};
+    visited[static_cast<std::size_t>(seed.y) * w_ + seed.x] = 1;
+    const std::uint8_t value = (mode_ == Mode::Subtract) ? 0 : 1;
+    while (!stack.empty()) {
+        const Point c = stack.back();
+        stack.pop_back();
+        mask_[static_cast<std::size_t>(c.y) * w_ + c.x] = value;
+        const Point nb[4] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
+        for (const Point& n : nb) {
+            if (n.x < bounds.x || n.y < bounds.y || n.x >= bounds.x + bounds.w ||
+                n.y >= bounds.y + bounds.h)
+                continue;
+            const std::size_t nIdx = static_cast<std::size_t>(n.y) * w_ + n.x;
+            if (visited[nIdx]) continue;
+            if (ColorDistance(img.GetPixel(n), target) > limit) continue;
+            visited[nIdx] = 1;
+            stack.push_back(n);
+        }
+    }
+    // Snap the flood's boundary to nearby hard edges, then recount.
+    RefineMaskEdges(img, mask_, w_, h_);
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+void MagicSelectTool::FloodInRect(const Rect& r) {
+    Image& img = context_.image;
+    const Rect norm = NormalizeRect(r);
+    if (Empty(norm)) return;
+    // Seed at the rectangle centre; the flood is constrained to the
+    // rectangle expanded by kRectMargin px (clipped to the image), so an
+    // object outside the rectangle can never leak in.
+    const Rect expanded{norm.x - kRectMargin, norm.y - kRectMargin,
+                        norm.w + 2 * kRectMargin, norm.h + 2 * kRectMargin};
+    const Rect bounds = Intersect(expanded, Rect{0, 0, img.width(), img.height()});
+    if (Empty(bounds)) return;
+    const Point seed{norm.x + norm.w / 2, norm.y + norm.h / 2};
+    if (seed.x < 0 || seed.y < 0 || seed.x >= img.width() || seed.y >= img.height()) return;
+    if (mode_ == Mode::Replace) std::fill(mask_.begin(), mask_.end(), 0);
+    FloodFrom(seed, bounds);
+}
+
 void MagicSelectTool::OnStylusDown(const Point& p) {
     Image& img = context_.image;
     if (p.x < 0 || p.y < 0 || p.x >= img.width() || p.y >= img.height()) return;
@@ -555,30 +725,141 @@ void MagicSelectTool::OnStylusDown(const Point& p) {
         mask_.assign(static_cast<std::size_t>(w_) * h_, 0);
         count_ = 0;
     }
+    // Refine phase: with a mask already present and a refine brush armed,
+    // paint into the mask instead of flooding. (The UI arms it from the
+    // Select menu; Shift = Add, Ctrl = Remove while armed.)
+    if (refine_ != RefineMode::Off && count_ > 0) {
+        refining_ = true;
+        lastRefine_ = p;
+        RefineStroke(p, p, RefineRadius(), refine_ == RefineMode::Add);
+        return;
+    }
+    anchor_ = p;
+    rect_ = Rect{p.x, p.y, 0, 0};
+    draggingRect_ = true;
+    rectDrag_ = false;
+    // Quick path: a plain click (no drag) flood-fills from the clicked pixel.
     if (mode_ == Mode::Replace) std::fill(mask_.begin(), mask_.end(), 0);
-    // Default tolerance so a bare click on a photo selects something useful.
-    const int limit = static_cast<int>(std::lround(tolerance_ > 0.0 ? tolerance_ : 40.0));
-    const Color target = img.GetPixel(p);
-    std::vector<std::uint8_t> visited(mask_.size(), 0);
-    std::vector<Point> stack{p};
-    visited[static_cast<std::size_t>(p.y) * w_ + p.x] = 1;
-    const std::uint8_t value = (mode_ == Mode::Subtract) ? 0 : 1;
-    while (!stack.empty()) {
-        const Point c = stack.back();
-        stack.pop_back();
-        mask_[static_cast<std::size_t>(c.y) * w_ + c.x] = value;
-        const Point nb[4] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
-        for (const Point& n : nb) {
-            if (n.x < 0 || n.y < 0 || n.x >= w_ || n.y >= h_) continue;
-            const std::size_t idx = static_cast<std::size_t>(n.y) * w_ + n.x;
-            if (visited[idx]) continue;
-            if (ColorDistance(img.GetPixel(n), target) > limit) continue;
-            visited[idx] = 1;
-            stack.push_back(n);
+    FloodFrom(p, Rect{0, 0, img.width(), img.height()});
+}
+
+void MagicSelectTool::OnStylusMove(const Point& p) {
+    if (refining_) {
+        RefineStroke(lastRefine_, p, RefineRadius(), refine_ == RefineMode::Add);
+        lastRefine_ = p;
+        return;
+    }
+    if (!draggingRect_) return;
+    if (std::max(std::abs(p.x - anchor_.x), std::abs(p.y - anchor_.y)) < kRectDragThreshold)
+        return;   // still a click so far
+    rectDrag_ = true;
+    rect_ = NormalizeRect(Rect{anchor_.x, anchor_.y, p.x - anchor_.x, p.y - anchor_.y});
+    // Re-run the flood seeded at the rectangle centre, constrained to it.
+    FloodInRect(rect_);
+}
+
+void MagicSelectTool::OnStylusUp(const Point& p) {
+    if (refining_) {
+        refining_ = false;
+        return;
+    }
+    if (!draggingRect_) return;
+    draggingRect_ = false;
+    if (rectDrag_) {
+        // Final rectangle, with the release point.
+        rect_ = NormalizeRect(Rect{anchor_.x, anchor_.y, p.x - anchor_.x, p.y - anchor_.y});
+        FloodInRect(rect_);
+    }
+    rectDrag_ = false;
+    // A plain click keeps the quick-path flood from OnStylusDown.
+}
+
+int MagicSelectTool::RefineRadius() const {
+    return std::max(1, static_cast<int>(thickness_) / 2);
+}
+
+void MagicSelectTool::PaintMaskDisc(const Point& c, int radius, std::uint8_t value) {
+    if (mask_.empty() || radius < 0) return;
+    const int r2 = radius * radius;
+    for (int y = c.y - radius; y <= c.y + radius; ++y)
+        for (int x = c.x - radius; x <= c.x + radius; ++x) {
+            if (x < 0 || y < 0 || x >= w_ || y >= h_) continue;
+            const int dx = x - c.x, dy = y - c.y;
+            if (dx * dx + dy * dy > r2) continue;
+            mask_[static_cast<std::size_t>(y) * w_ + x] = value;
         }
+}
+
+void MagicSelectTool::RefineAdd(const Point& p, int radius) {
+    PaintMaskDisc(p, radius, 1);
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+void MagicSelectTool::RefineRemove(const Point& p, int radius) {
+    PaintMaskDisc(p, radius, 0);
+    Recompute();
+    modified_ = count_ > 0;
+}
+
+void MagicSelectTool::RefineStroke(const Point& from, const Point& to, int radius, bool add) {
+    const int steps = std::max(std::abs(to.x - from.x), std::abs(to.y - from.y));
+    for (int i = 0; i <= steps; ++i) {
+        const double t = steps == 0 ? 0.0 : static_cast<double>(i) / steps;
+        const Point at{static_cast<int>(std::lround(from.x + (to.x - from.x) * t)),
+                       static_cast<int>(std::lround(from.y + (to.y - from.y) * t))};
+        PaintMaskDisc(at, radius, add ? 1 : 0);
     }
     Recompute();
     modified_ = count_ > 0;
+}
+
+void MagicSelectTool::AutofillBackground(Image& img) {
+    // Neighbour-average diffusion from the hole boundary inward. This is NOT
+    // Paint 3D's content-aware fill: no reference data for that algorithm
+    // exists in the repo, so the hole is rebuilt from surrounding pixels.
+    if (mask_.empty() || img.width() != w_ || img.height() != h_) return;
+    FillHoleDiffusion(img, mask_, w_, h_);
+}
+
+void MagicSelectTool::FeatherCutout(Image& content, int offsetX, int offsetY) {
+    if (mask_.empty() || content.width() <= 0 || content.height() <= 0) return;
+    // Distance-to-outside for mask pixels: 0 = outside, 1 = edge ring,
+    // 2 = next ring. Breadth-first from all outside pixels, capped at 2.
+    std::vector<int> dist(static_cast<std::size_t>(w_) * h_, -1);
+    std::queue<Point> pending;
+    for (int y = 0; y < h_; ++y)
+        for (int x = 0; x < w_; ++x)
+            if (!mask_[static_cast<std::size_t>(y) * w_ + x]) {
+                dist[static_cast<std::size_t>(y) * w_ + x] = 0;
+                pending.push(Point{x, y});
+            }
+    while (!pending.empty()) {
+        const Point c = pending.front();
+        pending.pop();
+        const int d = dist[static_cast<std::size_t>(c.y) * w_ + c.x];
+        if (d >= 2) continue;
+        const Point nb[4] = {{c.x + 1, c.y}, {c.x - 1, c.y}, {c.x, c.y + 1}, {c.x, c.y - 1}};
+        for (const Point& n : nb) {
+            if (n.x < 0 || n.y < 0 || n.x >= w_ || n.y >= h_) continue;
+            if (dist[static_cast<std::size_t>(n.y) * w_ + n.x] >= 0) continue;
+            dist[static_cast<std::size_t>(n.y) * w_ + n.x] = d + 1;
+            pending.push(n);
+        }
+    }
+    for (int cy = 0; cy < content.height(); ++cy)
+        for (int cx = 0; cx < content.width(); ++cx) {
+            const int mx = cx + offsetX, my = cy + offsetY;
+            if (mx < 0 || my < 0 || mx >= w_ || my >= h_) continue;
+            const int d = dist[static_cast<std::size_t>(my) * w_ + mx];
+            if (d < 1 || d > 2) continue;
+            const Color col = content.GetPixel(Point{cx, cy});
+            if (Alpha(col) == 0) continue;
+            const double factor = d == 1 ? 0.5 : 0.8;
+            content.SetPixel(Point{cx, cy},
+                             WithAlpha(col, static_cast<std::uint8_t>(
+                                                std::lround(Alpha(col) * factor))));
+        }
 }
 
 void MagicSelectTool::Recompute() {
@@ -607,6 +888,10 @@ void MagicSelectTool::SetMask(int width, int height, std::vector<std::uint8_t> m
     w_ = width;
     h_ = height;
     mask_ = std::move(mask);
+    draggingRect_ = false;
+    rectDrag_ = false;
+    rect_ = Rect{};
+    refining_ = false;
     Recompute();
     modified_ = count_ > 0;
 }
@@ -637,6 +922,10 @@ void MagicSelectTool::OnCancel() {
     std::fill(mask_.begin(), mask_.end(), 0);
     count_ = 0;
     selection_ = Rect{};
+    draggingRect_ = false;
+    rectDrag_ = false;
+    rect_ = Rect{};
+    refining_ = false;
 }
 
 void FreeFormSelectionTool::OnCancel() {

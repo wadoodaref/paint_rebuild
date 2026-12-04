@@ -7,7 +7,7 @@
 
 namespace pr {
 
-constexpr int kTextureCount = 8;
+constexpr int kTextureCount = 14;
 const wchar_t* TextureName(int index);
 // A 64x64 tile that repeats seamlessly; nullptr for an unknown index.
 std::shared_ptr<Image> MakeTexture(int index);

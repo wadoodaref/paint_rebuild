@@ -86,7 +86,7 @@ void Paint(HWND hwnd) {
     HDC hdc = BeginPaint(hwnd, &ps);
     RECT client;
     GetClientRect(hwnd, &client);
-    HBRUSH bg = CreateSolidBrush(ui_theme::kSurfaceTop);
+    HBRUSH bg = CreateSolidBrush(ui_theme::ActiveTokens().kSurfaceTop);
     FillRect(hdc, &client, bg);
     DeleteObject(bg);
     SetBkMode(hdc, TRANSPARENT);
@@ -108,15 +108,15 @@ void Paint(HWND hwnd) {
         RECT r{s.pad, t + ui_theme::Px(1), s.width - s.pad, t + s.rowH - ui_theme::Px(1)};
         const bool hot = s.hover == i && !e.disabled;
         if (hot || e.checked) {   // button look: filled rounded plate, accent edge when checked
-            HBRUSH f = CreateSolidBrush(e.checked ? ui_theme::kBtnChecked : ui_theme::kBtnHover);
-            HPEN p = CreatePen(PS_SOLID, 1, e.checked ? ui_theme::kBtnCheckedBorder : RGB(200, 198, 196));
+            HBRUSH f = CreateSolidBrush(e.checked ? ui_theme::ActiveTokens().kBtnChecked : ui_theme::ActiveTokens().kBtnHover);
+            HPEN p = CreatePen(PS_SOLID, 1, e.checked ? ui_theme::ActiveTokens().kBtnCheckedBorder : RGB(200, 198, 196));
             HGDIOBJ of = SelectObject(hdc, f), op = SelectObject(hdc, p);
             RoundRect(hdc, r.left, r.top, r.right, r.bottom, ui_theme::Px(8), ui_theme::Px(8));
             SelectObject(hdc, of); SelectObject(hdc, op);
             DeleteObject(f); DeleteObject(p);
         }
         if (e.icon) DrawIconAtSize(hdc, e.icon, r.left + ui_theme::Px(8), r.top + (r.bottom - r.top - isz) / 2, isz);
-        SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::kTextPrimary);
+        SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::ActiveTokens().kTextPrimary);
         RECT tr{r.left + ui_theme::Px(8) + isz + ui_theme::Px(10), r.top, r.right - ui_theme::Px(8), r.bottom};
         if (e.sub) {
             RECT a = tr;
@@ -126,7 +126,7 @@ void Paint(HWND hwnd) {
             SetTextColor(hdc, RGB(130, 130, 130));
             RECT a = tr;
             DrawTextW(hdc, e.shortcut.c_str(), -1, &a, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-            SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::kTextPrimary);
+            SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::ActiveTokens().kTextPrimary);
             SIZE sz{};
             GetTextExtentPoint32W(hdc, e.shortcut.c_str(), static_cast<int>(e.shortcut.size()), &sz);
             tr.right -= sz.cx + ui_theme::Px(12);

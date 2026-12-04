@@ -9,9 +9,10 @@
 
 namespace pr {
 
-constexpr int kStickerCount = 16;
+constexpr int kStickerCount = 32;
 const wchar_t* StickerName(int index);
 // Renders sticker `index` (0..kStickerCount-1) into a size x size transparent image.
-std::unique_ptr<Image> RenderSticker(int index, int size);
+// `opacity` in [0, 1] scales the alpha channel (1 = fully opaque, 0 = fully transparent).
+std::unique_ptr<Image> RenderSticker(int index, int size, double opacity = 1.0);
 
 }  // namespace pr

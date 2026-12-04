@@ -294,15 +294,35 @@ private:
 // `tolerance` (sum of channel differences) of the clicked pixel. Shift adds to
 // the selection, Ctrl subtracts. InvertSelection() flips the mask over the
 // whole image (select the background, invert -> the subject).
+//
+// Phase 1 upgrade:
+//  - Rectangle-first flow: drag a rectangle and the flood is seeded at its
+//    centre, constrained to the rectangle expanded by a small margin. A plain
+//    click (no drag) keeps the old quick flood from the clicked pixel.
+//  - Edge refinement: after a flood the mask boundary is snapped to nearby
+//    strong Sobel edges (RefineMaskEdges, shrink-only so 1 px features are
+//    not fattened).
+//  - Refine brushes: with a refine mode armed (menu, or Shift = Add /
+//    Ctrl = Remove while armed) strokes paint directly into the mask.
+//  - Background autofill: when the cutout is lifted, the hole is filled by
+//    neighbour-average diffusion from its boundary inward, and the cutout
+//    edge gets a 1-2 px alpha feather. This is NOT Paint 3D's content-aware
+//    fill: no reference data for that algorithm exists in the repo.
 class MagicSelectTool : public CPaintTool {
 public:
     explicit MagicSelectTool(ToolContext& context)
         : CPaintTool(context, PaintToolKind::MagicSelect) {}
     enum class Mode { Replace, Add, Subtract };
+    enum class RefineMode { Off, Add, Remove };
     void SetMode(Mode mode) { mode_ = mode; }
+    void SetRefineMode(RefineMode mode) { refine_ = mode; }
+    RefineMode GetRefineMode() const { return refine_; }
+    bool RefineEnabled() const { return refine_ != RefineMode::Off; }
+    void SetAutofill(bool on) { autofill_ = on; }
+    bool Autofill() const { return autofill_; }
     void OnStylusDown(const Point& p) override;
-    void OnStylusMove(const Point&) override {}
-    void OnStylusUp(const Point&) override {}
+    void OnStylusMove(const Point& p) override;
+    void OnStylusUp(const Point& p) override;
     void OnCancel() override;
     void InvertSelection() override;
     // Takes over a mask built elsewhere (image-sized, 1 = selected), e.g. an inverted free-form shape.
@@ -312,15 +332,53 @@ public:
     int SelectedPixels() const { return count_; }
     // Boundary pixels (for drawing the marching outline).
     const std::vector<Point>& Outline() const;
+    // Rectangle-first flow: the rectangle of the drag in progress (empty
+    // until the drag moves far enough to count as a rectangle).
+    void SetRect(const Rect& r) { rect_ = NormalizeRect(r); }
+    const Rect& DragRect() const { return rect_; }
+    bool IsDraggingRect() const { return rectDrag_; }
+    // Refine brushes: paint a round brush of `radius` px into the mask
+    // (Add = set 1, Remove = set 0). RefineRadius() follows the tool
+    // thickness. RefineStroke walks the segment so a fast drag leaves no gaps.
+    void RefineAdd(const Point& p, int radius);
+    void RefineRemove(const Point& p, int radius);
+    void RefineStroke(const Point& from, const Point& to, int radius, bool add);
+    int RefineRadius() const;
+    // Background autofill (neighbour diffusion, NOT content-aware fill):
+    // fills the masked hole in `img` from its boundary inward. `img` must be
+    // the same size as the mask.
+    void AutofillBackground(Image& img);
+    // 1-2 px alpha feather on the outer rings of the lifted cutout `content`,
+    // whose top-left sits at (offsetX, offsetY) in mask coordinates.
+    void FeatherCutout(Image& content, int offsetX, int offsetY);
+    const std::vector<std::uint8_t>& Mask() const { return mask_; }
+    int MaskWidth() const { return w_; }
+    int MaskHeight() const { return h_; }
 
 private:
     void Recompute();
+    // Flood from `seed`, staying inside `bounds` (inclusive-exclusive rect);
+    // refines the resulting mask boundary, then recomputes count/outline.
+    void FloodFrom(const Point& seed, const Rect& bounds);
+    // Centre-seeded flood constrained to `r` expanded by kRectMargin px.
+    void FloodInRect(const Rect& r);
+    void PaintMaskDisc(const Point& c, int radius, std::uint8_t value);
     Mode mode_ = Mode::Replace;
+    RefineMode refine_ = RefineMode::Off;
+    bool autofill_ = true;
     std::vector<std::uint8_t> mask_;   // image-sized, 1 = selected
     int w_ = 0, h_ = 0;
     int count_ = 0;
     mutable std::vector<Point> outline_;
     mutable bool outlineDirty_ = true;
+    // Rectangle drag state (anchor = press point, rect_ = drag so far).
+    bool draggingRect_ = false;
+    bool rectDrag_ = false;
+    Point anchor_{};
+    Rect rect_{};
+    // Refine stroke state.
+    bool refining_ = false;
+    Point lastRefine_{};
 };
 
 class ZoomTool : public CPaintTool {
@@ -345,6 +403,25 @@ public:
 
 // Ray-casting containment for mask-style (free-form) selections.
 bool PointInPolygon(const Point& p, const std::vector<Point>& polygon);
+
+// Sobel gradient magnitude of luminance at (x, y); the image border is
+// clamped, so the gradient at an edge pixel only sees real neighbours.
+double LuminanceGradient(const Image& img, int x, int y);
+
+// Snaps mask boundary pixels to the nearest strong Sobel edge within 2 px.
+// Shrink-only: a weak-gradient boundary pixel is removed only when the
+// nearest strong edge lies inside the mask; the mask never grows, so
+// isolated 1 px features and flood overshoot past an edge are trimmed
+// without fattening anything. Pure function, no UI.
+void RefineMaskEdges(const Image& img, std::vector<std::uint8_t>& mask, int w, int h);
+
+// Fills hole pixels (hole == 1) in `img` by iterative neighbour-average
+// diffusion from the hole boundary inward: each hole pixel takes the mean
+// of its already-filled neighbours, so a hole in a flat area comes out
+// exactly the surrounding colour. This is neighbour diffusion, NOT Paint
+// 3D's content-aware fill (no reference data for that exists in the repo).
+// `img` must be w x h; a hole covering the whole image is left as is.
+void FillHoleDiffusion(Image& img, const std::vector<std::uint8_t>& hole, int w, int h);
 
 std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind kind, bool filled = false);
 std::unique_ptr<CPaintTool> CreateAutoShapeTool(ToolContext& context, ShapeKind shape, bool filled = false);

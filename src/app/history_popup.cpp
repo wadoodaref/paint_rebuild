@@ -41,7 +41,7 @@ void Paint(HWND hwnd) {
     HDC hdc = BeginPaint(hwnd, &ps);
     RECT client;
     GetClientRect(hwnd, &client);
-    HBRUSH bg = CreateSolidBrush(ui_theme::kSurfaceTop);
+    HBRUSH bg = CreateSolidBrush(ui_theme::ActiveTokens().kSurfaceTop);
     FillRect(hdc, &client, bg);
     DeleteObject(bg);
     HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
@@ -50,7 +50,7 @@ void Paint(HWND hwnd) {
     SetBkMode(hdc, TRANSPARENT);
 
     SelectObject(hdc, ui_theme::g_fonts.hTitleFont);
-    SetTextColor(hdc, ui_theme::kBtnCheckedBorder);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kBtnCheckedBorder);
     RECT cap{g_h.pad, 0, g_h.width - g_h.pad, g_h.head};
     DrawTextW(hdc, L"History", -1, &cap, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
@@ -61,11 +61,11 @@ void Paint(HWND hwnd) {
         RECT r = RowRect(slot);
         const bool isCurrent = idx == g_h.current;
         if (isCurrent || g_h.hover == idx) {
-            HBRUSH fill = CreateSolidBrush(isCurrent ? ui_theme::kBtnChecked : ui_theme::kBtnHover);
+            HBRUSH fill = CreateSolidBrush(isCurrent ? ui_theme::ActiveTokens().kBtnChecked : ui_theme::ActiveTokens().kBtnHover);
             FillRect(hdc, &r, fill);
             DeleteObject(fill);
         }
-        SetTextColor(hdc, idx > g_h.current ? RGB(150, 150, 150) : ui_theme::kTextPrimary);   // undone = dimmed
+        SetTextColor(hdc, idx > g_h.current ? RGB(150, 150, 150) : ui_theme::ActiveTokens().kTextPrimary);   // undone = dimmed
         RECT t = r;
         t.left += ui_theme::Px(8);
         t.right -= ui_theme::Px(8);

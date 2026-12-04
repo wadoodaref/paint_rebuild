@@ -70,7 +70,7 @@ constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/to
 
 bool g_commandBarVisible = true;
 bool g_statusBarVisible = true;
-static EditorMode g_mode = EditorMode::Standard;
+static EditorMode g_mode = EditorMode::Easy;
 int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text, 4 = Edit
 HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
@@ -219,12 +219,15 @@ std::unique_ptr<pr::Image> FlattenedCopy() {
 ShapeKind g_shapeKind = ShapeKind::Rectangle;
 bool g_shapeFilled = false;
 bool g_transparentSelection = false;
+bool g_magicAutofill = true;   // Magic select: fill the hole left by a lifted cutout
+                               // (neighbour diffusion, NOT content-aware fill)
 bool g_transparentCanvas = false;
 int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
 std::shared_ptr<const Image> g_fillTexture;   // Fill tool repeats this tile when set
 std::shared_ptr<const Image> g_stampImage;   // picture stamp source / texture tile
 int g_stampTexture = -1;                     // procedural texture index, -1 = picture / selection
 int g_stickerSize = 1;  // 0 small, 1 medium, 2 large (fraction of the shorter canvas side)
+int g_stickerOpacity = 100;   // sticker opacity percent (0-100), from the sticker panel slider
 ShapeBrushStyle g_outlineStyle = ShapeBrushStyle::Color;
 ShapeBrushStyle g_fillStyle = ShapeBrushStyle::Color;
 int g_resizeOrigW = 0, g_resizeOrigH = 0, g_resizeStartX = 0, g_resizeStartY = 0;
@@ -361,6 +364,13 @@ bool LiftSelection(const Rect& sel) {
             g_selDrag.original->SetPixel(from, g.background);
         }
     g_selDrag.content->RefreshTransparency();
+    if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()); ms && ms->Autofill()) {
+        // Fill the hole the cutout left behind by neighbour-average diffusion
+        // (NOT Paint 3D's content-aware fill: no reference data for that
+        // exists in the repo) and feather the cutout's edge 1-2 px.
+        ms->AutofillBackground(*g_selDrag.original);
+        ms->FeatherCutout(*g_selDrag.content, sel.x, sel.y);
+    }
     g_selDrag.src = sel;
     g_selDrag.floatingPending = true;
     g_selDrag.freshLift = true;
@@ -594,6 +604,8 @@ void RebuildTool() {
         g.tool->SetShapeStyles(g_outlineStyle, g_fillStyle);
         if (auto* sel = dynamic_cast<SelectionTool*>(g.tool.get()))
             sel->SetAspectRatio(g_selAspectW, g_selAspectH);
+        if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()))
+            ms->SetAutofill(g_magicAutofill);
     }
     if (g.toolKind == PaintToolKind::Text) g_activeRibbonTab = 3;
     else if (g_activeRibbonTab == 3) g_activeRibbonTab = 0;
@@ -815,7 +827,7 @@ void DrawSelectionHandles(HDC hdc, const RECT& canvas, const Rect& r) {
         const POINT p = SelectionHandlePoint(canvas, r, handle);
         RECT box{p.x - 3, p.y - 3, p.x + 3, p.y + 3};
         HBRUSH br = CreateSolidBrush(RGB(255, 255, 255));
-        HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+        HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderFill);
         HGDIOBJ ob = SelectObject(hdc, br);
         HGDIOBJ op = SelectObject(hdc, pen);
         Rectangle(hdc, box.left, box.top, box.right, box.bottom);
@@ -847,7 +859,7 @@ void DrawRotateHandle(HDC hdc, const RECT& canvas, const Rect& r) {
     const POINT p = RotateHandlePoint(canvas, r);
     const bool above = p.y < SelectionHandlePoint(canvas, r, 3).y;
     const POINT edge = SelectionHandlePoint(canvas, r, above ? 3 : 4);
-    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderFill);
     HBRUSH br = CreateSolidBrush(RGB(255, 255, 255));
     HGDIOBJ op = SelectObject(hdc, pen);
     HGDIOBJ ob = SelectObject(hdc, br);
@@ -1038,7 +1050,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             // Marching outline of the mask (cached by the tool).
             const int cell = std::max(1, g.zoom);
             HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
-            HBRUSH dark = CreateSolidBrush(ui_theme::kSliderFill);
+            HBRUSH dark = CreateSolidBrush(ui_theme::ActiveTokens().kSliderFill);
             for (const Point& op : ms->Outline()) {
                 RECT cr{canvas.left + op.x * g.zoom, canvas.top + op.y * g.zoom, 0, 0};
                 cr.right = cr.left + cell; cr.bottom = cr.top + cell;
@@ -1054,7 +1066,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
                 screenPts.reserve(pts.size());
                 for (const auto& pt : pts)
                     screenPts.push_back(POINT{canvas.left + pt.x * g.zoom, canvas.top + pt.y * g.zoom});
-                HPEN lpen = CreatePen(PS_DOT, 1, ui_theme::kSliderFill);
+                HPEN lpen = CreatePen(PS_DOT, 1, ui_theme::ActiveTokens().kSliderFill);
                 HGDIOBJ oldPen = SelectObject(hdc, lpen);
                 Polyline(hdc, screenPts.data(), static_cast<int>(screenPts.size()));
                 SelectObject(hdc, oldPen);
@@ -1067,7 +1079,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             const Rect er = g.tool->EditRect();   // a shape still being edited: dashed box + 8 handles
             if (er.w > 0 && er.h > 0) {
                 HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-                HPEN dash = CreatePen(PS_DASH, 1, ui_theme::kSliderFill);
+                HPEN dash = CreatePen(PS_DASH, 1, ui_theme::ActiveTokens().kSliderFill);
                 HGDIOBJ oldPen = SelectObject(hdc, dash);
                 Rectangle(hdc, canvas.left + er.x * g.zoom, canvas.top + er.y * g.zoom,
                           canvas.left + (er.x + er.w) * g.zoom, canvas.top + (er.y + er.h) * g.zoom);
@@ -1090,7 +1102,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
             HPEN wpen = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
             HGDIOBJ oldPen = SelectObject(hdc, wpen);
             Rectangle(hdc, left, top, right, bottom);
-            HPEN dash = CreatePen(PS_DASH, 1, ui_theme::kSliderFill);
+            HPEN dash = CreatePen(PS_DASH, 1, ui_theme::ActiveTokens().kSliderFill);
             SelectObject(hdc, dash);
             Rectangle(hdc, left, top, right, bottom);
             SelectObject(hdc, oldPen);
@@ -1107,7 +1119,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
 }
 
 static void DrawVSeparator(HDC hdc, int x, int top, int bottom) {
-    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ old = SelectObject(hdc, pen);
     MoveToEx(hdc, x, top + 8, nullptr);
     LineTo(hdc, x, bottom - 8);
@@ -1151,10 +1163,10 @@ static bool DrawFittedLabel(HDC hdc, const wchar_t* text, RECT r, UINT format) {
 static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* label,
                        bool selected, bool hovered, bool iconOnly, bool dropdown = false,
                        bool enabled = true) {
-    COLORREF bg = selected ? ui_theme::kBtnChecked
-                           : (hovered && enabled ? ui_theme::kBtnHover : ui_theme::kSurface);
-    COLORREF border = selected ? ui_theme::kBtnCheckedBorder
-                               : (hovered && enabled ? ui_theme::kDivider : ui_theme::kCardBorder);
+    COLORREF bg = selected ? ui_theme::ActiveTokens().kBtnChecked
+                           : (hovered && enabled ? ui_theme::ActiveTokens().kBtnHover : ui_theme::ActiveTokens().kSurface);
+    COLORREF border = selected ? ui_theme::ActiveTokens().kBtnCheckedBorder
+                               : (hovered && enabled ? ui_theme::ActiveTokens().kDivider : ui_theme::ActiveTokens().kCardBorder);
     HBRUSH br = CreateSolidBrush(bg);
     HPEN pen = CreatePen(PS_SOLID, 1, border);
     HGDIOBJ oldPen = SelectObject(hdc, pen);
@@ -1194,7 +1206,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     SetIconDisabled(false);
     if (label && !iconOnly) {
         SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
+        SetTextColor(hdc, enabled ? ui_theme::ActiveTokens().kTextPrimary : ui_theme::ActiveTokens().kDisabledText);
         if (compactHoriz) {
             // The label starts after the icon as drawn (which shrinks with the ribbon).
             const int lead = icon ? ui_theme::Px(5) + ScaledIconSize(20) + ui_theme::Px(3) : ui_theme::Px(4);
@@ -1218,7 +1230,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         // On a large button the arrow sits beside the icon, clear of the label.
         const int cy = bh <= ui_theme::Px(40) ? (r.top + bh / 2) : (r.top + ui_theme::Px(27));
         POINT pts[3] = {{cx - 3, cy - 1}, {cx + 3, cy - 1}, {cx, cy + 2}};
-        const COLORREF arrowCol = enabled ? ui_theme::kGroupText : ui_theme::kDisabledText;
+        const COLORREF arrowCol = enabled ? ui_theme::ActiveTokens().kGroupText : ui_theme::ActiveTokens().kDisabledText;
         HBRUSH ar = CreateSolidBrush(arrowCol);
         HPEN ap = CreatePen(PS_SOLID, 1, arrowCol);
         HGDIOBJ oa = SelectObject(hdc, ar);
@@ -1361,6 +1373,12 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 430, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
         x += 546;
         L.groups.push_back({L"View", viewLeft, x});
+        x += 6;
+        const int themeLeft = x;
+        addBtn(x + 4, top + 4, 110, 34, 322, L"Dark theme", "colors.png",
+               ui_theme::CurrentTheme() == ui_theme::Theme::Dark);
+        x += 120;
+        L.groups.push_back({L"Theme", themeLeft, x});
         x += 6;
     }
 
@@ -1629,7 +1647,7 @@ void DrawRibbonTabs(HDC hdc) {
     RECT activeTab{0, 0, 0, 0};
     auto drawTab = [&](const RECT& r, const wchar_t* label, bool active, bool hover) {
         if (hover && !active) {
-            HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
+            HBRUSH hb = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
             HPEN hp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
             HGDIOBJ ohb = SelectObject(hdc, hb);
             HGDIOBJ ohp = SelectObject(hdc, hp);
@@ -1641,11 +1659,11 @@ void DrawRibbonTabs(HDC hdc) {
         }
         if (active) {
             activeTab = r;
-            HBRUSH fb = CreateSolidBrush(ui_theme::kSurfaceTop);
+            HBRUSH fb = CreateSolidBrush(ui_theme::ActiveTokens().kSurfaceTop);
             RECT fr{r.left, r.top + 2, r.right, r.bottom};
             FillRect(hdc, &fr, fb);
             DeleteObject(fb);
-            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
             HGDIOBJ ob = SelectObject(hdc, bp);
             MoveToEx(hdc, r.left, r.bottom - 1, nullptr);
             LineTo(hdc, r.left, r.top + 4);
@@ -1656,7 +1674,7 @@ void DrawRibbonTabs(HDC hdc) {
             SelectObject(hdc, ob);
             DeleteObject(bp);
         }
-        SetTextColor(hdc, ui_theme::kTitleText);
+        SetTextColor(hdc, ui_theme::ActiveTokens().kTitleText);
         DrawTextW(hdc, label, -1, const_cast<RECT*>(&r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     };
     drawTab(FileTabRect(), L"File", false, g_hoverMenu == 0);
@@ -1666,7 +1684,7 @@ void DrawRibbonTabs(HDC hdc) {
     drawTab(TextTabRect(), L"Text", g_activeRibbonTab == 3, g_hoverMenu == 4);
     drawTab(EditTabRect(), L"Edit", g_activeRibbonTab == 4, g_hoverMenu == 5);
 
-    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
     if (activeTab.right > activeTab.left) {   // leave a gap so the raised tab opens into the ribbon
         MoveToEx(hdc, 0, kRibbonChromeHeight - 1, nullptr);
@@ -1690,8 +1708,8 @@ void DrawCommandBar(HDC hdc) {
     const int h = kCommandBarHeight;
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     FillVerticalGradient(hdc, RECT{0, top, client.right, top + h},
-                         ui_theme::kSurfaceTop, ui_theme::kSurface);
-    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+                         ui_theme::ActiveTokens().kSurfaceTop, ui_theme::ActiveTokens().kSurface);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ oldPen = SelectObject(hdc, line);
     MoveToEx(hdc, 0, top + h - 1, nullptr);
     LineTo(hdc, client.right, top + h - 1);
@@ -1707,7 +1725,7 @@ void DrawCommandBar(HDC hdc) {
         if (i + 1 < L.groups.size())
             DrawVSeparator(hdc, grp.right + 2, top, top + h);
         RECT lr{grp.left, top + h - ui_theme::Px(22), grp.right, top + h - ui_theme::Px(4)};
-        SetTextColor(hdc, ui_theme::kGroupText);
+        SetTextColor(hdc, ui_theme::ActiveTokens().kGroupText);
         DrawFittedLabel(hdc, grp.name, lr, DT_CENTER | DT_VCENTER);
     }
     SelectObject(hdc, oldGroupFont);
@@ -1719,7 +1737,7 @@ void DrawCommandBar(HDC hdc) {
             // Glyph-only button (e.g. Undo / Redo)
             DrawCmdBtn(hdc, b.rect, nullptr, nullptr, b.toggle, hovered, true, b.dropdown, b.enabled);
             SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, b.enabled ? ui_theme::kTextPrimary : ui_theme::kDisabledText);
+            SetTextColor(hdc, b.enabled ? ui_theme::ActiveTokens().kTextPrimary : ui_theme::ActiveTokens().kDisabledText);
             RECT tr = b.rect;
             DrawTextW(hdc, b.label, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
         } else {
@@ -1731,10 +1749,10 @@ void DrawCommandBar(HDC hdc) {
         const auto& sb = L.shapeButtons[i];
         const bool sel = sb.toggle;
         const bool hov = (g_hoverShapeIdx == i);
-        COLORREF sbg = sel ? ui_theme::kBtnChecked
-                           : (hov ? ui_theme::kBtnHover : ui_theme::kSurface);
-        COLORREF sbd = sel ? ui_theme::kBtnCheckedBorder
-                           : (hov ? ui_theme::kDivider : sbg);
+        COLORREF sbg = sel ? ui_theme::ActiveTokens().kBtnChecked
+                           : (hov ? ui_theme::ActiveTokens().kBtnHover : ui_theme::ActiveTokens().kSurface);
+        COLORREF sbd = sel ? ui_theme::ActiveTokens().kBtnCheckedBorder
+                           : (hov ? ui_theme::ActiveTokens().kDivider : sbg);
         HBRUSH br = CreateSolidBrush(sbg);
         HPEN p = CreatePen(PS_SOLID, 1, sbd);
         HGDIOBJ op = SelectObject(hdc, p);
@@ -1749,10 +1767,10 @@ void DrawCommandBar(HDC hdc) {
 
     // Color 1 / Color 2 selectable swatch buttons (Paint 11 style)
     auto drawActiveColorBtn = [&](const RECT& r, Color c, bool active, bool hovered, const wchar_t* lbl) {
-        COLORREF cbg = active ? ui_theme::kBtnChecked
-                              : (hovered ? ui_theme::kBtnHover : ui_theme::kSurface);
-        COLORREF cbd = active ? ui_theme::kBtnCheckedBorder
-                              : (hovered ? ui_theme::kDivider : cbg);
+        COLORREF cbg = active ? ui_theme::ActiveTokens().kBtnChecked
+                              : (hovered ? ui_theme::ActiveTokens().kBtnHover : ui_theme::ActiveTokens().kSurface);
+        COLORREF cbd = active ? ui_theme::ActiveTokens().kBtnCheckedBorder
+                              : (hovered ? ui_theme::ActiveTokens().kDivider : cbg);
         HBRUSH br = CreateSolidBrush(cbg);
         HPEN pen = CreatePen(PS_SOLID, 1, cbd);
         HGDIOBJ op = SelectObject(hdc, pen);
@@ -1767,10 +1785,10 @@ void DrawCommandBar(HDC hdc) {
         const int cy = r.top + ui_theme::Px(24);
         const int rad = std::min(ui_theme::Px(13), static_cast<int>(r.right - r.left) / 2 - 2);
         AaEllipse(hdc, cx - rad, cy - rad, cx + rad, cy + rad, RGB(Red(c), Green(c), Blue(c)),
-                  ui_theme::kDisabledText, 1.0f);
+                  ui_theme::ActiveTokens().kDisabledText, 1.0f);
 
         const RECT lr{r.left + 1, r.top + ui_theme::Px(44), r.right - 1, r.bottom - ui_theme::Px(4)};
-        SetTextColor(hdc, ui_theme::kTextPrimary);
+        SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
         DrawFittedLabel(hdc, lbl, lr, DT_CENTER | DT_VCENTER);
     };
     drawActiveColorBtn(L.color1, g.foreground, g_activeColorSlot == 1, g_hoverColor1, L"Color 1");
@@ -1793,11 +1811,11 @@ void DrawCommandBar(HDC hdc) {
         if (match || hov) {
             const int g2 = ui_theme::Px(2);
             AaEllipse(hdc, circle.left - g2, circle.top - g2, circle.right + g2, circle.bottom + g2,
-                      CLR_NONE, match ? ui_theme::kSliderFill : ui_theme::kDisabledText,
+                      CLR_NONE, match ? ui_theme::ActiveTokens().kSliderFill : ui_theme::ActiveTokens().kDisabledText,
                       match ? 2.0f : 1.0f);
         }
         AaEllipse(hdc, circle.left, circle.top, circle.right, circle.bottom,
-                  RGB(Red(c), Green(c), Blue(c)), ui_theme::kSwatchOutline, 1.0f);
+                  RGB(Red(c), Green(c), Blue(c)), ui_theme::ActiveTokens().kSwatchOutline, 1.0f);
     }
     DrawCmdBtn(hdc, L.editColors, "ms_palette.png", L"Edit", false, g_hoverEditColors, false);
     SelectObject(hdc, oldFont);
@@ -1844,8 +1862,8 @@ void DrawVerticalSlider(HDC hdc, int cx, int y1, int y2, double frac) {
     frac = std::max(0.0, std::min(1.0, frac));
     const int h = y2 - y1;
     const int thumbY = y2 - static_cast<int>(frac * h);
-    HBRUSH track = CreateSolidBrush(ui_theme::kSliderTrack);
-    HPEN tp = CreatePen(PS_SOLID, 1, ui_theme::kSliderTrack);
+    HBRUSH track = CreateSolidBrush(ui_theme::ActiveTokens().kSliderTrack);
+    HPEN tp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderTrack);
     HGDIOBJ op = SelectObject(hdc, tp);
     HGDIOBJ ob = SelectObject(hdc, track);
     RoundRect(hdc, cx - 2, y1, cx + 2, y2, 4, 4);
@@ -1855,8 +1873,8 @@ void DrawVerticalSlider(HDC hdc, int cx, int y1, int y2, double frac) {
     DeleteObject(track);
 
     if (thumbY < y2) {
-        HBRUSH fill = CreateSolidBrush(ui_theme::kSliderFill);
-        HPEN fp = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+        HBRUSH fill = CreateSolidBrush(ui_theme::ActiveTokens().kSliderFill);
+        HPEN fp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderFill);
         op = SelectObject(hdc, fp);
         ob = SelectObject(hdc, fill);
         RoundRect(hdc, cx - 2, thumbY, cx + 2, y2, 4, 4);
@@ -1867,9 +1885,9 @@ void DrawVerticalSlider(HDC hdc, int cx, int y1, int y2, double frac) {
     }
 
     AaEllipse(hdc, cx - ui_theme::Px(7), thumbY - ui_theme::Px(7), cx + ui_theme::Px(7),
-              thumbY + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::kSwatchOutline, 1.0f);
+              thumbY + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::ActiveTokens().kSwatchOutline, 1.0f);
     AaEllipse(hdc, cx - ui_theme::Px(4), thumbY - ui_theme::Px(4), cx + ui_theme::Px(4),
-              thumbY + ui_theme::Px(4), ui_theme::kSliderFill, CLR_NONE);
+              thumbY + ui_theme::Px(4), ui_theme::ActiveTokens().kSliderFill, CLR_NONE);
 }
 
 void DrawLeftPanel(HDC hdc) {
@@ -1880,8 +1898,8 @@ void DrawLeftPanel(HDC hdc) {
     const int bottom = client.bottom - StatusBarHeight();
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hGroupFont);
     FillVerticalGradient(hdc, RECT{0, top, kLeftPanelWidth, bottom},
-                         ui_theme::kSurfaceTop, ui_theme::kSurface);
-    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+                         ui_theme::ActiveTokens().kSurfaceTop, ui_theme::ActiveTokens().kSurface);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ op = SelectObject(hdc, line);
     MoveToEx(hdc, kLeftPanelWidth - 1, top, nullptr);
     LineTo(hdc, kLeftPanelWidth - 1, bottom);
@@ -1892,7 +1910,7 @@ void DrawLeftPanel(HDC hdc) {
     int thickness = 1;
     g.attributes.GetValue(1, thickness);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, ui_theme::kGroupText);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kGroupText);
 
     RECT sl{2, G.sy1 - 20, kLeftPanelWidth - 2, G.sy1 - 4};
     DrawTextW(hdc, L"Size", -1, &sl, DT_CENTER | DT_SINGLELINE);
@@ -1950,15 +1968,15 @@ void DrawStatus(HDC hdc) {
     const int top = client.bottom - StatusBarHeight();
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hStatusFont);
     FillVerticalGradient(hdc, RECT{0, top, client.right, client.bottom},
-                         ui_theme::kStatusTop, ui_theme::kStatusBg);
-    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+                         ui_theme::ActiveTokens().kStatusTop, ui_theme::ActiveTokens().kStatusBg);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ op = SelectObject(hdc, line);
     MoveToEx(hdc, 0, top, nullptr);
     LineTo(hdc, client.right, top);
     SelectObject(hdc, op);
     DeleteObject(line);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, ui_theme::kStatusText);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kStatusText);
 
     // Left: cursor pos (when inside image), selection size (when active), canvas size
     if (g.cursorX >= 0 && g.cursorY >= 0 && g.image &&
@@ -2000,8 +2018,8 @@ void DrawStatus(HDC hdc) {
     const StatusGeom S = GetStatusGeom(client);
     auto drawSBtn = [&](const RECT& r, const char* icon, const wchar_t* fallback, bool hov) {
         if (hov) {
-            HBRUSH hb = CreateSolidBrush(ui_theme::kStatusHover);
-            HPEN hp = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+            HBRUSH hb = CreateSolidBrush(ui_theme::ActiveTokens().kStatusHover);
+            HPEN hp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
             HGDIOBJ ohp = SelectObject(hdc, hp);
             HGDIOBJ ohb = SelectObject(hdc, hb);
             RoundRect(hdc, r.left, r.top, r.right, r.bottom, 4, 4);
@@ -2027,8 +2045,8 @@ void DrawStatus(HDC hdc) {
     const int sr = S.slider.right - 8;
     const int cy = (S.slider.top + S.slider.bottom) / 2;
     const int zx = sl + (g.zoom - 1) * (sr - sl) / 15;
-    HBRUSH trk = CreateSolidBrush(ui_theme::kSliderTrack);
-    HPEN trkp = CreatePen(PS_SOLID, 1, ui_theme::kSliderTrack);
+    HBRUSH trk = CreateSolidBrush(ui_theme::ActiveTokens().kSliderTrack);
+    HPEN trkp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderTrack);
     HGDIOBJ op0 = SelectObject(hdc, trkp);
     HGDIOBJ ob0 = SelectObject(hdc, trk);
     RoundRect(hdc, sl, cy - 2, sr, cy + 2, 4, 4);
@@ -2037,8 +2055,8 @@ void DrawStatus(HDC hdc) {
     DeleteObject(trkp);
     DeleteObject(trk);
     if (zx > sl) {
-        HBRUSH fl = CreateSolidBrush(ui_theme::kSliderFill);
-        HPEN flp = CreatePen(PS_SOLID, 1, ui_theme::kSliderFill);
+        HBRUSH fl = CreateSolidBrush(ui_theme::ActiveTokens().kSliderFill);
+        HPEN flp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderFill);
         op0 = SelectObject(hdc, flp);
         ob0 = SelectObject(hdc, fl);
         RoundRect(hdc, sl, cy - 2, zx, cy + 2, 4, 4);
@@ -2048,9 +2066,9 @@ void DrawStatus(HDC hdc) {
         DeleteObject(fl);
     }
     AaEllipse(hdc, zx - ui_theme::Px(7), cy - ui_theme::Px(7), zx + ui_theme::Px(7),
-              cy + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::kSwatchOutline, 1.0f);
+              cy + ui_theme::Px(7), RGB(255, 255, 255), ui_theme::ActiveTokens().kSwatchOutline, 1.0f);
     AaEllipse(hdc, zx - ui_theme::Px(4), cy - ui_theme::Px(4), zx + ui_theme::Px(4),
-              cy + ui_theme::Px(4), ui_theme::kSliderFill, CLR_NONE);
+              cy + ui_theme::Px(4), ui_theme::ActiveTokens().kSliderFill, CLR_NONE);
 
     drawSBtn(S.zoomIn, "zoom_in.png", L"+", g_hoverStatusPart == 3);
     SelectObject(hdc, oldFont);
@@ -2060,12 +2078,12 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
     if (!g_rulerVisible) return;
     const RECT ws = WorkspaceRect();
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRulerFont);
-    HBRUSH face = CreateSolidBrush(ui_theme::kRulerFace);
+    HBRUSH face = CreateSolidBrush(ui_theme::ActiveTokens().kRulerFace);
     FillRectValue(hdc, RECT{ws.left, ws.top, ws.right, ws.top + kRulerSize}, face);
     FillRectValue(hdc, RECT{ws.left, ws.top, ws.left + kRulerSize, ws.bottom}, face);
     DeleteObject(face);
 
-    HPEN border = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HPEN border = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ old = SelectObject(hdc, border);
     MoveToEx(hdc, ws.left, ws.top + kRulerSize - 1, nullptr);
     LineTo(hdc, ws.right, ws.top + kRulerSize - 1);
@@ -2074,10 +2092,10 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
     SelectObject(hdc, old);
     DeleteObject(border);
 
-    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::kRulerTick);
+    HPEN pen = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kRulerTick);
     old = SelectObject(hdc, pen);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, ui_theme::kRulerText);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kRulerText);
     const int step = (g.zoom >= 4) ? 10 : 20;
     for (int px = 0; px <= g.image->width(); px += step) {
         const int x = canvas.left + px * g.zoom;
@@ -2251,7 +2269,7 @@ void Paint(HWND hwnd) {
     HDC mem = CreateCompatibleDC(hdc);
     HBITMAP bitmap = CreateCompatibleBitmap(hdc, client.right, client.bottom);
     HGDIOBJ old = SelectObject(mem, bitmap);
-    HBRUSH wsBrush = CreateSolidBrush(ui_theme::kWorkspaceBg);
+    HBRUSH wsBrush = CreateSolidBrush(ui_theme::ActiveTokens().kWorkspaceBg);
     FillRect(mem, &client, wsBrush);
     DeleteObject(wsBrush);
 
@@ -2267,11 +2285,11 @@ void Paint(HWND hwnd) {
     {
         const int cw = g.image->width() * g.zoom, ch = g.image->height() * g.zoom;
         RECT outer{canvas.left + 4, canvas.top + 4, canvas.left + cw + 4, canvas.top + ch + 4};
-        HBRUSH sh = CreateSolidBrush(ui_theme::kShadowLight);
+        HBRUSH sh = CreateSolidBrush(ui_theme::ActiveTokens().kShadowLight);
         FillRect(mem, &outer, sh);
         DeleteObject(sh);
         RECT inner{canvas.left + 2, canvas.top + 2, canvas.left + cw + 2, canvas.top + ch + 2};
-        sh = CreateSolidBrush(ui_theme::kShadowDark);
+        sh = CreateSolidBrush(ui_theme::ActiveTokens().kShadowDark);
         FillRect(mem, &inner, sh);
         DeleteObject(sh);
     }
@@ -3256,7 +3274,7 @@ void DrawDocTabs(HDC hdc) {
     HGDIOBJ oldFont = SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
     SetBkMode(hdc, TRANSPARENT);
     auto hoverBox = [&](const RECT& r, int inset) {
-        HBRUSH hb = CreateSolidBrush(ui_theme::kBtnHover);
+        HBRUSH hb = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
         HPEN hp = CreatePen(PS_SOLID, 1, RGB(200, 198, 196));
         HGDIOBJ ohb = SelectObject(hdc, hb);
         HGDIOBJ ohp = SelectObject(hdc, hp);
@@ -3273,11 +3291,11 @@ void DrawDocTabs(HDC hdc) {
         const bool hover = i == g_hoverDocTab;
         if (active) {
             activeRc = d.tabRc;
-            HBRUSH fb = CreateSolidBrush(ui_theme::kSurfaceTop);
+            HBRUSH fb = CreateSolidBrush(ui_theme::ActiveTokens().kSurfaceTop);
             RECT fr = d.tabRc;
             FillRect(hdc, &fr, fb);
             DeleteObject(fb);
-            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+            HPEN bp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
             HGDIOBJ ob = SelectObject(hdc, bp);
             MoveToEx(hdc, d.tabRc.left, d.tabRc.bottom, nullptr);
             LineTo(hdc, d.tabRc.left, d.tabRc.top + 3);
@@ -3293,22 +3311,22 @@ void DrawDocTabs(HDC hdc) {
         const bool showClose = active || hover;
         if (showClose) {
             if (i == g_hoverDocClose) hoverBox(d.closeRc, 0);
-            SetTextColor(hdc, ui_theme::kTextPrimary);
+            SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
             RECT cr = d.closeRc;
             DrawTextW(hdc, L"×", -1, &cr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         RECT tr{d.tabRc.left + ui_theme::Px(10), d.tabRc.top,
                 (showClose ? d.closeRc.left : d.tabRc.right) - ui_theme::Px(4), d.tabRc.bottom};
-        SetTextColor(hdc, active ? ui_theme::kTitleText : ui_theme::kTextPrimary);
+        SetTextColor(hdc, active ? ui_theme::ActiveTokens().kTitleText : ui_theme::ActiveTokens().kTextPrimary);
         const std::wstring title = DocTabTitle(i);
         DrawTextW(hdc, title.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     }
     if (g_hoverDocPlus) hoverBox(g_docPlusRc, 0);
-    SetTextColor(hdc, ui_theme::kTextPrimary);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
     RECT plus = g_docPlusRc;
     DrawTextW(hdc, L"+", -1, &plus, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     // Baseline under the strip, open beneath the active tab.
-    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::kDivider);
+    HPEN line = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ old = SelectObject(hdc, line);
     const int by = top + kDocTabHeight - 1;
     if (activeRc.right > activeRc.left) {
@@ -3381,6 +3399,7 @@ static FeatureRegistry g_features;
 static HMENU g_effectsMenu = nullptr;
 constexpr WORD kCmdAdvancedMode = 320;
 constexpr WORD kCmdViewMode = 321;
+constexpr WORD kCmdDarkTheme = 322;
 
 static void RegisterBuiltInFeatures() {
     auto add = [](int id, const wchar_t* name, const wchar_t* tip, EditorMode mode,
@@ -3390,19 +3409,19 @@ static void RegisterBuiltInFeatures() {
         f.minMode = mode; f.apply = std::move(fn);
         g_features.Register(std::move(f));
     };
-    add(408, L"&Grayscale", L"Grayscale", EditorMode::Standard, [](Image& i) { i.ToGrayscale(); });
-    add(409, L"&Sepia", L"Sepia", EditorMode::Standard, [](Image& i) { i.ToSepia(); });
-    add(418, L"&Black and White", L"Black and white (threshold)", EditorMode::Standard, [](Image& i) { i.Threshold(128); });
-    add(414, L"Auto &Contrast", L"Auto Contrast", EditorMode::Standard, [](Image& i) { i.AutoContrast(); });
+    add(408, L"&Grayscale", L"Grayscale", EditorMode::Easy, [](Image& i) { i.ToGrayscale(); });
+    add(409, L"&Sepia", L"Sepia", EditorMode::Easy, [](Image& i) { i.ToSepia(); });
+    add(418, L"&Black and White", L"Black and white (threshold)", EditorMode::Easy, [](Image& i) { i.Threshold(128); });
+    add(414, L"Auto &Contrast", L"Auto Contrast", EditorMode::Easy, [](Image& i) { i.AutoContrast(); });
     add(411, L"&Blur", L"Blur", EditorMode::Advanced, [](Image& i) { i.BoxBlur(1); });
     add(412, L"S&harpen", L"Sharpen", EditorMode::Advanced, [](Image& i) { i.Sharpen(); });
     add(413, L"&Pixelate", L"Pixelate", EditorMode::Advanced, [](Image& i) { i.Pixelate(8); });
     add(415, L"P&osterize", L"Posterize", EditorMode::Advanced, [](Image& i) { i.Posterize(4); });
     add(416, L"&Edge Detect", L"Edge Detect", EditorMode::Advanced, [](Image& i) { i.EdgeDetect(); });
     add(417, L"E&mboss", L"Emboss", EditorMode::Advanced, [](Image& i) { i.Emboss(); });
-    add(419, L"S&ketch", L"Pencil sketch", EditorMode::Standard, [](Image& i) { i.Sketch(); });
+    add(419, L"S&ketch", L"Pencil sketch", EditorMode::Easy, [](Image& i) { i.Sketch(); });
     add(420, L"&Oil paint", L"Oil paint", EditorMode::Advanced, [](Image& i) { i.OilPaint(3); });
-    add(421, L"&Remove background", L"Make the background (corner colour) transparent", EditorMode::Standard,
+    add(421, L"&Remove background", L"Make the background (corner colour) transparent", EditorMode::Easy,
         [](Image& i) { i.RemoveBackground(60); });
 }
 
@@ -3411,7 +3430,7 @@ static void RebuildEffectsMenu() {
     while (GetMenuItemCount(g_effectsMenu) > 0) DeleteMenu(g_effectsMenu, 0, MF_BYPOSITION);
     for (const Feature* f : g_features.Visible(L"Effects", g_mode))
         AppendMenuW(g_effectsMenu, MF_STRING, static_cast<UINT>(f->id), f->name.c_str());
-    if (g_mode == EditorMode::Standard) {
+    if (g_mode == EditorMode::Easy) {
         AppendMenuW(g_effectsMenu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(g_effectsMenu, MF_STRING | MF_GRAYED, 0, L"More effects: Edit tab > Advanced mode");
     }
@@ -3428,10 +3447,12 @@ static void LoadEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    char c[2] = {0, 0}; DWORD n = 0;
-    if (ReadFile(f, c, 2, &n, nullptr) && n >= 1) {
-        if (c[0] == 'A') g_mode = EditorMode::Advanced;
+    char c[4] = {0, 0, 0, 0}; DWORD n = 0;
+    if (ReadFile(f, c, 4, &n, nullptr) && n >= 1) {
+        g_mode = DecodeModeChar(c[0]);
         if (n >= 2 && c[1] >= '0' && c[1] <= '2') g_stickerSize = c[1] - '0';  // 2nd byte: sticker size
+        if (n >= 3) ui_theme::SetTheme(ui_theme::DecodeThemeChar(c[2]));  // 3rd byte: theme ('D'/'L'); old 2-byte files load as Light
+        if (n >= 4) { const int o = static_cast<unsigned char>(c[3]); if (o <= 100) g_stickerOpacity = o; }  // 4th byte: sticker opacity 0-100
     }
     CloseHandle(f);
 }
@@ -3441,19 +3462,31 @@ static void SaveEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    const char c[2] = {g_mode == EditorMode::Advanced ? 'A' : 'S', static_cast<char>('0' + g_stickerSize)};
-    DWORD n = 0; WriteFile(f, c, 2, &n, nullptr);
+    const char c[4] = {EncodeModeChar(g_mode), static_cast<char>('0' + g_stickerSize),
+                       ui_theme::EncodeThemeChar(ui_theme::CurrentTheme()),
+                       static_cast<char>(g_stickerOpacity)};
+    DWORD n = 0; WriteFile(f, c, 4, &n, nullptr);
     CloseHandle(f);
 }
 
 static void ToggleEditorMode() {
-    g_mode = (g_mode == EditorMode::Standard) ? EditorMode::Advanced : EditorMode::Standard;
+    g_mode = (g_mode == EditorMode::Easy) ? EditorMode::Advanced : EditorMode::Easy;
     SaveEditorMode();
     if (g_mainMenu)
         CheckMenuItem(g_mainMenu, kCmdAdvancedMode,
                       MF_BYCOMMAND | (g_mode == EditorMode::Advanced ? MF_CHECKED : MF_UNCHECKED));
     RebuildEffectsMenu();
     InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static void ToggleTheme() {
+    ui_theme::SetTheme(ui_theme::CurrentTheme() == ui_theme::Theme::Dark
+                           ? ui_theme::Theme::Light : ui_theme::Theme::Dark);
+    SaveEditorMode();
+    if (g_mainMenu)
+        CheckMenuItem(g_mainMenu, kCmdDarkTheme,
+                      MF_BYCOMMAND | (ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? MF_CHECKED : MF_UNCHECKED));
+    InvalidateRect(g.hwnd, nullptr, TRUE);  // instant apply, no restart
 }
 
 static void LoadRecentFiles() {
@@ -3963,7 +3996,7 @@ static void PlaceStickerAt(int index, Point center) {
         StartFloatingPaste(std::move(scaled), Point{center.x - w / 2, center.y - h / 2});
         return;
     }
-    if (auto st = RenderSticker(index, side))
+    if (auto st = RenderSticker(index, side, g_stickerOpacity / 100.0))
         StartFloatingPaste(std::move(st), Point{center.x - side / 2, center.y - side / 2});
 }
 
@@ -4033,6 +4066,7 @@ void DoCommand(WORD id) {
     if (g.tool) g.tool->Commit();   // any command settles an editable shape first
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
+    if (id == kCmdDarkTheme) { ToggleTheme(); return; }
     if (const Feature* feature = g_features.Find(id)) {
         if (g_features.IsAvailable(id, g_mode) && feature->apply)
             WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
@@ -4176,6 +4210,20 @@ void DoCommand(WORD id) {
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::Selection ? MF_CHECKED : 0), 800, L"Rectangular selection");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::FreeFormSelection ? MF_CHECKED : 0), 801, L"Free-form selection");
         AppendMenuW(m, MF_STRING | (g.toolKind == PaintToolKind::MagicSelect ? MF_CHECKED : 0), 818, L"Magic select (Shift add, Ctrl subtract)");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        {
+            // Magic select refine brushes + background autofill. The refine
+            // mode lives on the tool; the menu re-reads it every time it opens.
+            const auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get());
+            const bool refineAdd = ms && ms->GetRefineMode() == MagicSelectTool::RefineMode::Add;
+            const bool refineRemove = ms && ms->GetRefineMode() == MagicSelectTool::RefineMode::Remove;
+            AppendMenuW(m, MF_STRING | (refineAdd ? MF_CHECKED : 0), 819,
+                        L"Refine selection: Add brush (Shift while armed)");
+            AppendMenuW(m, MF_STRING | (refineRemove ? MF_CHECKED : 0), 820,
+                        L"Refine selection: Remove brush (Ctrl while armed)");
+            AppendMenuW(m, MF_STRING | (g_magicAutofill ? MF_CHECKED : 0), 821,
+                        L"Fill background when lifting selection");
+        }
         HMENU aspect = CreatePopupMenu();
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 0 ? MF_CHECKED : 0), 314, L"Free form");
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 1 && g_selAspectH == 1 ? MF_CHECKED : 0), 315, L"1:1 (Square)");
@@ -4321,7 +4369,9 @@ void DoCommand(WORD id) {
             break;
         }
         POINT anchor{pt};
+        SetStickerGridOpacity(g_stickerOpacity);
         int sel = ShowStickerGrid(g.hwnd, pt, static_cast<int>(g_userStickers.size()), g_stickerSize, &anchor);
+        if (StickerGridOpacity() != g_stickerOpacity) { g_stickerOpacity = StickerGridOpacity(); SaveEditorMode(); }
         if (sel == kStickerGridTextures || sel == kStickerGridMine) {
             HMENU sub = CreatePopupMenu();
             if (sel == kStickerGridTextures) {
@@ -4516,6 +4566,30 @@ void DoCommand(WORD id) {
     if (id == 818) {
         g.toolKind = PaintToolKind::MagicSelect;
         RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 819 || id == 820) {
+        // Refine brushes: toggle Add (819) / Remove (820). Picking one arms
+        // it; picking the armed one again turns refining off. Switches to
+        // Magic select if another tool is active.
+        if (g.toolKind != PaintToolKind::MagicSelect) {
+            g.toolKind = PaintToolKind::MagicSelect;
+            RebuildTool();
+        }
+        if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
+            const auto want = id == 819 ? MagicSelectTool::RefineMode::Add
+                                        : MagicSelectTool::RefineMode::Remove;
+            ms->SetRefineMode(ms->GetRefineMode() == want ? MagicSelectTool::RefineMode::Off
+                                                          : want);
+        }
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 821) {
+        g_magicAutofill = !g_magicAutofill;
+        if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()))
+            ms->SetAutofill(g_magicAutofill);
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
@@ -5124,14 +5198,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 auto* menuItem = reinterpret_cast<const MenuIconItem*>(item->itemData);
                 RECT rc = item->rcItem;
                 const bool selected = (item->itemState & ODS_SELECTED) != 0;
-                HBRUSH br = CreateSolidBrush(selected ? ui_theme::kBtnChecked
-                                                      : ui_theme::kSurface);
+                HBRUSH br = CreateSolidBrush(selected ? ui_theme::ActiveTokens().kBtnChecked
+                                                      : ui_theme::ActiveTokens().kSurface);
                 FillRect(item->hDC, &rc, br);
                 DeleteObject(br);
                 if (Image* icon = GetIconAtSize(menuItem->icon, 16))
                     DrawToolIcon(item->hDC, *icon, rc.left + 4, rc.top + 2, 16);
                 SetBkMode(item->hDC, TRANSPARENT);
-                SetTextColor(item->hDC, ui_theme::kTextPrimary);
+                SetTextColor(item->hDC, ui_theme::ActiveTokens().kTextPrimary);
                 RECT tr{rc.left + 26, rc.top, rc.right - 4, rc.bottom};
                 DrawTextW(item->hDC, menuItem->label, -1, &tr,
                           DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_EXPANDTABS);
@@ -5153,8 +5227,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
                 using DwmSetFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
                 if (auto fn = reinterpret_cast<DwmSetFn>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) {
-                    const COLORREF cap = ui_theme::kSurface;
-                    const COLORREF txt = ui_theme::kTextPrimary;
+                    const COLORREF cap = ui_theme::ActiveTokens().kSurface;
+                    const COLORREF txt = ui_theme::ActiveTokens().kTextPrimary;
                     fn(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
                     fn(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &txt, sizeof(txt));
                     // Windows 11 Fluent window chrome: rounded corners and Mica.
@@ -5200,6 +5274,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING, kCmdViewMode, L"&View mode (double-click)");
             AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(view, MF_STRING | (g_mode == EditorMode::Advanced ? MF_CHECKED : 0), kCmdAdvancedMode, L"&Advanced mode");
+            AppendMenuW(view, MF_STRING | (ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? MF_CHECKED : 0), kCmdDarkTheme, L"&Dark theme");
             HMENU imageMenu = CreatePopupMenu();
             AppendMenuW(imageMenu, MF_STRING, 400, L"&Invert Colors");
             AppendMenuW(imageMenu, MF_STRING, 410, L"&Adjust (Brightness, Contrast, Saturation...)...");
@@ -5291,9 +5366,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 PlaceStickerAt(idx, p);
                 return 0;
             }
-            // Shift / Ctrl clicks keep adding to and subtracting from a magic selection.
-            const bool magicEdit = g.toolKind == PaintToolKind::MagicSelect &&
-                                   (wParam & (MK_SHIFT | MK_CONTROL)) != 0;
+            // Shift / Ctrl clicks keep adding to and subtracting from a magic selection,
+            // and an armed refine brush paints into the mask instead of lifting it.
+            const bool magicRefine = g.toolKind == PaintToolKind::MagicSelect && g.tool &&
+                dynamic_cast<MagicSelectTool*>(g.tool.get())->RefineEnabled() &&
+                g.tool->HasMask();
+            const bool magicEdit = (g.toolKind == PaintToolKind::MagicSelect &&
+                                   (wParam & (MK_SHIFT | MK_CONTROL)) != 0) || magicRefine;
             if (IsMovableSelectionTool() && !magicEdit && HasActiveSelection() && !SelectionIsInverted()) {
                 const Rect sel = g.tool->SelectionRect();
                 const int handle = HitSelectionHandle(x, y);
@@ -5347,9 +5426,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
-                ms->SetMode((GetKeyState(VK_CONTROL) & 0x8000) ? MagicSelectTool::Mode::Subtract
-                            : (GetKeyState(VK_SHIFT) & 0x8000) ? MagicSelectTool::Mode::Add
-                                                               : MagicSelectTool::Mode::Replace);
+                if (ms->RefineEnabled() && ms->HasMask()) {
+                    // Refine phase: Shift = Add brush, Ctrl = Remove brush,
+                    // a plain press keeps the armed refine mode.
+                    if (GetKeyState(VK_CONTROL) & 0x8000)
+                        ms->SetRefineMode(MagicSelectTool::RefineMode::Remove);
+                    else if (GetKeyState(VK_SHIFT) & 0x8000)
+                        ms->SetRefineMode(MagicSelectTool::RefineMode::Add);
+                } else {
+                    ms->SetMode((GetKeyState(VK_CONTROL) & 0x8000) ? MagicSelectTool::Mode::Subtract
+                                : (GetKeyState(VK_SHIFT) & 0x8000) ? MagicSelectTool::Mode::Add
+                                                                   : MagicSelectTool::Mode::Replace);
+                }
             }
             if (g.tool) { g.tool->SetViewScale(g.zoom); g.tool->OnStylusDown(p); }
             if (g.toolKind == PaintToolKind::Zoom) {
