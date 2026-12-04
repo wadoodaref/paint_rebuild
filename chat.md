@@ -2468,3 +2468,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Tried in the real app: Aspect ratio entries from the panel (16:9, 1:1, free), Grayscale from the Effects panel with and without a selection, Cancel in Paste from and Copy to (no change, no file), and the tighter rows plus wheel scroll and bottom-row click on a long panel (temporary test build that assumed a 500 px work area; reverted).
 - Open: twice in these panel tests (once Effects, once the Select panel or its sub-menu) a posted click ended with no panel; six repeated runs and other retries opened it. Not reproduced on demand, cause unknown, not checked with a real mouse.
 - Build clean, selftest 324 checks / 0 FAIL, portable rebuilt.
+
+## Session 190 – File / Select panel icons; missing-panel cause found; free-form rotate and sticker file tried
+- File panel entries that had no icon (New had the selection icon) now have drawn colour glyphs: New, Open, Next / Previous file, Wallpaper, Page setup, Open file location, recent files, Clear recent files, Exit. Select panel: Aspect ratio and its entries, Transparent selection. A sub-menu row borrows its first entry's icon.
+- The panels that sometimes failed to appear under test clicks (sessions 187 / 189): a temporary logging build showed other windows on this PC taking the foreground (VeraCrypt dialogs, a Qt app), so the panel got WM_ACTIVATE inactive and closed, as a menu should. No code change; logging removed.
+- Tried in the real app: free-form selection moved then turned 180 degrees with the rotate handle (one undo step restores the original); Add sticker from file, then picking it and placing it on the canvas (the test sticker file was deleted afterwards). The first sticker attempt added nothing and left a dialog open; the retry worked, cause of the first not established.
+- Session 175's open item (truncated labels on View, Rotate, Tolerance) no longer shows on this display.
+- Build clean, selftest 324 checks / 0 FAIL, portable rebuilt.

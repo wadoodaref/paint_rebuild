@@ -2294,7 +2294,17 @@ void Paint(HWND hwnd) {
 
 static const char* PanelIconForId(UINT id) {
     switch (id) {
-        case 100: return "select.png";
+        case 100: return "file_new.png";
+        case 101: return "file_open.png";
+        case 104: return "exit.png";
+        case 105: case 106: return "wallpaper.png";
+        case 109: return "page_setup.png";
+        case 110: return "file_next.png";
+        case 111: return "file_prev.png";
+        case 114: return "clear_list.png";
+        case 115: return "file_location.png";
+        case 209: return "transparent.png";
+        case 314: case 315: case 316: case 317: case 318: return "aspect.png";
         case 102: case 103: return "save.png";
         case 107: case 108: return "printpreview.png";
         case 200: return "ms_undo.png";
@@ -2330,6 +2340,7 @@ static const char* PanelIconForId(UINT id) {
         default: break;
     }
     if (id >= 408 && id <= 421) return "ms_palette.png";
+    if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) return "recent_file.png";
     if (id == kLayerToggle) return "layers_glyph.png";
     return nullptr;
 }

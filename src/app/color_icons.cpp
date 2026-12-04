@@ -22,6 +22,7 @@ enum class Kind {
     Crop, Rotate, Flip, Resize, Size, Palette, Invert, Zoom, Tolerance, Magic,
     Grid, Transparent, Ruler, Properties, Ribbon, StatusBar, FullScreen, Thumbnail, PrintPreview, FitWindow,
     Bold, Italic, Underline, Strike, FontColor, ShapeOutline, ShapeFill, ShapeNone,
+    NewFile, OpenFile, FileLocation, NextFile, PrevFile, Wallpaper, PageSetup, RecentFile, ClearList, Exit, Aspect,
 };
 
 Kind KindOf(const char* file) {
@@ -46,6 +47,13 @@ Kind KindOf(const char* file) {
         {"office_strikethrough.png", Kind::Strike}, {"office_font_color.png", Kind::FontColor},
         {"shape_outline.png", Kind::ShapeOutline}, {"shape_fill.png", Kind::ShapeFill},
         {"shape_nofill.png", Kind::ShapeNone},
+        // Drawn only (no bitmap): the entries of the File and Select panels.
+        {"file_new.png", Kind::NewFile},      {"file_open.png", Kind::OpenFile},
+        {"file_location.png", Kind::FileLocation}, {"file_next.png", Kind::NextFile},
+        {"file_prev.png", Kind::PrevFile},    {"wallpaper.png", Kind::Wallpaper},
+        {"page_setup.png", Kind::PageSetup},  {"recent_file.png", Kind::RecentFile},
+        {"clear_list.png", Kind::ClearList},  {"exit.png", Kind::Exit},
+        {"aspect.png", Kind::Aspect},
     };
     for (const auto& n : kNames)
         if (std::strcmp(n.file, file) == 0) return n.kind;
@@ -342,6 +350,89 @@ void DrawTextFormat(const Painter& p, Kind kind) {
     }
 }
 
+void DrawPage(const Painter& p) {
+    const PointF sheet[] = {{3.0f, 1.2f}, {9.8f, 1.2f}, {13.0f, 4.4f}, {13.0f, 14.8f}, {3.0f, 14.8f}};
+    p.Fill(sheet, 5, kWhite, kDarkBlue);
+    p.Line(9.8f, 1.6f, 9.8f, 4.4f, kDarkBlue, 1.0f);
+    p.Line(9.8f, 4.4f, 12.6f, 4.4f, kDarkBlue, 1.0f);
+}
+
+void DrawFolder(const Painter& p) {
+    const PointF back[] = {{1.2f, 2.8f}, {6.0f, 2.8f}, {7.6f, 4.6f}, {13.4f, 4.6f}, {13.4f, 13.8f}, {1.2f, 13.8f}};
+    p.Fill(back, 6, kBoard, kBoardEdge);
+    const PointF front[] = {{3.4f, 7.2f}, {15.2f, 7.2f}, {13.4f, 13.8f}, {1.2f, 13.8f}};
+    p.Fill(front, 4, kYellow, kBoardEdge);
+}
+
+void DrawArrow(const Painter& p, float from, float to, float y, COLORREF c) {
+    const float back = to > from ? -3.2f : 3.2f;
+    p.Line(from, y, to, y, c, 1.8f);
+    p.Line(to, y, to + back, y - 3.2f, c, 1.8f);
+    p.Line(to, y, to + back, y + 3.2f, c, 1.8f);
+}
+
+void DrawPicture(const Painter& p, float x, float y, float w, float h) {
+    p.Box(x, y, w, h, kPaleBlue, kDarkBlue);
+    p.Dot(x + w * 0.72f, y + h * 0.30f, w * 0.11f, kYellow);
+    const PointF hill[] = {{x + 0.6f, y + h - 0.6f}, {x + w * 0.40f, y + h * 0.42f}, {x + w * 0.80f, y + h - 0.6f}};
+    p.Fill(hill, 3, kGreen, kGreen);
+}
+
+void DrawFileEntry(const Painter& p, Kind kind) {
+    switch (kind) {
+        case Kind::NewFile:
+            DrawPage(p);
+            p.Dot(11.4f, 11.6f, 3.8f, kGreen);
+            p.Line(9.4f, 11.6f, 13.4f, 11.6f, kWhite, 1.4f);
+            p.Line(11.4f, 9.6f, 11.4f, 13.6f, kWhite, 1.4f);
+            break;
+        case Kind::OpenFile: DrawFolder(p); break;
+        case Kind::FileLocation:
+            DrawFolder(p);
+            p.Dot(10.6f, 10.2f, 2.8f, kPaleBlue);
+            p.Ring(10.6f, 10.2f, 2.8f, kBlue, 1.3f);
+            p.Line(12.6f, 12.2f, 14.8f, 14.6f, kDarkBlue, 1.8f);
+            break;
+        case Kind::NextFile:
+        case Kind::PrevFile:
+            DrawPage(p);
+            if (kind == Kind::NextFile) DrawArrow(p, 4.6f, 11.4f, 10.0f, kBlue);
+            else DrawArrow(p, 11.4f, 4.6f, 10.0f, kBlue);
+            break;
+        case Kind::Wallpaper:
+            DrawPicture(p, 1.2f, 2.0f, 13.6f, 9.4f);
+            p.Line(8.0f, 11.8f, 8.0f, 14.0f, kSteel, 1.8f);
+            p.Line(5.0f, 14.4f, 11.0f, 14.4f, kSteel, 1.4f);
+            break;
+        case Kind::PageSetup:
+            DrawPage(p);
+            p.Line(5.0f, 6.6f, 11.0f, 6.6f, kOrange, 0.9f);
+            p.Line(5.0f, 12.6f, 11.0f, 12.6f, kOrange, 0.9f);
+            p.Line(5.0f, 6.6f, 5.0f, 12.6f, kOrange, 0.9f);
+            p.Line(11.0f, 6.6f, 11.0f, 12.6f, kOrange, 0.9f);
+            break;
+        case Kind::RecentFile: DrawPicture(p, 2.0f, 3.0f, 12.0f, 10.0f); break;
+        case Kind::ClearList:
+            p.Line(1.6f, 3.4f, 9.0f, 3.4f, kSteel, 1.4f);
+            p.Line(1.6f, 7.4f, 7.4f, 7.4f, kSteel, 1.4f);
+            p.Line(1.6f, 11.4f, 6.4f, 11.4f, kSteel, 1.4f);
+            p.Line(9.0f, 8.6f, 14.4f, 14.0f, kRed, 1.9f);
+            p.Line(14.4f, 8.6f, 9.0f, 14.0f, kRed, 1.9f);
+            break;
+        case Kind::Exit:
+            p.Box(2.0f, 1.5f, 7.6f, 13.0f, kPaleBlue, kDarkBlue);
+            DrawArrow(p, 6.4f, 14.6f, 8.0f, kRed);
+            break;
+        default:   // Aspect: a frame with its width and height marked
+            p.Box(1.5f, 3.5f, 13.0f, 9.0f, kWhite, kBlue);
+            p.Line(4.0f, 10.2f, 4.0f, 6.0f, kOrange, 1.4f);
+            p.Line(4.0f, 6.0f, 8.2f, 6.0f, kOrange, 1.4f);
+            p.Line(12.0f, 6.0f, 12.0f, 10.2f, kGreen, 1.4f);
+            p.Line(7.8f, 10.2f, 12.0f, 10.2f, kGreen, 1.4f);
+            break;
+    }
+}
+
 }  // namespace
 
 bool DrawColorIcon(HDC hdc, const char* fileName, int x, int y, int size, bool disabled) {
@@ -399,6 +490,9 @@ bool DrawColorIcon(HDC hdc, const char* fileName, int x, int y, int size, bool d
         case Kind::ShapeOutline:
         case Kind::ShapeFill:
         case Kind::ShapeNone: DrawShapeStyle(p, kind); break;
+        case Kind::NewFile: case Kind::OpenFile: case Kind::FileLocation: case Kind::NextFile:
+        case Kind::PrevFile: case Kind::Wallpaper: case Kind::PageSetup: case Kind::RecentFile:
+        case Kind::ClearList: case Kind::Exit: case Kind::Aspect: DrawFileEntry(p, kind); break;
         default: break;
     }
     return true;

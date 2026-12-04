@@ -74,7 +74,8 @@ void Collect(HMENU menu, const IconMenuResolver& r, std::vector<Entry>& out) {
             clean += label[k];
         }
         e.label = clean;
-        if (!e.icon && r.iconForId) e.icon = r.iconForId(e.id);
+        // A sub-menu row has no command of its own: it borrows its first entry's icon.
+        if (!e.icon && r.iconForId) e.icon = r.iconForId(e.sub ? GetMenuItemID(e.sub, 0) : e.id);
         out.push_back(e);
     }
 }
