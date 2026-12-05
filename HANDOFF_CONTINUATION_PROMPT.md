@@ -7,6 +7,16 @@ one coherent change = one commit + one push, `git fetch` before work and before
 every push, regenerate per-machine `GITIGNORED_FILES_<machine>.md` on every
 push).
 
+## Current state (2026-12-05 — Phase 1 + 100% + Advanced mode; rules-compliance sweep)
+
+- **Local branches (all in `~/workspace/paint-rebuild-work/`, `main` untouched at `6b51404e`):**
+  - `paint-phase1-2026-12-04` @ `f7f3c4e` — dark theme + Easy rename (`fb5b835`), Magic Select upgrade (`6d4b296`), stickers 16→32 + textures 8→14 (`f7f3c4e`). PUSHED 2026-12-04 to GitHub branch `paint-phase1-2026-12-04`, snapshot `d4a179bb`.
+  - `paint-100pct-2026-12-04` @ `cbfce38` — edge-aware RemoveBackground (`2c60946`), hardened `.prproj` loader (`be7ba6d`), keep-diffusion verdict vs Telea (`1abf76d`), open-items docs + `.paint` sniffing + wiring audit (`cbfce38`). **NOT pushed** — local only. Selftest 406 checks, 0 FAIL (Wine64).
+  - `paint-advanced-mode-2026-12-05` @ `8cfabc6` (HEAD) — Advanced-mode core (`e0939e0`: layer blend/opacity, `.prproj` v2, dock layout model) + Advanced-mode UI (`8cfabc6`: docked 18-tool palette, Layers/History/Effects docks). PUSHED 2026-12-05 to GitHub branch `paint-advanced-mode-2026-12-05`, snapshot `f3ccde3c`. Selftest 549 checks, 0 FAIL.
+- **chat.md now logs every local commit**: sessions 1–190 (main) plus one entry per Phase 1 / 100% / Advanced-mode commit above (appended 2026-12-05 by the sweep; this sweep's own log-commit + snapshot push to `paint-advanced-mode-2026-12-05` is recorded in the sync record, not in a code commit).
+- **Still open / blocked:** `.paint` import needs the user's real sample file (Paint 11 11.2508.361.0+, 1- and 2-layer projects); dark-theme token values are Fluent estimates, not measured Paint 11 values; no Windows GUI click-test / MSVC build yet for Phase 1, 100% or Advanced mode (docks not yet clicked on real Windows).
+- **Sync record:** `~/workspace/paint-rebuild-work.muse-github-snapshot-sync.json` (Phase 1 + Advanced-mode entries; the 100% branch has no entry because it was never pushed).
+
 ## Current state (2026-11-28)
 - **Machine note:** MSVC 14.44 (`vcvars64.bat`) is auto-detected and used by
   `build.ps1` on this PC; portable MinGW-w64 remains a staged fallback. Paint 11

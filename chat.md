@@ -2475,3 +2475,93 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Tried in the real app: free-form selection moved then turned 180 degrees with the rotate handle (one undo step restores the original); Add sticker from file, then picking it and placing it on the canvas (the test sticker file was deleted afterwards). The first sticker attempt added nothing and left a dialog open; the retry worked, cause of the first not established.
 - Session 175's open item (truncated labels on View, Rotate, Tolerance) no longer shows on this display.
 - Build clean, selftest 324 checks / 0 FAIL, portable rebuilt.
+
+---
+
+## 2026-12-04 - Phase 1: dark theme + Easy mode rename
+
+- **User request:** Phase 1 items 1 + 6 from the picture-viewer plan (`~/workspace/picture-viewer-100pct-plans-2026-12-04.md`, paint_rebuild ~93% vs Paint 11): add a dark theme and rename the simple mode to Easy mode.
+- **Changed:** `src/app/ui_theme.h` (new `enum class Theme { Light, Dark }`, `ThemeTokens` struct with 26 fields, `kLightTokens` mirroring the legacy constants, `kDarkTokens` with Windows 11 Fluent-dark estimates; accessor `ui_theme::ActiveTokens()`), `src/app/main.cpp` (+ `src/app/brush_grid.cpp`, `history_popup.cpp`, `icon_menu.cpp`, `sticker_grid.cpp` — all 93 `ui_theme::kFoo` use-sites now read the active token set, no per-theme UI forks), `src/core/feature_registry.h`, `src/tests/selftest.cpp` (8 files, +295/−112). "Dark theme" toggle button (id 322) in a new Theme group on the View tab plus a "&Dark theme" View-menu entry with checkmark; `ToggleTheme()` flips, persists and repaints instantly. Easy rename: `EditorMode::Standard` → `EditorMode::Easy` (legacy "Standard" still accepted on load). `mode.txt` is now 3 bytes — mode char, sticker-size char, theme char (`'D'`/`'L'`; anything else → Light); old 2-byte files load as Light.
+- **Verification [V]:** new `TestTheme()` (9 CHECKs: all 26 dark tokens differ from light twins; light set matches legacy constants; luminance relations; `#4CC2FF` accent; theme-char round-trip incl. unknown → Light; switch/restore). `pr_selftest` 324 → **337 checks, 0 FAIL** (Wine run). The README's "298" figure was stale — 324 is the measured baseline run total.
+- **Not verified:** dark-theme token values are Fluent-dark estimates, not measured Paint 11 values (needs a Windows-side pixel/REA check); no Windows GUI click-test / MSVC build for this change.
+- **Commit:** `fb5b835` (local branch `paint-phase1-2026-12-04`; pushed to GitHub 2026-12-04 on branch `paint-phase1-2026-12-04`, snapshot commit `d4a179bb`, with the other two Phase 1 commits below).
+
+---
+
+## 2026-12-04 - Phase 1: Magic Select upgrade (rectangle, edge refine, brushes, autofill)
+
+- **User request:** Phase 1 item 2 from the picture-viewer plan — upgrade Magic Select.
+- **Changed:** `src/tools/tool.h`, `src/tools/tool.cpp`, `src/app/main.cpp`, `src/tests/selftest.cpp` (4 files, +637/−23). Rectangle-first flow: drag a rectangle → flood seeded at its centre, constrained to the rect + 4 px margin (`FloodInRect`/`FloodFrom`); a plain click (drag < 3 px) keeps the old quick flood from the clicked pixel. Edge refinement: `RefineMaskEdges()` — Sobel gradient on luminance, shrink-only snap to the nearest strong edge (≥64) within 2 px along the boundary normal. Refine brushes: `RefineAdd`/`RefineRemove`/`RefineStroke`, radius follows tool thickness, Shift = Add / Ctrl = Remove while a refine mode is armed and a mask exists. Background autofill: `FillHoleDiffusion()` (iterative neighbour-average diffusion from the hole boundary inward) + `AutofillBackground()` + 1–2 px alpha feather (`FeatherCutout()`), wired into `LiftSelection()`, default ON — documented in code as neighbour diffusion, NOT Paint 3D's exact content-aware fill. Select menu (command 9004) gained checkable items 819 "Refine selection: Add brush", 820 "…Remove brush", 821 "Fill background when lifting selection" (default on). Existing flood-fill/tolerance, Replace/Add/Subtract, Invert, marching outline and cutout-as-floating-object untouched.
+- **Verification [V]:** 4 new test functions, 32 new CHECKs. The full selftest run could NOT be executed in that worker's VM (Wine 9.0 aborted on any PE, `free(): invalid pointer`, exit 134), so the expected total 369 (337 + 32) is unconfirmed as a full run; the 5 Magic Select test functions were instead run verbatim against the real `tool.cpp`/`image.cpp` with native g++: **49 checks, 0 FAIL** (17 pre-existing + 32 new). A first edge-snap version that snapped sideways and ate top/bottom-row pixels of the test image (26 instead of 30) was caught by the tests and fixed to normal-only snapping.
+- **Not verified:** full selftest run under Wine for this commit; Windows GUI click-test of rect-drag / refine / autofill on a real lift; MSVC build.
+- **Commit:** `6d4b296` (local branch `paint-phase1-2026-12-04`; pushed with the Phase 1 snapshot above, `d4a179bb`).
+
+---
+
+## 2026-12-04 - Phase 1: stickers 16→32 with opacity + textures 8→14
+
+- **User request:** Phase 1 items 4 + 5 from the picture-viewer plan — more stickers with opacity, more textures.
+- **Changed:** `src/app/stickers.cpp`, `src/app/stickers.h`, `src/app/sticker_grid.cpp`, `src/app/sticker_grid.h`, `src/app/main.cpp`, `src/core/textures.cpp`, `src/core/textures.h`, `src/tests/selftest.cpp`, `src/tests/sticker_test.cpp` (new) (9 files, +602/−19). `kStickerCount = 32` with per-sticker opacity; `kTextureCount = 14`.
+- **Verification [V]:** `pr_selftest` **378 checks, 0 FAIL** (Wine run; +9 texture checks — loop grew 8→14, + seamlessness, distinctness, names). Separate `pr_sticker_test.exe` (links `stickers.cpp` + GDI+, build command documented in the file header): **15 checks, 0 FAIL** under Wine — all 32 stickers render non-null 64×64 with content, names non-empty/unique, opacity 0.5 halves max alpha (±2), opacity 0 fully transparent, out-of-range index → nullptr, default == explicit 1.0, out-of-range opacity clamps. Full app `paintrebuild.exe` links clean with build.ps1's MinGW flags (3.4 MB, only the pre-existing `#pragma comment` warning in `sticker_grid.cpp`).
+- **Not verified:** Windows GUI click-test (sticker grid + opacity slider flow); MSVC build.
+- **Commit:** `f7f3c4e` (local branch `paint-phase1-2026-12-04`; pushed with the Phase 1 snapshot above, `d4a179bb`). Working tree clean at this commit; 16 files changed vs `main`, +1529/−149 across the three Phase 1 commits.
+
+---
+
+## 2026-12-04 - 100%: edge-aware RemoveBackground (modal border key + colour-midpoint trim)
+
+- **User request:** 100% closeout round (paint_rebuild to 100% of defined scope vs Paint 11 non-AI + Paint 3D 2D side, local branch only, nothing pushed) — improve background removal without AI.
+- **Changed:** `src/core/image.cpp`, `src/core/image.h`, `src/tests/selftest.cpp` (3 files, +155/−8). The key is now the most common border colour instead of the top-left pixel, so a subject touching one corner no longer hijacks the removal. After the border flood, a bounded nearest-colour trim marches the cut to the colour midpoint of soft/anti-aliased edges (a boundary pixel is cleared when it looks more like the key than like the subject 2 px inward); sharp edges and enclosed holes are untouched. Documents why Magic Select's Sobel snap is not reused here (a flood boundary always straddles the transition, so its weak-gradient precondition never fires).
+- **Verification [V]:** `pr_selftest` 378 → **390 checks, 0 FAIL** (MinGW, Wine64).
+- **Not verified:** no Windows GUI click-test / MSVC build (headless Linux VM).
+- **Commit:** `2c60946` (local branch `paint-100pct-2026-12-04`; NOT pushed — local only).
+
+---
+
+## 2026-12-04 - 100%: harden .prproj loader against untrusted files
+
+- **User request:** same 100% closeout round — harden the layered-project loader.
+- **Changed:** `src/core/project.cpp`, `src/tests/selftest.cpp` (2 files, +128/−17). 64-bit pixel accounting + 100 Mpx / 1024-layer caps (a 65536×65536 header used to pass the per-side checks and attempt a 16 GB allocation, and the pixel loop counted in 32-bit so `w*h` wrapped to 0 for those dimensions). Truncated names/pixels, EOF visibility bytes and zero DPI (loads as 96) are now rejected or normalised instead of reading garbage. `SaveProject` now refuses a layer whose size differs from the stack instead of silently writing transparent padding for it.
+- **Verification [V]:** new `TestProjectMalformed`; `pr_selftest` 390 → **401 checks, 0 FAIL** (Wine64).
+- **Not verified:** no Windows GUI click-test / MSVC build.
+- **Commit:** `be7ba6d` (local branch `paint-100pct-2026-12-04`; NOT pushed — local only).
+
+---
+
+## 2026-12-04 - 100%: keep diffusion autofill; Telea tried and measured worse
+
+- **User request:** same 100% closeout round — settle whether Telea inpainting beats the shipped diffusion autofill.
+- **Changed:** `src/tools/tool.h` only (1 file, +8 lines, comment only — no behaviour change). Scratch harness (native g++, same holes): Telea-style fast marching blended MORE across edges than the shipped neighbour diffusion (vertical edge pixel (134,0,66) vs diffusion's pure red; diagonal edge 17/36 sharp pixels vs diffusion's 21/36). Diffusion stays; the verdict is recorded in the `FillHoleDiffusion` comment so it is not re-tried blindly. Scratch harness kept at `~/tmpbuild/telea_harness.cpp` (not part of the repo).
+- **Verification [V]:** measurement only, as above; no new selftest checks (comment-only change).
+- **Not verified:** no Windows GUI click-test / MSVC build.
+- **Commit:** `1abf76d` (local branch `paint-100pct-2026-12-04`; NOT pushed — local only).
+
+---
+
+## 2026-12-04 - 100%: document open items; .paint sniffing; wiring audit
+
+- **User request:** same 100% closeout round — close the remaining verification gaps by inspection and document what stays open.
+- **Changed:** `src/core/paint_import.h` (new), `src/app/ui_theme.h`, `src/app/main.cpp`, `src/tests/selftest.cpp`, `PROJECT_PLAN.md` (5 files, +90). New `paint_import.h`: the `.paint` blocker (no spec, no sample anywhere in `~/workspace`), exact instructions for the sample needed, and `DetectPaintFileKind` (PK magic → ZipBundle, else Unknown) with 5 checks. `ui_theme.h`: dark-token values stay Fluent estimates; records WHY they could not be measured here (`resources.pri` excluded from the reference bundle; theme colours are XBF inside `PaintUI.dll`) and what Windows-side check is needed. `main.cpp`: command-wiring audit note (sessions 186–190 gap closed by inspection: all 68 menu + 64 ribbon IDs resolve; no dead entry found). `PROJECT_PLAN.md`: video export and WinUI3 pixel fidelity recorded as out of scope / won't-fix, not gaps.
+- **Verification [V]:** `pr_selftest` 401 → **406 checks, 0 FAIL** (Wine64; +5 `.paint` sniffing checks). `pr_sticker_test.exe` 15 checks, 0 FAIL (unchanged). App links clean (MinGW, only the pre-existing `#pragma comment` warnings in `sticker_grid.cpp`).
+- **Not verified:** `.paint` import still blocked (no sample file); no Windows GUI click-test / MSVC build.
+- **Commit:** `cbfce38` (local branch `paint-100pct-2026-12-04` head; NOT pushed — local only). Paint is now at 100% of defined scope on this branch.
+
+---
+
+## 2026-12-05 - Advanced mode core: layer blend/opacity, .prproj v2, dock layout model, tests
+
+- **User request:** after both picture-viewer projects reached 100%, build Advanced mode for paint_rebuild — Paint.NET-style docked panels, Easy/Advanced split, ribbon unchanged as the program's identity.
+- **Changed:** `src/core/advanced_mode.h` (new), `src/core/layer_doc.cpp`, `src/core/layer_doc.h`, `src/core/project.cpp`, `src/core/project.h`, `src/tests/selftest.cpp` (6 files, +446/−6). `LayerDoc`: per-layer Blend (Normal/Multiply/Screen/Overlay/Darken/Lighten) and Opacity [0,100] with `BlendLayerPixel`; Composite/MergeDown/Signature honour them; Duplicate copies them; `SetAll` accepts optional lists. `.prproj` v2 (`PRPROJ2`) persists blend/opacity per layer; v1 files still load as Normal/100, out-of-range blend/opacity rejected. `src/core/advanced_mode.h`: dock widths, Tools-group visibility, 18-tool palette IDs, scroll/pan clamp — pure logic, no Win32.
+- **Verification [V]:** new tests `TestAdvancedMode`, `TestLayerBlendOpacity`, `TestLayerProjectBlendRoundTrip`, `TestHistoryJump`, `TestSelectAndPanPreserved`; `pr_selftest` 406 → **549 checks, 0 FAIL**.
+- **Not verified:** no Windows GUI click-test / MSVC build yet (docks not yet clicked on real Windows).
+- **Commit:** `e0939e0` (local branch `paint-advanced-mode-2026-12-05`; pushed to GitHub 2026-12-05 on branch `paint-advanced-mode-2026-12-05`, snapshot commit `f3ccde3c`, with the UI commit below).
+
+---
+
+## 2026-12-05 - Advanced mode UI: docked tools palette, layers/history/effects docks
+
+- **User request:** same Advanced mode work — wire the docks into the UI.
+- **Changed:** `src/app/main.cpp` only (1 file, +505/−20). Left dock (Advanced only): 18-tool palette (64 px, 2 columns × 9 rows, existing tool icons, owner-drawn); Home tab Tools group hidden in Advanced so the palette is the single source for tools; ribbon tabs and every other group unchanged in both modes. Right dock: Layers (rows, eye, blend cycle button, opacity slider drag, Add/Copy/Up/Down/Merge/Delete), History (undo stack, click to JumpTo), Effects (all registry Effects + Adjust... row); sections wheel-scroll. Workspace sits between the docks; canvas/viewport/scroll derive from it, so select/move/cut/paste/pan code paths are untouched (scroll clamp now shares the tested `ClampScrollOffset` helper). Mode switch touches no document state; entering Advanced closes the floating Layers popup (no duplicated panel); ribbon Layers/History buttons are no-ops in Advanced (already docked) and show active. History entries shared by dock and Easy popup via `HistoryEntries()`.
+- **Verification [V]:** `pr_selftest` **549 checks, 0 FAIL**; app links clean (MinGW). Select + hand/pan preserved by targeted checks (rect drag both directions, click-without-drag is not a selection, palette contents).
+- **Not verified:** `.paint` import needs the user's real sample file; dark-theme values are Fluent estimates; no Windows GUI click-test / MSVC build yet (docks not yet clicked on real Windows).
+- **Commit:** `8cfabc6` (local branch `paint-advanced-mode-2026-12-05` head; pushed to GitHub 2026-12-05 on branch `paint-advanced-mode-2026-12-05`, snapshot commit `f3ccde3c`; remote `main` untouched at `6b51404e`).
