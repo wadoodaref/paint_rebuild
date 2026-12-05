@@ -7,7 +7,9 @@
 //  * COLOR set : decoder chroma up-sampling differs by <=3 levels and only
 //                near block/crop borders, so the interior is compared with a
 //                tiny tolerance.
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <objbase.h>
 

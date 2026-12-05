@@ -2565,3 +2565,12 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - **Verification [V]:** `pr_selftest` **549 checks, 0 FAIL**; app links clean (MinGW). Select + hand/pan preserved by targeted checks (rect drag both directions, click-without-drag is not a selection, palette contents).
 - **Not verified:** `.paint` import needs the user's real sample file; dark-theme values are Fluent estimates; no Windows GUI click-test / MSVC build yet (docks not yet clicked on real Windows).
 - **Commit:** `8cfabc6` (local branch `paint-advanced-mode-2026-12-05` head; pushed to GitHub 2026-12-05 on branch `paint-advanced-mode-2026-12-05`, snapshot commit `f3ccde3c`; remote `main` untouched at `6b51404e`).
+
+## 2026-12-05 - Windows verification and merge of the Muse branch into main (Claude, Windows PC)
+
+- **Request:** "Revise all projects and check their branches and whatever good, add it. Anything needs modification, modify and merge it" and "follow the instructions ... certain changes and tests cannot be applied from the mobile ... do them on the desktop".
+- **Branch merged:** `paint-advanced-mode-2026-12-05` (includes `paint-phase1-2026-12-04`), with a build fix.
+- **Changed:** `build.ps1` passes `/DNOMINMAX` (and `-DNOMINMAX` for MinGW); the 18 source files that defined `NOMINMAX` themselves now guard it with `#ifndef`. Without it the MSVC build failed in `core/geometry.h` and `app/ui_theme.h` (`std::min` / `std::max` against the windows.h macros).
+- **Verification on Windows (MSVC 2022 BuildTools):** `build.ps1` clean, 0 warnings, 0 errors (handoff P3 build part); `pr_selftest.exe`: 549 checks, 0 FAIL (the Advanced-mode figure).
+- **Not verified:** click-test of the dark theme, Magic Select, stickers and the Advanced-mode docks; `pr_sticker_test.exe`; measured Paint 11 theme values (P2); `.paint` import needs sample files (P1).
+- **Commit:** see `git log`.

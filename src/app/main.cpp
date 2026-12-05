@@ -2,7 +2,9 @@
 // Classic Paint workflow: tool box on the left, colour box at the bottom,
 // canvas in the middle, menus and status bar. All drawing runs on our own
 // Image/tool model; no Paint DLL or asset is loaded at runtime.
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <commdlg.h>
 #include <commctrl.h>

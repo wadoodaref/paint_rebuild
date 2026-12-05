@@ -1,7 +1,9 @@
 // WIC codec backend (windowscodecs.dll). The Word rebuild used the same DLL
 // approach for imaging; only public Win32/WIC APIs are used here. No cloud or
 // AI modules, no Microsoft assets.
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <objbase.h>
 #include <wincodec.h>
 
