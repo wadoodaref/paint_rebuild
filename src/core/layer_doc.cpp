@@ -19,7 +19,55 @@ inline std::uint32_t OverPixel(std::uint32_t dst, std::uint32_t src) {
     };
     return (outA << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
+
+// Blended channel value (straight-alpha RGB, 0..255) for one channel.
+inline std::uint32_t BlendChannel(std::uint32_t d, std::uint32_t s, LayerBlend blend) {
+    switch (blend) {
+        case LayerBlend::Multiply: return (d * s) / 255;
+        case LayerBlend::Screen: return 255 - ((255 - d) * (255 - s)) / 255;
+        case LayerBlend::Overlay:
+            return d < 128 ? (2 * d * s) / 255 : 255 - (2 * (255 - d) * (255 - s)) / 255;
+        case LayerBlend::Darken: return std::min(d, s);
+        case LayerBlend::Lighten: return std::max(d, s);
+        case LayerBlend::Normal:
+        default: return s;
+    }
+}
 }  // namespace
+
+const char* LayerBlendName(LayerBlend blend) {
+    switch (blend) {
+        case LayerBlend::Multiply: return "Multiply";
+        case LayerBlend::Screen: return "Screen";
+        case LayerBlend::Overlay: return "Overlay";
+        case LayerBlend::Darken: return "Darken";
+        case LayerBlend::Lighten: return "Lighten";
+        case LayerBlend::Normal:
+        default: return "Normal";
+    }
+}
+
+std::uint32_t BlendLayerPixel(std::uint32_t dst, std::uint32_t src, LayerBlend blend, int opacity) {
+    const std::uint32_t sa = (src >> 24) * static_cast<std::uint32_t>(std::clamp(opacity, 0, 100)) / 100;
+    if (sa == 0) return dst;
+    const std::uint32_t eff = (src & 0x00FFFFFFu) | (sa << 24);
+    if ((dst >> 24) == 0) return eff;  // blending against nothing is just the source
+    if (blend == LayerBlend::Normal) {
+        // Fast path identical to the old OverPixel for the default layer.
+        return OverPixel(dst, eff);
+    }
+    const std::uint32_t blended =
+        (sa << 24) |
+        (BlendChannel((dst >> 16) & 0xFF, (src >> 16) & 0xFF, blend) << 16) |
+        (BlendChannel((dst >> 8) & 0xFF, (src >> 8) & 0xFF, blend) << 8) |
+        BlendChannel(dst & 0xFF, src & 0xFF, blend);
+    return OverPixel(dst, blended);
+}
+
+void LayerDoc::SetOpacity(int i, int percent) {
+    slots_[static_cast<size_t>(i)].opacity = std::clamp(percent, 0, 100);
+    ++epoch_;
+}
 
 void LayerDoc::Reset() {
     slots_.clear();
@@ -31,13 +79,16 @@ void LayerDoc::Reset() {
 }
 
 void LayerDoc::SetAll(std::vector<std::unique_ptr<Image>> images, std::vector<std::string> names,
-                      std::vector<bool> visible, int active, std::unique_ptr<Image>& live) {
+                      std::vector<bool> visible, int active, std::unique_ptr<Image>& live,
+                      const std::vector<LayerBlend>& blends, const std::vector<int>& opacities) {
     slots_.clear();
     for (size_t i = 0; i < images.size(); ++i) {
         Slot s;
         s.img = std::move(images[i]);
         s.name = i < names.size() ? names[i] : "Layer " + std::to_string(i + 1);
         s.visible = i < visible.size() ? visible[i] : true;
+        s.blend = i < blends.size() ? blends[i] : LayerBlend::Normal;
+        s.opacity = i < opacities.size() ? std::clamp(opacities[i], 0, 100) : 100;
         slots_.push_back(std::move(s));
     }
     if (slots_.empty()) { Reset(); return; }
@@ -80,6 +131,8 @@ void LayerDoc::Duplicate(std::unique_ptr<Image>& live) {
     Slot s;
     s.name = slots_[static_cast<size_t>(active_)].name + " copy";
     s.visible = slots_[static_cast<size_t>(active_)].visible;
+    s.blend = slots_[static_cast<size_t>(active_)].blend;
+    s.opacity = slots_[static_cast<size_t>(active_)].opacity;
     std::unique_ptr<Image> copy = std::make_unique<Image>(*live);   // the copy becomes the active one
     slots_[static_cast<size_t>(active_)].img = std::move(live);
     live = std::move(copy);
@@ -104,7 +157,9 @@ bool LayerDoc::MergeDown(std::unique_ptr<Image>& live) {
         std::uint32_t* d = below.Bitmap();
         const std::uint32_t* s = live->Bitmap();
         const size_t n = static_cast<size_t>(below.width()) * below.height();
-        for (size_t k = 0; k < n; ++k) d[k] = OverPixel(d[k], s[k]);
+        const LayerBlend blend = slots_[static_cast<size_t>(active_)].blend;
+        const int opacity = slots_[static_cast<size_t>(active_)].opacity;
+        for (size_t k = 0; k < n; ++k) d[k] = BlendLayerPixel(d[k], s[k], blend, opacity);
         below.RefreshTransparency();
     }
     slots_.erase(slots_.begin() + active_);
@@ -127,7 +182,9 @@ std::unique_ptr<Image> LayerDoc::Composite(const Image& live) const {
         const Image& src = LayerImage(i, live);
         if (src.width() != live.width() || src.height() != live.height()) continue;
         const std::uint32_t* s = src.Bitmap();
-        for (size_t k = 0; k < n; ++k) d[k] = OverPixel(d[k], s[k]);
+        const LayerBlend blend = slots_[static_cast<size_t>(i)].blend;
+        const int opacity = slots_[static_cast<size_t>(i)].opacity;
+        for (size_t k = 0; k < n; ++k) d[k] = BlendLayerPixel(d[k], s[k], blend, opacity);
     }
     out->RefreshTransparency();
     return out;
@@ -143,6 +200,8 @@ std::uint64_t LayerDoc::Signature(const Image& live) const {
         mix(im.revision());
         mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&im)));
         mix(slots_[static_cast<size_t>(i)].visible ? 1 : 2);
+        mix(static_cast<std::uint64_t>(slots_[static_cast<size_t>(i)].blend));
+        mix(static_cast<std::uint64_t>(slots_[static_cast<size_t>(i)].opacity));
     }
     return h;
 }

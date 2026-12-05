@@ -42,6 +42,12 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
 - No runtime dependency on any installed Paint app; REA artifacts are read-only
   evidence used on the development machine only.
 - No cross-platform toolkit.
+- **No video export (time-lapse of creation).** Paint 11 has no such feature and
+  no code for it exists here; it is a specialised capture/export pipeline, out of
+  scope for the 100% pass (recorded 2026-12-04).
+- **No WinUI3 pixel fidelity.** Rounded corners, animations and exact WinUI3
+  typography are a documented Win32/GDI limit (`docs/evidence/PAINT_MODULES.md`);
+  recorded as won't-fix, not a gap (2026-12-04).
 
 ## REA evidence workflow (user-approved, 2026-11-27)
 1. Locate the installed Paint artifact per rules v7 §8 (verify the exact file

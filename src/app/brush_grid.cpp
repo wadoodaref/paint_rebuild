@@ -77,7 +77,7 @@ void Paint(HWND hwnd) {
     HDC hdc = BeginPaint(hwnd, &ps);
     RECT client;
     GetClientRect(hwnd, &client);
-    Fill(hdc, client, ui_theme::kSurfaceTop);
+    Fill(hdc, client, ui_theme::ActiveTokens().kSurfaceTop);
     HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
     FrameRect(hdc, &client, border);
     DeleteObject(border);
@@ -89,7 +89,7 @@ void Paint(HWND hwnd) {
     for (int i = 0; i < 10; ++i)
         if (shown == i || (shown < 0 && kBrushes[i].id == g_s.current)) title = kBrushes[i].label;
     SelectObject(hdc, ui_theme::g_fonts.hTitleFont);
-    SetTextColor(hdc, ui_theme::kBtnCheckedBorder);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kBtnCheckedBorder);
     RECT cap{g_s.pad, 0, g_s.width - g_s.pad, g_s.head};
     DrawTextW(hdc, title, -1, &cap, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
@@ -98,9 +98,9 @@ void Paint(HWND hwnd) {
         InflateRect(&r, -ui_theme::Px(2), -ui_theme::Px(2));
         const bool selected = kBrushes[i].id == g_s.current;
         if (selected || g_s.hover == i) {
-            Fill(hdc, r, selected ? ui_theme::kBtnChecked : ui_theme::kBtnHover);
+            Fill(hdc, r, selected ? ui_theme::ActiveTokens().kBtnChecked : ui_theme::ActiveTokens().kBtnHover);
             if (selected) {
-                HBRUSH edge = CreateSolidBrush(ui_theme::kBtnCheckedBorder);
+                HBRUSH edge = CreateSolidBrush(ui_theme::ActiveTokens().kBtnCheckedBorder);
                 FrameRect(hdc, &r, edge);
                 DeleteObject(edge);
             }
@@ -118,10 +118,10 @@ void Paint(HWND hwnd) {
     DeleteObject(sep);
 
     SelectObject(hdc, ui_theme::g_fonts.hRibbonFont);
-    SetTextColor(hdc, ui_theme::kTextPrimary);
+    SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
     for (int i = 0; i < 4; ++i) {
         RECT r = RowRect(i);
-        if (g_s.hover == 100 + i) Fill(hdc, r, ui_theme::kBtnHover);
+        if (g_s.hover == 100 + i) Fill(hdc, r, ui_theme::ActiveTokens().kBtnHover);
         RECT t = r;
         t.left += ui_theme::Px(8);
         DrawTextW(hdc, kRows[i].label, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);

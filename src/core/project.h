@@ -17,6 +17,11 @@ namespace pr {
 struct LayerMetadata {
     std::string name = "Layer";
     bool visible = true;
+    // Advanced-mode layer settings, persisted by the v2 project format:
+    // blend is a pr::LayerBlend value (0 Normal .. 5 Lighten), opacity is
+    // percent [0, 100]. Defaults keep old (v1) files loading as Normal/100.
+    int blend = 0;
+    int opacity = 100;
 };
 
 class ImageLayer {

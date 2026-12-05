@@ -92,7 +92,12 @@ public:
     void Sketch();                               // pencil-sketch look: dark edges on white paper
     void OilPaint(int radius = 3);               // painterly: most frequent intensity bucket in the neighbourhood
     // Makes the background transparent: flood from the border over pixels within `tolerance`
-    // (sum of |dR|+|dG|+|dB|) of the corner colour. Returns the number of pixels cleared.
+    // (sum of |dR|+|dG|+|dB|) of the key colour, then trims the cut to the colour midpoint
+    // of soft edges (see RemoveBackground). The key is the most common border colour,
+    // not just the top-left pixel, so a subject pixel touching one corner cannot hijack it.
+    // Returns the number of pixels cleared. This is the best non-AI equivalent of Paint 11's
+    // one-click AI removal: no cloud/AI is involved, so an enclosed same-colour hole and a
+    // subject whose colours genuinely match the background are left alone by design.
     int RemoveBackground(int tolerance = 60);
     void Threshold(int level = 128);
     bool HasTransparentPixels() const;  // cached flag, no per-frame scan

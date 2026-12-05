@@ -2,11 +2,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <vector>
 #include <filesystem>
+#include <fstream>
+#include <vector>
 #include <memory>
 #include <string>
 
+#include "../app/ui_theme.h"
+#include "../core/advanced_mode.h"
 #include "../core/attributes.h"
 #include "../core/codec.h"
 #include "../core/jpeg_lossless.h"
@@ -15,6 +18,7 @@
 #include "../core/clipboard.h"
 #include "../core/project.h"
 #include "../core/layer_doc.h"
+#include "../core/paint_import.h"
 #include "../core/textures.h"
 #include "../core/shapes.h"
 #include "../core/color.h"
@@ -286,6 +290,105 @@ static void TestProjectAndClipboard() {
     CHECK(canvas->GetPixel(Point{1, 1}).argb == palette::White().argb);
     CHECK(clipboard.Paste(*canvas, Point{3, 3}));
     CHECK(canvas->GetPixel(Point{3, 3}).argb == palette::Red().argb);
+}
+
+static void TestProjectMalformed() {
+    // The .prproj loader takes untrusted bytes: every malformed file must be rejected
+    // cleanly (nullptr), never crash or allocate unboundedly.
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    auto writeBytes = [&](const char* name, const std::vector<std::uint8_t>& bytes) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        return path;
+    };
+    auto put32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>((v >> (8 * i)) & 0xFFu));
+    };
+    auto validHeader = [&]() {
+        std::vector<std::uint8_t> b{'P', 'R', 'P', 'R', 'O', 'J', '1', 0};
+        put32(b, 4); put32(b, 4);       // w, h
+        put32(b, 0xFFFFFFFFu);          // background colour
+        b.push_back(1);                 // background visible
+        put32(b, 9600); put32(b, 9600); // dpi
+        put32(b, 0);                    // layer count
+        return b;
+    };
+    std::error_code ec;
+    {   // Bad magic.
+        auto p = writeBytes("pr_bad_magic.prproj", {'X', 'X', 'X', 'X', 'X', 'X', 'X', 'X'});
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+    }
+    {   // Truncated header (magic only).
+        auto p = writeBytes("pr_trunc.prproj", {'P', 'R', 'P', 'R', 'O', 'J', '1', 0});
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+    }
+    {   // Absurd dimensions: 65536x65536 passes the old per-side checks but is 4 Gpx.
+        auto b = validHeader();
+        b[8] = 0; b[9] = 0; b[10] = 1; b[11] = 0;   // w = 65536
+        b[12] = 0; b[13] = 0; b[14] = 1; b[15] = 0; // h = 65536
+        auto p = writeBytes("pr_huge.prproj", b);
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+    }
+    {   // Layer count above the cap.
+        auto b = validHeader();
+        b[29] = 0xFF; b[30] = 0xFF; b[31] = 0xFF; b[32] = 0xFF;  // layer count = 0xFFFFFFFF
+        auto p = writeBytes("pr_layers.prproj", b);
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+    }
+    {   // Truncated layer: header claims 1 layer, file ends mid-name.
+        auto b = validHeader();
+        b[29] = 1;  // layer count = 1 (bytes 29..32 little-endian: 01 00 00 00)
+        put32(b, 100);  // name length 100, but no name bytes follow
+        auto p = writeBytes("pr_trunc_layer.prproj", b);
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+    }
+    {   // Zero DPI loads as 96 instead of creating a 0-DPI document.
+        auto b = validHeader();
+        b[21] = 0; b[22] = 0; b[23] = 0; b[24] = 0;  // dpiX = 0
+        b[25] = 0; b[26] = 0; b[27] = 0; b[28] = 0;  // dpiY = 0
+        auto p = writeBytes("pr_zero_dpi.prproj", b);
+        auto loaded = LoadProject(p);
+        CHECK(loaded != nullptr);
+        if (loaded) {
+            CHECK(loaded->DpiX() == 96.0);
+            CHECK(loaded->DpiY() == 96.0);
+        }
+        std::filesystem::remove(p, ec);
+    }
+    {   // Nonexistent file.
+        CHECK(LoadProject(dir / "pr_does_not_exist.prproj") == nullptr);
+    }
+    {   // Save refuses a layer whose size does not match the stack.
+        LayerStack stack(Size{4, 4});
+        auto odd = Image::Create(Size{2, 2}, palette::Blue());
+        stack.InsertLayer(std::move(odd), "Odd size");
+        const std::string path = (dir / "pr_odd.prproj").string();
+        CHECK(!SaveProject(stack, path));
+        CHECK(!std::filesystem::exists(path));
+        std::filesystem::remove(path, ec);
+    }
+}
+
+static void TestPaintImportDetect() {
+    // .paint import is blocked on a sample file (see paint_import.h); the only
+    // shippable piece today is container sniffing, which the future parser
+    // will branch on. Unknown is deliberately the answer for everything that
+    // is not recognisably a ZIP bundle — a proprietary .paint container would
+    // also report Unknown until REA tells it apart.
+    const std::uint8_t zipMagic[] = {'P', 'K', 0x03, 0x04, 0x14, 0x00};
+    CHECK(DetectPaintFileKind(zipMagic, sizeof(zipMagic)) == PaintFileKind::ZipBundle);
+    const std::uint8_t random[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A};
+    CHECK(DetectPaintFileKind(random, sizeof(random)) == PaintFileKind::Unknown);
+    const std::uint8_t shortPk[] = {'P', 'K'};
+    CHECK(DetectPaintFileKind(shortPk, sizeof(shortPk)) == PaintFileKind::Unknown);
+    CHECK(DetectPaintFileKind(nullptr, 0) == PaintFileKind::Unknown);
+    CHECK(DetectPaintFileKind(nullptr, 4) == PaintFileKind::Unknown);
 }
 
 static void TestShapes() {
@@ -647,18 +750,74 @@ static void TestEditRecipe() {
 
 static void TestFeatureRegistry() {
     FeatureRegistry reg;
-    Feature a; a.id = 1; a.name = L"A"; a.category = L"Effects"; a.minMode = EditorMode::Standard;
+    Feature a; a.id = 1; a.name = L"A"; a.category = L"Effects"; a.minMode = EditorMode::Easy;
     a.apply = [](Image& i) { i.InvertColors(); };
     Feature b; b.id = 2; b.name = L"B"; b.category = L"Effects"; b.minMode = EditorMode::Advanced;
     b.apply = [](Image& i) { i.ToGrayscale(); };
     reg.Register(a); reg.Register(b);
-    CHECK(reg.Visible(L"Effects", EditorMode::Standard).size() == 1);
+    CHECK(reg.Visible(L"Effects", EditorMode::Easy).size() == 1);
     CHECK(reg.Visible(L"Effects", EditorMode::Advanced).size() == 2);
-    CHECK(reg.IsAvailable(2, EditorMode::Advanced) && !reg.IsAvailable(2, EditorMode::Standard));
+    CHECK(reg.IsAvailable(2, EditorMode::Advanced) && !reg.IsAvailable(2, EditorMode::Easy));
     CHECK(reg.Find(99) == nullptr);
     auto img = Image::Create(Size{1, 1}, MakeColor(10, 20, 30, 255));
     reg.Find(1)->apply(*img);
     CHECK(Red(img->GetPixel(Point{0, 0})) == 245);
+    // Item 6: Easy is the renamed Standard, still value 0, same visibility.
+    CHECK(static_cast<int>(EditorMode::Easy) == 0);
+    CHECK(EncodeModeChar(EditorMode::Easy) == 'S' && EncodeModeChar(EditorMode::Advanced) == 'A');
+    CHECK(DecodeModeChar('S') == EditorMode::Easy && DecodeModeChar('A') == EditorMode::Advanced &&
+          DecodeModeChar('X') == EditorMode::Easy);
+    CHECK(DecodeModeName("Standard") == EditorMode::Easy && DecodeModeName("Easy") == EditorMode::Easy &&
+          DecodeModeName("Advanced") == EditorMode::Advanced);
+}
+
+static double TestLuminance(COLORREF c) {
+    return 0.2126 * GetRValue(c) + 0.7152 * GetGValue(c) + 0.0722 * GetBValue(c);
+}
+
+static void TestTheme() {
+    const ui_theme::ThemeTokens& light = ui_theme::kLightTokens;
+    const ui_theme::ThemeTokens& dark = ui_theme::kDarkTokens;
+    // Every dark token differs from its light twin (all 26 fields).
+    CHECK(light.kSurface != dark.kSurface && light.kSurfaceTop != dark.kSurfaceTop &&
+          light.kDivider != dark.kDivider && light.kCardBorder != dark.kCardBorder &&
+          light.kGroupText != dark.kGroupText && light.kTextPrimary != dark.kTextPrimary &&
+          light.kBtnHover != dark.kBtnHover && light.kBtnActive != dark.kBtnActive &&
+          light.kBtnChecked != dark.kBtnChecked && light.kBtnCheckedBorder != dark.kBtnCheckedBorder &&
+          light.kDisabledText != dark.kDisabledText && light.kTitleBg != dark.kTitleBg &&
+          light.kTitleText != dark.kTitleText && light.kSwatchOutline != dark.kSwatchOutline &&
+          light.kSliderTrack != dark.kSliderTrack && light.kSliderFill != dark.kSliderFill &&
+          light.kWorkspaceBg != dark.kWorkspaceBg && light.kStatusBg != dark.kStatusBg &&
+          light.kStatusTop != dark.kStatusTop && light.kStatusText != dark.kStatusText &&
+          light.kStatusHover != dark.kStatusHover && light.kRulerFace != dark.kRulerFace &&
+          light.kRulerTick != dark.kRulerTick && light.kRulerText != dark.kRulerText &&
+          light.kShadowDark != dark.kShadowDark && light.kShadowLight != dark.kShadowLight);
+    // Light set matches the legacy k* constants.
+    CHECK(light.kSurface == ui_theme::kSurface && light.kTextPrimary == ui_theme::kTextPrimary &&
+          light.kWorkspaceBg == ui_theme::kWorkspaceBg &&
+          light.kBtnCheckedBorder == ui_theme::kBtnCheckedBorder);
+    // Dark surface is darker than the light surface.
+    CHECK(TestLuminance(dark.kSurface) < TestLuminance(light.kSurface));
+    // Dark text is readable on the dark surface.
+    CHECK(TestLuminance(dark.kTextPrimary) > TestLuminance(dark.kSurface));
+    // Light text is darker than the light surface (sanity).
+    CHECK(TestLuminance(light.kTextPrimary) < TestLuminance(light.kSurface));
+    // Dark accent border/fill use the Fluent dark accent #4CC2FF.
+    CHECK(dark.kBtnCheckedBorder == RGB(76, 194, 255) && dark.kSliderFill == RGB(76, 194, 255));
+    // Theme char round-trip; unknown/missing char loads as Light (old 2-byte files).
+    CHECK(ui_theme::EncodeThemeChar(ui_theme::Theme::Dark) == 'D' &&
+          ui_theme::EncodeThemeChar(ui_theme::Theme::Light) == 'L' &&
+          ui_theme::DecodeThemeChar('D') == ui_theme::Theme::Dark &&
+          ui_theme::DecodeThemeChar('L') == ui_theme::Theme::Light &&
+          ui_theme::DecodeThemeChar('X') == ui_theme::Theme::Light &&
+          ui_theme::DecodeThemeChar(0) == ui_theme::Theme::Light);
+    // SetTheme/CurrentTheme/ActiveTokens switch the active set and back.
+    ui_theme::SetTheme(ui_theme::Theme::Dark);
+    CHECK(ui_theme::CurrentTheme() == ui_theme::Theme::Dark &&
+          ui_theme::ActiveTokens().kSurface == dark.kSurface);
+    ui_theme::SetTheme(ui_theme::Theme::Light);
+    CHECK(ui_theme::CurrentTheme() == ui_theme::Theme::Light &&
+          ui_theme::ActiveTokens().kSurface == light.kSurface);
 }
 
 static void TestExifOrientation() {
@@ -712,12 +871,113 @@ static void TestExifOrientation() {
     CHECK(JpegExifOrientation(L"does_not_exist.jpg") == 1);
 }
 
+static void TestRemoveBackgroundEdgeAware() {
+    // Modal border key: a subject pixel in the top-left corner must not hijack the key.
+    {
+        auto bg = Image::Create(Size{40, 40}, MakeColor(250, 250, 250));
+        for (int y = 10; y < 30; ++y) for (int x = 10; x < 30; ++x) bg->SetPixel(Point{x, y}, MakeColor(200, 20, 20));
+        bg->SetPixel(Point{0, 0}, MakeColor(200, 20, 20));  // subject touches the corner
+        const int cleared = bg->RemoveBackground(30);
+        CHECK(cleared == 40 * 40 - 400 - 1);  // white cleared; red square + corner speck kept
+        CHECK((bg->GetPixel(Point{0, 0}).argb >> 24) == 255);  // 1 px speck reads as subject, stays
+        CHECK((bg->GetPixel(Point{15, 15}).argb >> 24) == 255);
+        CHECK((bg->GetPixel(Point{10, 10}).argb >> 24) == 255);
+    }
+    // Soft edge: white background, red subject, 4 px linear ramp x=8..11 between them.
+    // Ramp pixels: x=8 (240,204,204) dist 102, x=9 (230,158,158) dist 204,
+    // x=10 (220,112,112) dist 306, x=11 (210,66,66) dist 408 from the (250,250,250) key.
+    // Tolerance 30 floods only the pure white (x<=7); the trim then clears x=8 (closer to
+    // the key than to the subject 2 px inward) and stops at x=9 (tie with the inward sample),
+    // so the cut settles at the colour midpoint of the ramp instead of at the tolerance crossing.
+    {
+        auto img = Image::Create(Size{20, 10}, MakeColor(250, 250, 250));
+        for (int y = 0; y < 10; ++y) {
+            img->SetPixel(Point{8, y}, MakeColor(240, 204, 204));
+            img->SetPixel(Point{9, y}, MakeColor(230, 158, 158));
+            img->SetPixel(Point{10, y}, MakeColor(220, 112, 112));
+            img->SetPixel(Point{11, y}, MakeColor(210, 66, 66));
+            for (int x = 12; x < 20; ++x) img->SetPixel(Point{x, y}, MakeColor(200, 20, 20));
+        }
+        const int cleared = img->RemoveBackground(30);
+        CHECK(cleared == 9 * 10);  // columns 0..8
+        CHECK((img->GetPixel(Point{8, 5}).argb >> 24) == 0);
+        CHECK((img->GetPixel(Point{9, 5}).argb >> 24) == 255);
+        CHECK((img->GetPixel(Point{12, 5}).argb >> 24) == 255);
+    }
+    // A sharp edge is untouched by the trim: the boundary pixel is far closer to the
+    // subject than to the key, so the cleared count is exactly the flood count.
+    {
+        auto img = Image::Create(Size{20, 10}, MakeColor(250, 250, 250));
+        for (int y = 0; y < 10; ++y)
+            for (int x = 10; x < 20; ++x) img->SetPixel(Point{x, y}, MakeColor(200, 20, 20));
+        const int cleared = img->RemoveBackground(30);
+        CHECK(cleared == 10 * 10);
+        CHECK((img->GetPixel(Point{10, 5}).argb >> 24) == 255);
+    }
+    // Degenerate inputs do not crash and clear nothing.
+    {
+        auto one = Image::Create(Size{1, 1}, MakeColor(250, 250, 250));
+        CHECK(one->RemoveBackground(30) == 1);
+        auto empty = Image::Create(Size{0, 0}, MakeColor(0, 0, 0, 0));
+        CHECK(empty->RemoveBackground(30) == 0);
+    }
+}
+
 static void TestStampsAndTextures() {
     for (int i = 0; i < kTextureCount; ++i) {
         auto t = MakeTexture(i);
         CHECK(t && t->width() == 64 && t->height() == 64);
     }
     CHECK(MakeTexture(kTextureCount) == nullptr);
+    // New textures (8..13): every tile is seamless and distinct from every old tile.
+    // Seamless means the pattern continues across the edge: the biggest jump between
+    // the two edge columns/rows must be no bigger than the biggest jump between two
+    // adjacent pixels inside the tile (a plain "edge pixels look alike" check would
+    // wrongly fail Bricks and Checker, which flip exactly where the pattern continues).
+    {
+        double mean[kTextureCount][3] = {}; // mean RGB per tile
+        bool seamless = true;
+        for (int i = 0; i < kTextureCount; ++i) {
+            auto t = MakeTexture(i);
+            double sr = 0, sg = 0, sb = 0;
+            for (int y = 0; y < 64; ++y)
+                for (int x = 0; x < 64; ++x) {
+                    const Color c = t->GetPixel(Point{x, y});
+                    sr += Red(c); sg += Green(c); sb += Blue(c);
+                }
+            mean[i][0] = sr / 4096; mean[i][1] = sg / 4096; mean[i][2] = sb / 4096;
+            auto jump = [&t](Point a, Point b) {
+                const Color ca = t->GetPixel(a), cb = t->GetPixel(b);
+                const int d[3] = {Red(ca) - Red(cb), Green(ca) - Green(cb), Blue(ca) - Blue(cb)};
+                int s = 0;
+                for (int k = 0; k < 3; ++k) s += d[k] < 0 ? -d[k] : d[k];
+                return s;
+            };
+            int maxSeam = 0, maxInner = 0;
+            for (int e = 0; e < 64; ++e) {
+                if (jump(Point{63, e}, Point{0, e}) > maxSeam) maxSeam = jump(Point{63, e}, Point{0, e});
+                if (jump(Point{e, 63}, Point{e, 0}) > maxSeam) maxSeam = jump(Point{e, 63}, Point{e, 0});
+                for (int x = 0; x < 63; ++x)
+                    if (jump(Point{x, e}, Point{x + 1, e}) > maxInner) maxInner = jump(Point{x, e}, Point{x + 1, e});
+                for (int y = 0; y < 63; ++y)
+                    if (jump(Point{e, y}, Point{e, y + 1}) > maxInner) maxInner = jump(Point{e, y}, Point{e, y + 1});
+            }
+            if (maxSeam > maxInner + 30) seamless = false;   // +30: 128 seam samples vs ~8000 inner ones
+        }
+        CHECK(seamless);
+        double minDistSq = 1e18;   // closest mean-colour distance, new texture vs old texture
+        for (int i = 8; i < kTextureCount; ++i)
+            for (int j = 0; j < 8; ++j) {
+                const double dr = mean[i][0] - mean[j][0], dg = mean[i][1] - mean[j][1], db = mean[i][2] - mean[j][2];
+                const double d2 = dr * dr + dg * dg + db * db;
+                if (d2 < minDistSq) minDistSq = d2;
+            }
+        CHECK(minDistSq > 144);   // > 12 mean-colour distance
+        bool namesOk = true;
+        for (int i = 0; i < kTextureCount; ++i)
+            namesOk = namesOk && TextureName(i) && TextureName(i)[0] != L'\0';
+        CHECK(namesOk && TextureName(kTextureCount)[0] == L'\0');
+    }
     // Texture brush paints tile pixels anchored to the canvas.
     auto img = Image::Create(Size{200, 200}, MakeColor(255, 255, 255));
     COperationStock stock;
@@ -828,6 +1088,7 @@ static void TestStampsAndTextures() {
         oil->OilPaint(2);
         CHECK(Red(oil->GetPixel(Point{10, 10})) == 30 && Blue(oil->GetPixel(Point{10, 10})) == 90);
     }
+    TestRemoveBackgroundEdgeAware();
     // Picture stamp places spaced copies of a solid picture.
     auto pic = std::make_shared<Image>(Size{8, 8}, MakeColor(10, 20, 30, 255));
     ctx.stamp = pic;
@@ -987,6 +1248,188 @@ static void TestMagicSelect() {
     CHECK(tool.SelectedPixels() == 59);
 }
 
+static void TestMagicSelectRect() {
+    // 20x10 white; a red bar: left square (1..3,1..3), bridge y=2 x=4..14,
+    // right square (15..17,1..3). All one connected red region.
+    auto img = Image::Create(Size{20, 10}, MakeColor(255, 255, 255, 255));
+    img->FillRect(Rect{1, 1, 3, 3}, MakeColor(200, 0, 0, 255));
+    img->FillRect(Rect{4, 2, 11, 1}, MakeColor(200, 0, 0, 255));
+    img->FillRect(Rect{15, 1, 3, 3}, MakeColor(200, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    tool.SetTolerance(30);
+
+    // Whole-image flood from the left square takes the whole red bar.
+    tool.OnStylusDown(Point{2, 2});
+    CHECK(tool.SelectedPixels() == 29);
+    CHECK(tool.InSelection(Point{16, 2}));
+
+    // Rectangle drag around the left square only: seeded at the rectangle
+    // centre, constrained to the rectangle (+ margin). The mask is a subset
+    // of the whole flood and excludes the right square.
+    tool.SetMode(MagicSelectTool::Mode::Replace);
+    tool.OnStylusDown(Point{0, 0});
+    tool.OnStylusMove(Point{6, 5});
+    tool.OnStylusUp(Point{6, 5});
+    CHECK(tool.DragRect().x == 0 && tool.DragRect().y == 0 &&
+          tool.DragRect().w == 6 && tool.DragRect().h == 5);
+    CHECK(tool.SelectedPixels() == 15);   // left square (9) + bridge x=4..9 (6)
+    CHECK(tool.InSelection(Point{2, 2}) && tool.InSelection(Point{9, 2}));
+    CHECK(!tool.InSelection(Point{10, 2}) && !tool.InSelection(Point{16, 2}));
+
+    // Dragging the other way (bottom-right to top-left) gives the same mask.
+    tool.OnStylusDown(Point{6, 5});
+    tool.OnStylusMove(Point{0, 0});
+    tool.OnStylusUp(Point{0, 0});
+    CHECK(tool.SelectedPixels() == 15 && !tool.InSelection(Point{16, 2}));
+
+    // A plain click (down + up, no drag) keeps the quick flood from the
+    // clicked pixel: the whole connected red bar again.
+    tool.OnStylusDown(Point{16, 2});
+    tool.OnStylusUp(Point{16, 2});
+    CHECK(tool.SelectedPixels() == 29);
+}
+
+static void TestMagicSelectRefine() {
+    // 12x12 white, red square (4..7, 4..7) = 16 px.
+    auto img = Image::Create(Size{12, 12}, MakeColor(255, 255, 255, 255));
+    img->FillRect(Rect{4, 4, 4, 4}, MakeColor(200, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    tool.SetTolerance(30);
+    tool.OnStylusDown(Point{5, 5});
+    CHECK(tool.SelectedPixels() == 16);
+
+    // Add brush grows the mask: disc radius 2 at (5,8) is 13 px, 4 of them
+    // already in the square, so it adds 9 new pixels.
+    tool.RefineAdd(Point{5, 8}, 2);
+    CHECK(tool.SelectedPixels() == 25 && tool.InSelection(Point{5, 8}));
+    // Remove brush shrinks it: disc radius 1 at (5,5) removes 5 pixels.
+    tool.RefineRemove(Point{5, 5}, 1);
+    CHECK(tool.SelectedPixels() == 20 && !tool.InSelection(Point{5, 5}));
+
+    // The brush radius follows the tool thickness.
+    CHECK(tool.RefineRadius() == 1);
+    tool.SetThickness(6);
+    CHECK(tool.RefineRadius() == 3);
+    tool.SetThickness(1);
+    CHECK(tool.RefineRadius() == 1);
+
+    // An armed refine mode paints along the drag (radius 1 stroke from
+    // (0,0) to (0,3) adds 9 pixels, none of them in the old mask).
+    tool.SetRefineMode(MagicSelectTool::RefineMode::Add);
+    tool.OnStylusDown(Point{0, 0});
+    tool.OnStylusMove(Point{0, 3});
+    tool.OnStylusUp(Point{0, 3});
+    CHECK(tool.SelectedPixels() == 29);
+    CHECK(tool.InSelection(Point{0, 3}) && tool.InSelection(Point{0, 4}));
+    tool.SetRefineMode(MagicSelectTool::RefineMode::Off);
+}
+
+static void TestMagicSelectEdge() {
+    // 20x10: white left, black right, hard edge between x=9 and x=10.
+    auto img = Image::Create(Size{20, 10}, MakeColor(255, 255, 255, 255));
+    img->FillRect(Rect{10, 0, 10, 10}, MakeColor(0, 0, 0, 255));
+
+    // A mask deliberately 2 px past the edge is trimmed back to it.
+    std::vector<std::uint8_t> mask(20 * 10, 0);
+    for (int y = 0; y < 10; ++y)
+        for (int x = 0; x < 12; ++x) mask[static_cast<std::size_t>(y) * 20 + x] = 1;
+    RefineMaskEdges(*img, mask, 20, 10);
+    CHECK(mask[5 * 20 + 11] == 0);   // the column past the edge is trimmed
+    CHECK(mask[5 * 20 + 10] == 1);   // the edge column itself stays
+    CHECK(mask[5 * 20 + 9] == 1);
+    // A mask already on the edge is untouched.
+    std::vector<std::uint8_t> onEdge(20 * 10, 0);
+    for (int y = 0; y < 10; ++y)
+        for (int x = 0; x < 10; ++x) onEdge[static_cast<std::size_t>(y) * 20 + x] = 1;
+    RefineMaskEdges(*img, onEdge, 20, 10);
+    CHECK(onEdge[5 * 20 + 9] == 1 && onEdge[5 * 20 + 10] == 0);
+
+    // Flood + refine on a noisy image: near-white columns (240) in rows 2..7
+    // sit past the white/black edge but inside tolerance, so the flood leaks
+    // into them jaggedly; the refined boundary still sits on hard edges.
+    auto noisy = Image::Create(Size{20, 10}, MakeColor(255, 255, 255, 255));
+    noisy->FillRect(Rect{10, 0, 10, 10}, MakeColor(0, 0, 0, 255));
+    for (int y = 2; y <= 7; ++y)
+        for (int x = 10; x <= 11; ++x)
+            noisy->SetPixel(Point{x, y}, MakeColor(240, 240, 240, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*noisy, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    tool.SetTolerance(50);
+    tool.OnStylusDown(Point{2, 5});
+    CHECK(tool.SelectedPixels() == 112);   // white (100) + noisy columns (12)
+    CHECK(tool.InSelection(Point{11, 5}) && !tool.InSelection(Point{12, 5}));
+    CHECK(tool.InSelection(Point{9, 0}) && !tool.InSelection(Point{10, 0}));
+    bool allStrong = true;
+    for (int y = 1; y < 9; ++y)
+        for (int x = 1; x < 19; ++x) {
+            if (!tool.InSelection(Point{x, y})) continue;
+            const bool boundary = !tool.InSelection(Point{x - 1, y}) ||
+                                  !tool.InSelection(Point{x + 1, y}) ||
+                                  !tool.InSelection(Point{x, y - 1}) ||
+                                  !tool.InSelection(Point{x, y + 1});
+            if (boundary && LuminanceGradient(*noisy, x, y) < 64.0) allStrong = false;
+        }
+    CHECK(allStrong);   // every boundary pixel sits on a strong edge
+}
+
+static void TestMagicSelectAutofill() {
+    // 10x10: red left half, blue right half. A 4x4 hole straddles the edge.
+    auto img = Image::Create(Size{10, 10}, MakeColor(200, 0, 0, 255));
+    img->FillRect(Rect{5, 0, 5, 10}, MakeColor(0, 0, 200, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    std::vector<std::uint8_t> hole(10 * 10, 0);
+    for (int y = 3; y <= 6; ++y)
+        for (int x = 3; x <= 6; ++x) hole[static_cast<std::size_t>(y) * 10 + x] = 1;
+    tool.SetMask(10, 10, hole);
+    CHECK(tool.SelectedPixels() == 16);
+
+    tool.AutofillBackground(*img);
+    bool noTransparentHole = true;
+    for (int y = 3; y <= 6; ++y)
+        for (int x = 3; x <= 6; ++x)
+            if (Alpha(img->GetPixel(Point{x, y})) != 255) noTransparentHole = false;
+    CHECK(noTransparentHole);   // no transparent hole left
+    // Hole pixels next to each side come out that side's colour (diffusion).
+    const Color nearRed = img->GetPixel(Point{3, 5});
+    const Color nearBlue = img->GetPixel(Point{6, 5});
+    CHECK(std::abs(Red(nearRed) - 200) + std::abs(Green(nearRed)) +
+              std::abs(Blue(nearRed)) <=
+          30);
+    CHECK(std::abs(Red(nearBlue)) + std::abs(Green(nearBlue)) +
+              std::abs(Blue(nearBlue) - 200) <=
+          30);
+    // The middle of the hole blends both sides instead of a hard step.
+    const Color middle = img->GetPixel(Point{5, 5});
+    CHECK(Red(middle) > 50 && Blue(middle) > 50);
+
+    // Feather: a 4x4 opaque red cutout over the same mask gets a soft edge
+    // (outer ring alpha 128, next ring 204, centre untouched).
+    Image content(Size{4, 4}, MakeColor(200, 0, 0, 255));
+    tool.FeatherCutout(content, 3, 3);
+    CHECK(Alpha(content.GetPixel(Point{0, 0})) == 128);
+    CHECK(Alpha(content.GetPixel(Point{1, 1})) == 204);
+
+    // A hole covering the whole image has no surrounding pixels: unchanged.
+    Image solid(Size{3, 3}, MakeColor(0, 200, 0, 255));
+    FillHoleDiffusion(solid, std::vector<std::uint8_t>(9, 1), 3, 3);
+    CHECK(solid.GetPixel(Point{1, 1}).argb == MakeColor(0, 200, 0, 255).argb);
+}
+
 static void TestLockedAspectStaysOnCanvas() {
     auto img = Image::Create(Size{60, 40});
     COperationStock stock;
@@ -1053,6 +1496,243 @@ static void TestLayerGeometryFill() {
     CHECK(!darkened);
 }
 
+static void TestAdvancedMode() {
+    // Docks exist only in Advanced mode; Easy keeps the Paint 11 shape.
+    CHECK(AdvancedLeftDockWidth(EditorMode::Easy) == 0);
+    CHECK(AdvancedRightDockWidth(EditorMode::Easy) == 0);
+    CHECK(!DockedPanelsVisible(EditorMode::Easy));
+    CHECK(AdvancedLeftDockWidth(EditorMode::Advanced) == kAdvancedLeftDockWidth);
+    CHECK(AdvancedRightDockWidth(EditorMode::Advanced) == kAdvancedRightDockWidth);
+    CHECK(AdvancedLeftDockWidth(EditorMode::Advanced) > 0);
+    CHECK(AdvancedRightDockWidth(EditorMode::Advanced) > 0);
+    CHECK(DockedPanelsVisible(EditorMode::Advanced));
+    // Only the Home tab's Tools group is hidden in Advanced mode — the
+    // ribbon itself (tabs, all other groups) is identical in both modes.
+    CHECK(RibbonToolsGroupVisible(EditorMode::Easy));
+    CHECK(!RibbonToolsGroupVisible(EditorMode::Advanced));
+    // Palette: 18 tools, each exactly once, all existing tool command ids.
+    const auto ids = AdvancedPaletteCommandIds();
+    CHECK(ids.size() == kAdvancedPaletteCount);
+    for (int id : ids) {
+        CHECK(id >= 800 && id <= 818);
+        CHECK(IsAdvancedPaletteCommand(id));
+        CHECK(AdvancedPaletteCommandAt(AdvancedPaletteIndexForCommand(id)) == id);
+    }
+    CHECK(AdvancedPaletteIndexForCommand(800) == 0);    // Select is first
+    CHECK(AdvancedPaletteIndexForCommand(818) >= 0);    // Magic Select included
+    CHECK(AdvancedPaletteIndexForCommand(999) == -1);
+    CHECK(AdvancedPaletteIndexForCommand(700) == -1);   // brush ids are not palette ids
+    CHECK(AdvancedPaletteCommandAt(-1) == -1);
+    CHECK(AdvancedPaletteCommandAt(static_cast<int>(kAdvancedPaletteCount)) == -1);
+    // Pan/scroll clamp used by the shell's ClampScroll (pan path itself is
+    // untouched: scrollbars, wheel and View-mode drag keep working).
+    CHECK(ClampScrollOffset(-5, 100) == 0);
+    CHECK(ClampScrollOffset(0, 100) == 0);
+    CHECK(ClampScrollOffset(40, 100) == 40);
+    CHECK(ClampScrollOffset(100, 100) == 100);
+    CHECK(ClampScrollOffset(250, 100) == 100);
+    CHECK(ClampScrollOffset(10, 0) == 0);
+}
+
+static void TestLayerBlendOpacity() {
+    using pr::LayerBlend;
+    // Blend names cover all six modes, in cycle order.
+    CHECK(std::string(LayerBlendName(LayerBlend::Normal)) == "Normal");
+    CHECK(std::string(LayerBlendName(LayerBlend::Multiply)) == "Multiply");
+    CHECK(std::string(LayerBlendName(LayerBlend::Screen)) == "Screen");
+    CHECK(std::string(LayerBlendName(LayerBlend::Overlay)) == "Overlay");
+    CHECK(std::string(LayerBlendName(LayerBlend::Darken)) == "Darken");
+    CHECK(std::string(LayerBlendName(LayerBlend::Lighten)) == "Lighten");
+    // Pure pixel blend: opacity 0 shows the destination, 100 the blend.
+    const std::uint32_t white = MakeColor(255, 255, 255, 255).argb;
+    const std::uint32_t red = MakeColor(255, 0, 0, 255).argb;
+    CHECK(BlendLayerPixel(white, red, LayerBlend::Normal, 0) == white);
+    CHECK(BlendLayerPixel(white, red, LayerBlend::Normal, 100) == red);
+    // 50% opaque red over white is pink (255, ~128, ~128).
+    const Color half = Color{BlendLayerPixel(white, red, LayerBlend::Normal, 50)};
+    CHECK(Red(half) == 255 && std::abs(Green(half) - 128) <= 2 && std::abs(Blue(half) - 128) <= 2);
+    // Multiply green over red is black; Screen red over green is yellow.
+    CHECK(BlendLayerPixel(red, MakeColor(0, 255, 0, 255).argb, LayerBlend::Multiply, 100) ==
+          MakeColor(0, 0, 0, 255).argb);
+    CHECK(BlendLayerPixel(red, MakeColor(0, 255, 0, 255).argb, LayerBlend::Screen, 100) ==
+          MakeColor(255, 255, 0, 255).argb);
+    CHECK(BlendLayerPixel(red, MakeColor(0, 255, 0, 255).argb, LayerBlend::Darken, 100) ==
+          MakeColor(0, 0, 0, 255).argb);
+    CHECK(BlendLayerPixel(red, MakeColor(0, 255, 0, 255).argb, LayerBlend::Lighten, 100) ==
+          MakeColor(255, 255, 0, 255).argb);
+    // Blending against transparency is just the (opacity-scaled) source.
+    CHECK(BlendLayerPixel(0u, red, LayerBlend::Multiply, 100) == red);
+    CHECK(BlendLayerPixel(0u, red, LayerBlend::Multiply, 50) ==
+          MakeColor(255, 0, 0, 127).argb);
+
+    // Document-level: two layers, blend + opacity flow into the composite.
+    auto live = pr::Image::Create(pr::Size{2, 2}, pr::MakeColor(255, 255, 255, 255));
+    LayerDoc doc;
+    CHECK(doc.Blend(0) == LayerBlend::Normal && doc.Opacity(0) == 100);
+    doc.Add(live);  // transparent layer 2 above, active
+    live->FillRect(Rect{0, 0, 2, 2}, pr::MakeColor(255, 0, 0, 255));
+    doc.SetOpacity(1, 50);
+    auto flat = doc.Composite(*live);
+    const Color c = flat->GetPixel(pr::Point{0, 0});
+    CHECK(Red(c) == 255 && std::abs(Green(c) - 128) <= 2 && std::abs(Blue(c) - 128) <= 2);
+    doc.SetOpacity(1, 0);
+    flat = doc.Composite(*live);
+    CHECK(flat->GetPixel(pr::Point{0, 0}).argb == white);  // fully transparent layer
+    doc.SetOpacity(1, 100);
+    doc.SetBlend(1, LayerBlend::Multiply);
+    // Multiply red over white is red; over a blue base it is black.
+    doc.Select(0, live);
+    live->FillRect(Rect{0, 0, 2, 2}, pr::MakeColor(0, 0, 255, 255));
+    doc.Select(1, live);
+    flat = doc.Composite(*live);
+    CHECK(flat->GetPixel(pr::Point{0, 0}).argb == MakeColor(0, 0, 0, 255).argb);
+    // Opacity clamps; blend/opacity changes invalidate the composite cache.
+    const auto sigBefore = doc.Signature(*live);
+    doc.SetOpacity(1, 150);
+    CHECK(doc.Opacity(1) == 100);
+    doc.SetOpacity(1, -20);
+    CHECK(doc.Opacity(1) == 0);
+    CHECK(doc.Signature(*live) != sigBefore);
+    doc.SetOpacity(1, 100);
+    doc.SetBlend(1, LayerBlend::Screen);
+    CHECK(doc.Blend(1) == LayerBlend::Screen && doc.Signature(*live) != sigBefore);
+    // Duplicate copies blend/opacity; MergeDown honours them.
+    doc.Duplicate(live);
+    CHECK(doc.Count() == 3 && doc.Blend(2) == LayerBlend::Screen && doc.Opacity(2) == 100);
+    CHECK(doc.MergeDown(live) && doc.Count() == 2);
+    flat = doc.Composite(*live);
+    // Screen red over blue is magenta (255, 0, 255).
+    CHECK(flat->GetPixel(pr::Point{0, 0}).argb == MakeColor(255, 0, 255, 255).argb);
+    // SetAll round-trips blend/opacity; short lists default to Normal/100.
+    std::vector<std::unique_ptr<pr::Image>> images;
+    images.push_back(pr::Image::Create(pr::Size{1, 1}, pr::MakeColor(10, 20, 30, 255)));
+    images.push_back(pr::Image::Create(pr::Size{1, 1}, pr::MakeColor(40, 50, 60, 255)));
+    LayerDoc doc2;
+    doc2.SetAll(std::move(images), {"A", "B"}, {true, true}, 1, live,
+                {LayerBlend::Overlay}, {25});
+    CHECK(doc2.Blend(0) == LayerBlend::Overlay && doc2.Opacity(0) == 25);
+    CHECK(doc2.Blend(1) == LayerBlend::Normal && doc2.Opacity(1) == 100);
+}
+
+static void TestLayerProjectBlendRoundTrip() {
+    // .prproj v2 persists blend/opacity; a hand-built v1 file still loads
+    // as Normal / 100% (backwards compatibility for old projects).
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    std::error_code ec;
+    LayerStack stack(Size{2, 2});
+    auto base = Image::Create(Size{2, 2}, palette::Blue());
+    stack.InsertLayer(std::move(base), "Base");
+    auto top = Image::Create(Size{2, 2}, palette::Red());
+    stack.InsertLayer(std::move(top), "Top");
+    stack.Layers()[1].Metadata().blend = static_cast<int>(LayerBlend::Multiply);
+    stack.Layers()[1].Metadata().opacity = 50;
+    const std::string path = (dir / "pr_adv_blend.prproj").string();
+    CHECK(SaveProject(stack, path));
+    auto loaded = LoadProject(path);
+    CHECK(loaded != nullptr);
+    if (loaded) {
+        CHECK(loaded->Layers().size() == 2);
+        CHECK(loaded->Layers()[0].Metadata().blend == 0);
+        CHECK(loaded->Layers()[0].Metadata().opacity == 100);
+        CHECK(loaded->Layers()[1].Metadata().blend == static_cast<int>(LayerBlend::Multiply));
+        CHECK(loaded->Layers()[1].Metadata().opacity == 50);
+    }
+    std::filesystem::remove(path, ec);
+    // v1 file: same layout as TestProjectMalformed's validHeader, one layer.
+    std::vector<std::uint8_t> b{'P', 'R', 'P', 'R', 'O', 'J', '1', 0};
+    auto put32 = [](std::vector<std::uint8_t>& v, std::uint32_t x) {
+        for (int i = 0; i < 4; ++i) v.push_back(static_cast<std::uint8_t>((x >> (8 * i)) & 0xFFu));
+    };
+    put32(b, 1); put32(b, 1); put32(b, 0xFFFFFFFFu); b.push_back(1);
+    put32(b, 9600); put32(b, 9600); put32(b, 1);  // 1 layer
+    put32(b, 1); b.push_back('L'); b.push_back(1);  // name "L", visible
+    put32(b, 0xFF0000FFu);                          // one blue pixel, no blend bytes (v1)
+    const std::filesystem::path v1path = dir / "pr_adv_v1.prproj";
+    { std::ofstream out(v1path, std::ios::binary); out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size())); }
+    auto v1 = LoadProject(v1path);
+    CHECK(v1 != nullptr);
+    if (v1) {
+        CHECK(v1->Layers().size() == 1);
+        CHECK(v1->Layers()[0].Metadata().blend == 0);
+        CHECK(v1->Layers()[0].Metadata().opacity == 100);
+    }
+    std::filesystem::remove(v1path, ec);
+    // v2 file with an out-of-range blend is rejected, like any corrupt header.
+    std::vector<std::uint8_t> bad{'P', 'R', 'P', 'R', 'O', 'J', '2', 0};
+    put32(bad, 1); put32(bad, 1); put32(bad, 0xFFFFFFFFu); bad.push_back(1);
+    put32(bad, 9600); put32(bad, 9600); put32(bad, 1);
+    put32(bad, 1); bad.push_back('L'); bad.push_back(1);
+    put32(bad, 99); put32(bad, 50);  // blend 99: invalid
+    put32(bad, 0xFF0000FFu);
+    const std::filesystem::path badpath = dir / "pr_adv_badblend.prproj";
+    { std::ofstream out(badpath, std::ios::binary); out.write(reinterpret_cast<const char*>(bad.data()), static_cast<std::streamsize>(bad.size())); }
+    CHECK(LoadProject(badpath) == nullptr);
+    std::filesystem::remove(badpath, ec);
+}
+
+static void TestHistoryJump() {
+    // The history panel's click-to-jump is COperationStock::JumpTo: position
+    // is the number of edits the document is at (0 = untouched).
+    auto image = Image::Create(Size{4, 4}, palette::White());
+    COperationStock stock;
+    stock.Commit(MakeFillRectOperation(*image, Rect{0, 0, 2, 2}, palette::Red()));
+    stock.Commit(MakeFillRectOperation(*image, Rect{2, 0, 2, 2}, palette::Green()));
+    stock.Commit(MakeFillRectOperation(*image, Rect{0, 2, 2, 2}, palette::Blue()));
+    CHECK(stock.UndoCount() == 3 && stock.RedoCount() == 0);
+    CHECK(image->GetPixel(Point{0, 0}).argb == palette::Red().argb);
+    CHECK(image->GetPixel(Point{2, 0}).argb == palette::Green().argb);
+    CHECK(image->GetPixel(Point{0, 2}).argb == palette::Blue().argb);
+    CHECK(stock.JumpTo(*image, 1));  // back to after the first edit only
+    CHECK(stock.UndoCount() == 1 && stock.RedoCount() == 2);
+    CHECK(image->GetPixel(Point{0, 0}).argb == palette::Red().argb);
+    CHECK(image->GetPixel(Point{2, 0}).argb == palette::White().argb);
+    CHECK(image->GetPixel(Point{0, 2}).argb == palette::White().argb);
+    CHECK(stock.JumpTo(*image, 0));  // untouched document
+    CHECK(image->GetPixel(Point{0, 0}).argb == palette::White().argb);
+    CHECK(stock.JumpTo(*image, 3));  // forward again to the latest edit
+    CHECK(stock.UndoCount() == 3 && stock.RedoCount() == 0);
+    CHECK(image->GetPixel(Point{0, 2}).argb == palette::Blue().argb);
+    CHECK(!stock.JumpTo(*image, 4));  // out of range: no change
+    CHECK(stock.UndoCount() == 3);
+    CHECK(!stock.JumpTo(*image, 99));
+}
+
+static void TestSelectAndPanPreserved() {
+    // What Advanced mode must NOT change: the Select tool drags a rectangle
+    // (fast, direct, no dialog) and panning is a clamped scroll offset.
+    // These are the behaviours the user values most; the dock layout only
+    // moves where the canvas sits, never how selection/pan work.
+    auto image = Image::Create(Size{20, 20});
+    COperationStock stock;
+    CAttributeStore attributes;
+    ToolContext context{*image, stock, attributes, palette::Red(), palette::White()};
+    auto select = CreatePaintTool(context, PaintToolKind::Selection);
+    select->OnStylusDown(Point{3, 4});
+    select->OnStylusMove(Point{11, 9});
+    select->OnStylusUp(Point{11, 9});
+    const Rect r = select->SelectionRect();
+    CHECK(r.x == 3 && r.y == 4 && r.w == 8 && r.h == 5);
+    CHECK(select->SelectionRects().size() == 1);
+    // Dragging backwards normalises to the same rectangle.
+    select->OnStylusDown(Point{11, 9});
+    select->OnStylusMove(Point{3, 4});
+    select->OnStylusUp(Point{3, 4});
+    const Rect r2 = select->SelectionRect();
+    CHECK(r2.x == 3 && r2.y == 4 && r2.w == 8 && r2.h == 5);
+    // A click without a drag is not a selection (no accidental lift).
+    select->OnStylusDown(Point{5, 5});
+    select->OnStylusUp(Point{5, 5});
+    CHECK(select->SelectionRect().w == 0 && select->SelectionRect().h == 0);
+    // The palette (the Advanced-mode home for tools) contains Select and
+    // the Magnifier, so both stay one click away in Advanced mode.
+    CHECK(IsAdvancedPaletteCommand(800));  // Select
+    CHECK(IsAdvancedPaletteCommand(805));  // Magnifier / zoom (pan while zoomed)
+    // Pan bounds: a zoomed canvas can scroll, but never past its edges.
+    CHECK(ClampScrollOffset(0, 400) == 0);
+    CHECK(ClampScrollOffset(399, 400) == 399);
+    CHECK(ClampScrollOffset(401, 400) == 400);
+}
+
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -1070,6 +1750,8 @@ int main() {
     TestTools();
     TestCodec();
     TestProjectAndClipboard();
+    TestProjectMalformed();
+    TestPaintImportDetect();
     TestShapes();
     TestFidelityTools();
     TestShapeBrushStyles();
@@ -1078,7 +1760,12 @@ int main() {
     TestMoreImageEffects();
     TestEditRecipe();
     TestFeatureRegistry();
+    TestTheme();
     TestMagicSelect();
+    TestMagicSelectRect();
+    TestMagicSelectRefine();
+    TestMagicSelectEdge();
+    TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();
     TestLayerGeometryFill();
     TestSprayAndPixelPen();
@@ -1086,6 +1773,11 @@ int main() {
     TestJpegMetadataKeep();
     TestLayerDoc();
     TestStampsAndTextures();
+    TestAdvancedMode();
+    TestLayerBlendOpacity();
+    TestLayerProjectBlendRoundTrip();
+    TestHistoryJump();
+    TestSelectAndPanPreserved();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

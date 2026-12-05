@@ -14,14 +14,24 @@
 
 namespace pr {
 
-enum class EditorMode { Standard = 0, Advanced = 1 };
+enum class EditorMode { Easy = 0, Advanced = 1 };
+
+// mode.txt persistence: mode is one char, 'A' advanced / 'S' easy. Any other
+// char loads as Easy, so old files and unknown values stay in Easy mode.
+inline char EncodeModeChar(EditorMode mode) { return mode == EditorMode::Advanced ? 'A' : 'S'; }
+inline EditorMode DecodeModeChar(char c) { return c == 'A' ? EditorMode::Advanced : EditorMode::Easy; }
+// Legacy string form: "Standard" was the old name for Easy; accept it on load.
+inline EditorMode DecodeModeName(const std::string& name) {
+    if (name == "Advanced") return EditorMode::Advanced;
+    return EditorMode::Easy;  // "Easy", legacy "Standard", or anything else
+}
 
 struct Feature {
     int id = 0;                          // command id
     std::wstring name;                   // menu text (with & mnemonic)
     std::wstring tooltip;
     std::wstring category;               // submenu group
-    EditorMode minMode = EditorMode::Standard;   // visible from this mode up
+    EditorMode minMode = EditorMode::Easy;   // visible from this mode up
     std::function<void(Image&)> apply;   // whole-image pixel operation
 };
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 
 namespace pr {
 
@@ -706,30 +707,118 @@ void Image::OilPaint(int radius) {
 
 int Image::RemoveBackground(int tolerance) {
     if (size_.w <= 0 || size_.h <= 0) return 0;
-    const Color key = GetPixel(Point{0, 0});
+    // Key = the most common border colour. The old code keyed on the top-left pixel alone,
+    // so a subject that touches one corner (or a stray speck there) hijacked the whole
+    // removal. Ties resolve to the first colour seen scanning from the top-left, so a
+    // uniform border still keys exactly as before.
+    std::map<std::uint32_t, int> borderCount;
+    auto countBorder = [&](int x, int y) {
+        ++borderCount[pixels_[static_cast<std::size_t>(y) * size_.w + x]];
+    };
+    for (int x = 0; x < size_.w; ++x) { countBorder(x, 0); countBorder(x, size_.h - 1); }
+    for (int y = 1; y < size_.h - 1; ++y) { countBorder(0, y); countBorder(size_.w - 1, y); }
+    std::uint32_t keyArgb = pixels_[0];
+    int keyVotes = -1;
+    auto voteBorder = [&](int x, int y) {
+        const std::uint32_t argb = pixels_[static_cast<std::size_t>(y) * size_.w + x];
+        const int votes = borderCount[argb];
+        if (votes > keyVotes) { keyVotes = votes; keyArgb = argb; }
+    };
+    for (int x = 0; x < size_.w; ++x) { voteBorder(x, 0); voteBorder(x, size_.h - 1); }
+    for (int y = 1; y < size_.h - 1; ++y) { voteBorder(0, y); voteBorder(size_.w - 1, y); }
+    const Color key{keyArgb};
     auto dist = [&](Color a) {
         return std::abs(static_cast<int>(Red(a)) - Red(key)) + std::abs(static_cast<int>(Green(a)) - Green(key)) +
                std::abs(static_cast<int>(Blue(a)) - Blue(key));
     };
-    std::vector<std::uint8_t> seen(static_cast<std::size_t>(size_.w) * size_.h, 0);
+    std::vector<std::uint8_t> kept(static_cast<std::size_t>(size_.w) * size_.h, 1);
     std::vector<Point> stack;
     auto push = [&](int x, int y) {
         if (x < 0 || y < 0 || x >= size_.w || y >= size_.h) return;
         const std::size_t i = static_cast<std::size_t>(y) * size_.w + x;
-        if (seen[i]) return;
+        if (!kept[i]) return;
         if (dist(Color{pixels_[i]}) > tolerance) return;
-        seen[i] = 1;
+        kept[i] = 0;
         stack.push_back(Point{x, y});
     };
     for (int x = 0; x < size_.w; ++x) { push(x, 0); push(x, size_.h - 1); }
     for (int y = 0; y < size_.h; ++y) { push(0, y); push(size_.w - 1, y); }
-    int cleared = 0;
     while (!stack.empty()) {
         const Point p = stack.back();
         stack.pop_back();
-        pixels_[static_cast<std::size_t>(p.y) * size_.w + p.x] = MakeColor(0, 0, 0, 0).argb;
-        ++cleared;
         push(p.x + 1, p.y); push(p.x - 1, p.y); push(p.x, p.y + 1); push(p.x, p.y - 1);
+    }
+    // Edge-aware trim: a flood stops where the colour distance first exceeds the tolerance,
+    // which on a soft (anti-aliased or shadowed) edge lands part-way up the ramp and leaves a
+    // light fringe clinging to the subject. For each kept pixel on the cut boundary, compare
+    // its distance to the key against its distance to the subject colour sampled 2 px inward
+    // along the boundary normal: if it looks more like background than subject, clear it.
+    // The cut therefore settles at the colour midpoint of the ramp instead of at the
+    // tolerance crossing. Bounded to a few passes so a long shallow gradient cannot march
+    // the cut across the whole image (at most kTrimPasses px past the flood boundary).
+    // Note: Magic Select's RefineMaskEdges (shrink-only Sobel snap) is deliberately NOT used
+    // here: a flood boundary always straddles the colour transition, so its pixels already
+    // carry a strong gradient and the weak-gradient precondition of that snap never fires.
+    constexpr int kTrimPasses = 4;
+    const Point dirs[4] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (int pass = 0; pass < kTrimPasses; ++pass) {
+        std::vector<std::uint8_t> next = kept;
+        bool trimmed = false;
+        for (int y = 0; y < size_.h; ++y) {
+            for (int x = 0; x < size_.w; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * size_.w + x;
+                if (!kept[i]) continue;
+                for (const Point& d : dirs) {
+                    const int ox = x + d.x, oy = y + d.y;
+                    if (ox < 0 || oy < 0 || ox >= size_.w || oy >= size_.h) continue;
+                    if (kept[static_cast<std::size_t>(oy) * size_.w + ox]) continue;
+                    // Outside direction is d; sample the subject 2 px inward.
+                    const int ix = x - d.x * 2, iy = y - d.y * 2;
+                    Color inward{0};
+                    bool haveInward = false;
+                    if (ix >= 0 && iy >= 0 && ix < size_.w && iy < size_.h &&
+                        kept[static_cast<std::size_t>(iy) * size_.w + ix]) {
+                        inward = Color{pixels_[static_cast<std::size_t>(iy) * size_.w + ix]};
+                        haveInward = true;
+                    } else {
+                        // No kept pixel 2 px in (thin feature): fall back to the mean of
+                        // the kept 4-neighbours; if there is none, leave the pixel alone.
+                        int n = 0, sr = 0, sg = 0, sb = 0;
+                        for (const Point& ndir : dirs) {
+                            const int nx = x + ndir.x, ny = y + ndir.y;
+                            if (nx < 0 || ny < 0 || nx >= size_.w || ny >= size_.h) continue;
+                            if (!kept[static_cast<std::size_t>(ny) * size_.w + nx]) continue;
+                            const Color c{pixels_[static_cast<std::size_t>(ny) * size_.w + nx]};
+                            sr += Red(c); sg += Green(c); sb += Blue(c); ++n;
+                        }
+                        if (n > 0) {
+                            inward = MakeColor(static_cast<std::uint8_t>(sr / n), static_cast<std::uint8_t>(sg / n),
+                                             static_cast<std::uint8_t>(sb / n), 255);
+                            haveInward = true;
+                        }
+                    }
+                    if (!haveInward) continue;
+                    const Color here{pixels_[i]};
+                    const int toKey = dist(here);
+                    const int toSubject = std::abs(static_cast<int>(Red(here)) - Red(inward)) +
+                                          std::abs(static_cast<int>(Green(here)) - Green(inward)) +
+                                          std::abs(static_cast<int>(Blue(here)) - Blue(inward));
+                    if (toKey < toSubject) {
+                        next[i] = 0;
+                        trimmed = true;
+                    }
+                    break;  // one outside direction decides the pixel
+                }
+            }
+        }
+        kept = std::move(next);
+        if (!trimmed) break;
+    }
+    int cleared = 0;
+    for (std::size_t i = 0; i < pixels_.size(); ++i) {
+        if (kept[i]) continue;
+        if (Alpha(Color{pixels_[i]}) != 0) ++cleared;
+        pixels_[i] = MakeColor(0, 0, 0, 0).argb;
     }
     if (cleared > 0) { touch(); RecomputeAlphaFlag(); }
     return cleared;
