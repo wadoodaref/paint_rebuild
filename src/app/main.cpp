@@ -1647,13 +1647,18 @@ RECT ImageTabRect() { return TabRect(2); }
 RECT ViewTabRect() { return TabRect(3); }
 RECT TextTabRect() { return TabRect(4); }
 RECT EditTabRect() { return TabRect(5); }
+// Flat tab strips sit a shade darker than the ribbon in both themes.
+static COLORREF TabStripColor() {
+    return ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? RGB(22, 22, 22) : RGB(237, 237, 237);
+}
+
 void DrawRibbonTabs(HDC hdc) {
     RECT client{};
     GetClientRect(g.hwnd, &client);
     // Tab strip: a flat bar a shade darker than the ribbon (like PDF-XChange) so the raised
     // active tab stands out and every other tab has a visible hover box.
     {
-        HBRUSH sb = CreateSolidBrush(RGB(237, 237, 237));
+        HBRUSH sb = CreateSolidBrush(TabStripColor());
         RECT sr{0, 0, client.right, kRibbonChromeHeight};
         FillRect(hdc, &sr, sb);
         DeleteObject(sb);
@@ -3287,7 +3292,7 @@ void DrawDocTabs(HDC hdc) {
     // Flat strip a shade darker than the ribbon (same idea as the ribbon tab bar); the raised
     // active tab merges into the workspace below.
     {
-        HBRUSH sb = CreateSolidBrush(RGB(237, 237, 237));
+        HBRUSH sb = CreateSolidBrush(TabStripColor());
         RECT sr{0, top, client.right, top + kDocTabHeight};
         FillRect(hdc, &sr, sb);
         DeleteObject(sb);

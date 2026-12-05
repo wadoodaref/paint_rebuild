@@ -2574,3 +2574,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - **Verification on Windows (MSVC 2022 BuildTools):** `build.ps1` clean, 0 warnings, 0 errors (handoff P3 build part); `pr_selftest.exe`: 549 checks, 0 FAIL (the Advanced-mode figure).
 - **Not verified:** click-test of the dark theme, Magic Select, stickers and the Advanced-mode docks; `pr_sticker_test.exe`; measured Paint 11 theme values (P2); `.paint` import needs sample files (P1).
 - **Commit:** see `git log`.
+
+## Session 191 – Muse Phase 1 / Advanced mode tried on Windows; dark-theme tab strips fixed
+- Pulled the merged main (Muse Phase 1 + Advanced mode): build clean, selftest 549 checks / 0 FAIL.
+- Tried in the real app: Dark theme toggle (ribbon, panels, status bar, Select panel with the new Refine / Fill-background rows), Advanced mode docks (tools palette, Layers, History, Effects) – all render and follow the theme.
+- Bug fixed: in the dark theme the ribbon tab strip and the document-tab strip stayed light grey, so the File / Image / View / Text / Edit labels were nearly invisible. Both strips now use a theme-aware colour (`TabStripColor()`).
+- Still untried by hand: Magic Select rectangle drag / edge refine / autofill, the 32-sticker grid with opacity, 14 textures, the new RemoveBackground. A few tool icons are dim on the dark background (cosmetic, not changed).
+- Portable rebuilt.
