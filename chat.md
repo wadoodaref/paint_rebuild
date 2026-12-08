@@ -2621,3 +2621,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - `MagicSelectTool::AutofillBackground` grows the hole by 3 px before diffusing, so the fill starts from real background instead of the object's anti-aliased edge.
 - Test fix: the "middle blends" probe is the first column right of the colour edge (x=15), as in the old 10x10 layout; it had been left at x=14.
 - Verification: MSVC build; pr_selftest 616 / 0 FAIL. Not verified: by eye on a real photo.
+
+## Session 198 – 2026-12-09 – eraser is see-through on upper layers
+- Closes Session 192's open item. The eraser painted Color 2 on every layer, hiding the layers below.
+- `ToolContext::eraseToClear` (set at stroke start from `HoleColor()`, so layer switches cannot leave it stale): on upper layers and on a transparent canvas the eraser lowers alpha; on the bottom layer it still paints Color 2.
+- Verification: MSVC build; pr_selftest 620 / 0 FAIL (new TestEraserToClear). Not verified: by hand in the running app (planned with the A2 tests).

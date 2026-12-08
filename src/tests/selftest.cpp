@@ -1385,6 +1385,26 @@ static void TestMagicSelectEdge() {
     CHECK(allStrong);   // every boundary pixel sits on a strong edge
 }
 
+static void TestEraserToClear() {
+    auto img = Image::Create(Size{20, 20}, MakeColor(200, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    auto eraser = CreatePaintTool(ctx, PaintToolKind::Eraser, false);
+    eraser->SetThickness(5);
+    eraser->OnStylusDown(Point{5, 5});
+    eraser->OnStylusUp(Point{5, 5});
+    CHECK(Green(img->GetPixel(Point{5, 5})) == 255);          // bottom layer: Color 2
+    ctx.eraseToClear = true;
+    eraser->OnStylusDown(Point{14, 14});
+    eraser->OnStylusUp(Point{14, 14});
+    CHECK(Alpha(img->GetPixel(Point{14, 14})) == 0);          // upper layer: see-through
+    CHECK(Alpha(img->GetPixel(Point{10, 10})) == 255);
+    stock.Undo(*img);
+    CHECK(Alpha(img->GetPixel(Point{14, 14})) == 255 && Red(img->GetPixel(Point{14, 14})) == 200);
+}
+
 static void TestMagicSelectAutofill() {
     // 30x30: red left half, blue right half. A 4x4 hole straddles the edge (the fill grows it by 3 px).
     auto img = Image::Create(Size{30, 30}, MakeColor(200, 0, 0, 255));
@@ -1873,6 +1893,7 @@ int main() {
     TestMagicSelectRect();
     TestMagicSelectRefine();
     TestMagicSelectEdge();
+    TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();
     TestLayerGeometryFill();

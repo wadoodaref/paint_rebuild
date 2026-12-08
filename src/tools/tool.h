@@ -55,6 +55,7 @@ struct ToolContext {
     CAttributeStore& attributes;
     Color foreground = palette::Black();
     Color background = palette::White();
+    bool eraseToClear = false;   // eraser makes pixels see-through (upper layer, transparent canvas)
     std::shared_ptr<const Image> stamp;   // picture stamp / texture tile used by PictureStamp, TextureBrush
     std::shared_ptr<const Image> fillTexture;   // when set, the Fill tool repeats this tile instead of the colour
 

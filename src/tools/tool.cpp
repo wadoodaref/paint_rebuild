@@ -116,6 +116,17 @@ void CStrokeTool::Stamp(const Point& p) {
                                     std::max(1, radius + 1);
                 alpha *= (1.0 - 0.35 * dist);
             }
+            if (useBackground_ && context_.eraseToClear) {
+                if (pt.x < 0 || pt.y < 0 || pt.x >= context_.image.width() ||
+                    pt.y >= context_.image.height())
+                    continue;
+                const Color dst = context_.image.GetPixel(pt);
+                const double keep = 1.0 - std::max(0.0, std::min(1.0, alpha));
+                const int a = static_cast<int>(std::lround(Alpha(dst) * keep));
+                context_.image.SetPixel(pt, a == 0 ? MakeColor(0, 0, 0, 0)
+                                                   : WithAlpha(dst, static_cast<std::uint8_t>(a)));
+                continue;
+            }
             BlendPixel(context_.image, pt, c, alpha);
         }
     }

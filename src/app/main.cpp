@@ -6393,6 +6393,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                                                    : MagicSelectTool::Mode::Replace);
                 }
             }
+            if (g.context) g.context->eraseToClear = Alpha(HoleColor()) == 0;
             if (g.tool) { g.tool->SetViewScale(g.zoom.factor); g.tool->OnStylusDown(p); }
             if (g.toolKind == PaintToolKind::Zoom) {
                 g.zoom = g.zoom >= 8 ? pr::Zoom(1) : pr::ZoomedIn(g.zoom);
