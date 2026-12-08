@@ -127,9 +127,9 @@ struct MenuIconItem {
 static const MenuIconItem kMenuCut{"office_cut.png", L"Cut\tCtrl+X"};
 static const MenuIconItem kMenuCopy{"office_copy.png", L"Copy\tCtrl+C"};
 static const MenuIconItem kMenuPaste{"office_paste.png", L"Paste\tCtrl+V"};
-static const MenuIconItem kMenuFlipH{"ms_flip_h.png", L"Flip horizontal"};
+static const MenuIconItem kMenuFlipH{"flip.png", L"Flip horizontal"};
 static const MenuIconItem kMenuFlipV{"ms_flip_v.png", L"Flip vertical"};
-static const MenuIconItem kMenuRotRight{"ms_rotate.png", L"Rotate right 90\u00B0"};
+static const MenuIconItem kMenuRotRight{"rotate.png", L"Rotate right 90\u00B0"};
 static const MenuIconItem kMenuRotLeft{"ms_rotate_x.png", L"Rotate left 90\u00B0"};
 static const MenuIconItem kMenuRot180{"ms_rotate_y.png", L"Rotate 180\u00B0"};
 static const MenuIconItem kMenuRotCustom{"resize.png", L"Custom rotate..."};
@@ -241,6 +241,7 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
 void RebuildToolAfterLayerChange();
 bool HasActiveSelection();
 bool SelectionIsInverted();
+bool PaletteColor(int index, Color& out);
 void SetSelectionRect(const Rect& rect);
 
 HWND g_textEdit = nullptr;
@@ -353,6 +354,39 @@ void ComposeFloat(Point at) {
 
 // Lifts the selected pixels off the canvas (leaving Color 2 behind) so they can be moved,
 // turned or flipped. Nothing visible changes until the float is first altered.
+bool LiftSelection(const Rect& sel);
+
+// What a cut, delete or move leaves behind: see-through on a transparent canvas and on
+// layers above the bottom one, otherwise Color 2.
+Color HoleColor() {
+    return (g_transparentCanvas || (g_layers.Multi() && g_layers.Active() > 0)) ? MakeColor(0, 0, 0, 0)
+                                                                               : g.background;
+}
+
+// The selected pixels alone, following free-form, magic and inverted shapes. Pixels outside
+// the shape are see-through (white underneath, for programs that ignore transparency).
+// `bounds` receives their place on the canvas. Null when nothing is selected.
+std::unique_ptr<Image> SelectedPixels(Rect& bounds) {
+    if (!g.tool) return nullptr;
+    const bool inverted = g.tool->SelectionInverted();
+    const Rect canvas{0, 0, g.image->width(), g.image->height()};
+    const auto regions = g.tool->SelectionRects();
+    bounds = inverted ? canvas : Intersect(g.tool->SelectionRect(), canvas);
+    if (bounds.w <= 0 || bounds.h <= 0 || regions.empty()) return nullptr;
+    auto out = std::make_unique<Image>(Size{bounds.w, bounds.h}, MakeColor(255, 255, 255, 0));
+    const bool shaped = g.tool->HasMask();
+    for (int y = 0; y < bounds.h; ++y)
+        for (int x = 0; x < bounds.w; ++x) {
+            const Point p{bounds.x + x, bounds.y + y};
+            if (shaped && !g.tool->InSelection(p)) continue;
+            if (inverted && std::none_of(regions.begin(), regions.end(),
+                                         [&p](const Rect& r) { return Contains(r, p); })) continue;
+            out->SetPixel(Point{x, y}, g.image->GetPixel(p));
+        }
+    out->RefreshTransparency();
+    return out;
+}
+
 bool LiftSelection(const Rect& sel) {
     if (sel.w <= 0 || sel.h <= 0 || sel.x < 0 || sel.y < 0 ||
         sel.x + sel.w > g.image->width() || sel.y + sel.h > g.image->height()) return false;
@@ -366,7 +400,7 @@ bool LiftSelection(const Rect& sel) {
             const Point from{sel.x + sx, sel.y + sy};
             if (shaped && !g.tool->InSelection(from)) continue;
             g_selDrag.content->SetPixel(Point{sx, sy}, g.image->GetPixel(from));
-            g_selDrag.original->SetPixel(from, g.background);
+            g_selDrag.original->SetPixel(from, HoleColor());
         }
     g_selDrag.content->RefreshTransparency();
     if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()); ms && ms->Autofill()) {
@@ -1333,8 +1367,8 @@ CommandLayout BuildCommandLayout() {
     // Image group
     const int imgLeft = x;
     addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "crop.png", false, false, hasSel);
-    addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
-    addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
+    addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
+    addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
     addBtn(x + 152, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
     x += 214;
     L.groups.push_back({L"Image", imgLeft, x});
@@ -1351,7 +1385,7 @@ CommandLayout BuildCommandLayout() {
     addBtn(tx[2], top + 4, 34, 34, 810, nullptr, "text.png", g.toolKind == PaintToolKind::Text);
     addBtn(tx[0], top + 42, 34, 34, 802, nullptr, "eraser.png", g.toolKind == PaintToolKind::Eraser);
     addBtn(tx[1], top + 42, 34, 34, 804, nullptr, "picker.png", g.toolKind == PaintToolKind::PickColor);
-    addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "ms_zoom.png", g.toolKind == PaintToolKind::Zoom);
+    addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "zoom.png", g.toolKind == PaintToolKind::Zoom);
     x += 118;
     L.groups.push_back({L"Tools", toolsLeft, x});
     x += 6;
@@ -1362,8 +1396,8 @@ CommandLayout BuildCommandLayout() {
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
         addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "crop.png", false, false, hasSel);
-        addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "ms_rotate.png", false, true);
-        addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "ms_flip_h.png", false, true);
+        addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
+        addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
         addBtn(x + 166, top + 4, 68, 72, 405, L"Resize", "resize.png");
         addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "invert.png");
         addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "properties.png");
@@ -1379,10 +1413,10 @@ CommandLayout BuildCommandLayout() {
     if (tab == 2) {
         // View tab: zoom, grid/rulers, window modes and print preview.
         const int viewLeft = x;
-        addBtn(x + 4, top + 4, 66, 34, 300, L"100%", "ppt_zoom.png");
-        addBtn(x + 4, top + 42, 66, 34, 301, L"200%", "ppt_zoom.png");
-        addBtn(x + 74, top + 4, 66, 34, 302, L"400%", "ppt_zoom.png");
-        addBtn(x + 74, top + 42, 66, 34, 303, L"800%", "ppt_zoom.png");
+        addBtn(x + 4, top + 4, 66, 34, 300, L"100%", "zoom.png");
+        addBtn(x + 4, top + 42, 66, 34, 301, L"200%", "zoom.png");
+        addBtn(x + 74, top + 4, 66, 34, 302, L"400%", "zoom.png");
+        addBtn(x + 74, top + 42, 66, 34, 303, L"800%", "zoom.png");
         addBtn(x + 144, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
         addBtn(x + 144, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
         addBtn(x + 222, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
@@ -1564,16 +1598,16 @@ CommandLayout BuildCommandLayout() {
 
     // Colors group
     const int colorsLeft = x;
-    L.color1 = RECT{x + 4, top + 4, x + 50, top + 76};
-    L.color2 = RECT{x + 54, top + 4, x + 100, top + 76};
-    for (int i = 0; i < 20; ++i) {
+    L.color1 = RECT{x + 4, top + 2, x + 48, top + 44};
+    L.color2 = RECT{x + 8, top + 45, x + 44, top + 79};
+    for (int i = 0; i < 30; ++i) {   // two rows of standard colours, one of custom colours
         const int col = i % 10;
         const int row = i / 10;
-        L.palette.push_back(RECT{x + 108 + col * 22, top + 12 + row * 28,
-                                 x + 108 + col * 22 + 20, top + 12 + row * 28 + 20});
+        L.palette.push_back(RECT{x + 56 + col * 23, top + 7 + row * 24,
+                                 x + 56 + col * 23 + 19, top + 7 + row * 24 + 19});
     }
-    L.editColors = RECT{x + 326, top + 4, x + 380, top + 76};
-    x += 386;
+    L.editColors = RECT{x + 290, top + 20, x + 334, top + 62};
+    x += 340;
     L.groups.push_back({L"Colors", colorsLeft, x});
 
     // UI size scale: grow every rect around the layout origin (x=8, y=top).
@@ -1790,37 +1824,25 @@ void DrawCommandBar(HDC hdc) {
         DrawIconAtSize(hdc, sb.icon, sb.rect.left + 2, sb.rect.top + 2, ScaledIconSize(18));
     }
 
-    // Color 1 / Color 2 selectable swatch buttons (Paint 11 style)
-    auto drawActiveColorBtn = [&](const RECT& r, Color c, bool active, bool hovered, const wchar_t* lbl) {
-        COLORREF cbg = active ? ui_theme::ActiveTokens().kBtnChecked
-                              : (hovered ? ui_theme::ActiveTokens().kBtnHover : ui_theme::ActiveTokens().kSurface);
-        COLORREF cbd = active ? ui_theme::ActiveTokens().kBtnCheckedBorder
-                              : (hovered ? ui_theme::ActiveTokens().kDivider : cbg);
-        HBRUSH br = CreateSolidBrush(cbg);
-        HPEN pen = CreatePen(PS_SOLID, 1, cbd);
-        HGDIOBJ op = SelectObject(hdc, pen);
-        HGDIOBJ ob = SelectObject(hdc, br);
-        RoundRect(hdc, r.left, r.top, r.right, r.bottom, 6, 6);
-        SelectObject(hdc, ob);
-        SelectObject(hdc, op);
-        DeleteObject(pen);
-        DeleteObject(br);
-
+    // Color 1 / Color 2 as in Paint 11: a large circle above a smaller one, ringed when active.
+    auto drawActiveColorBtn = [&](const RECT& r, Color c, int radius, bool active, bool hovered) {
         const int cx = (r.left + r.right) / 2;
-        const int cy = r.top + ui_theme::Px(24);
-        const int rad = std::min(ui_theme::Px(13), static_cast<int>(r.right - r.left) / 2 - 2);
+        const int cy = (r.top + r.bottom) / 2;
+        const int rad = std::min(ui_theme::Px(radius), static_cast<int>(r.bottom - r.top) / 2 - 3);
+        if (active || hovered) {
+            const int ring = rad + ui_theme::Px(3);
+            AaEllipse(hdc, cx - ring, cy - ring, cx + ring, cy + ring, CLR_NONE,
+                      active ? ui_theme::ActiveTokens().kSliderFill : ui_theme::ActiveTokens().kDisabledText,
+                      active ? 2.0f : 1.0f);
+        }
         AaEllipse(hdc, cx - rad, cy - rad, cx + rad, cy + rad, RGB(Red(c), Green(c), Blue(c)),
                   ui_theme::ActiveTokens().kDisabledText, 1.0f);
-
-        const RECT lr{r.left + 1, r.top + ui_theme::Px(44), r.right - 1, r.bottom - ui_theme::Px(4)};
-        SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
-        DrawFittedLabel(hdc, lbl, lr, DT_CENTER | DT_VCENTER);
     };
-    drawActiveColorBtn(L.color1, g.foreground, g_activeColorSlot == 1, g_hoverColor1, L"Color 1");
-    drawActiveColorBtn(L.color2, g.background, g_activeColorSlot == 2, g_hoverColor2, L"Color 2");
+    drawActiveColorBtn(L.color1, g.foreground, 16, g_activeColorSlot == 1, g_hoverColor1);
+    drawActiveColorBtn(L.color2, g.background, 13, g_activeColorSlot == 2, g_hoverColor2);
 
     const Color activeCol = (g_activeColorSlot == 1) ? g.foreground : g.background;
-    for (int i = 0; i < 20 && i < static_cast<int>(L.palette.size()); ++i) {
+    for (int i = 0; i < static_cast<int>(L.palette.size()); ++i) {
         const RECT r = L.palette[i];
         // Build a square bounding box from the centre so the swatch is a true
         // circle even after the command bar is scaled to a narrow window.
@@ -1829,7 +1851,12 @@ void DrawCommandBar(HDC hdc) {
         const int d = std::min(r.right - r.left, r.bottom - r.top);
         if (d < 8) continue;
         const RECT circle{cx - d / 2, cy - d / 2, cx - d / 2 + d, cy - d / 2 + d};
-        Color c = palette::Paint11Colors[i];
+        Color c{};
+        if (!PaletteColor(i, c)) {   // third row: a custom slot nobody has filled yet
+            AaEllipse(hdc, circle.left, circle.top, circle.right, circle.bottom,
+                      CLR_NONE, ui_theme::ActiveTokens().kDisabledText, 1.0f);
+            continue;
+        }
         const bool match = (Red(c) == Red(activeCol) && Green(c) == Green(activeCol) &&
                             Blue(c) == Blue(activeCol));
         const bool hov = (g_hoverPaletteIdx == i);
@@ -1842,7 +1869,10 @@ void DrawCommandBar(HDC hdc) {
         AaEllipse(hdc, circle.left, circle.top, circle.right, circle.bottom,
                   RGB(Red(c), Green(c), Blue(c)), ui_theme::ActiveTokens().kSwatchOutline, 1.0f);
     }
-    DrawCmdBtn(hdc, L.editColors, "ms_palette.png", L"Edit", false, g_hoverEditColors, false);
+    DrawCmdBtn(hdc, L.editColors, nullptr, nullptr, false, g_hoverEditColors, false);
+    const int wheel = std::min(static_cast<int>(L.editColors.right - L.editColors.left), ui_theme::Px(36));
+    DrawIconAtSize(hdc, "colors_edit.png", (L.editColors.left + L.editColors.right - wheel) / 2,
+                   (L.editColors.top + L.editColors.bottom - wheel) / 2, wheel);
     SelectObject(hdc, oldFont);
 }
 
@@ -2361,7 +2391,7 @@ static const char* PanelIconForId(UINT id) {
         case 208: case 400: return "invert.png";
         case 801: return "freeform.png";
         case 818: return "magic.png";
-        case 300: case 301: case 302: case 303: return "ms_zoom.png";
+        case 300: case 301: case 302: case 303: return "zoom.png";
         case 304: return "grid.png";
         case 307: return "ruler.png";
         case 308: return "ribbon.png";
@@ -2371,9 +2401,9 @@ static const char* PanelIconForId(UINT id) {
         case 312: return "statusbar.png";
         case 313: return "transparent.png";
         case 319: return "ms_size.png";
-        case 401: return "ms_flip_h.png";
+        case 401: return "flip.png";
         case 402: return "ms_flip_v.png";
-        case 403: case 406: return "ms_rotate.png";
+        case 403: case 406: return "rotate.png";
         case 404: case 500: return "properties.png";
         case 405: return "resize.png";
         case 407: return "crop.png";
@@ -2456,9 +2486,10 @@ bool HandleCommandBarClick(int x, int y, bool rightButton) {
         InvalidateRect(g.hwnd, nullptr, FALSE);
         return true;
     }
-    for (int i = 0; i < static_cast<int>(L.palette.size()) && i < 20; ++i) {
+    for (int i = 0; i < static_cast<int>(L.palette.size()); ++i) {
         if (HitRect(L.palette[i], x, y)) {
-            Color c = palette::Paint11Colors[i];
+            Color c{};
+            if (!PaletteColor(i, c)) return true;
             if (rightButton || g_activeColorSlot == 2) g.background = c;
             else g.foreground = c;
             RebuildTool();
@@ -3495,7 +3526,7 @@ static const char* ToolPaletteIcon(int commandId) {
         case 802: return "eraser.png";
         case 803: return "fill.png";
         case 804: return "picker.png";
-        case 805: return "ms_zoom.png";
+        case 805: return "zoom.png";
         case 806: return "pencil.png";
         case 807: return "brush.png";
         case 808: return "airbrush.png";
@@ -3863,6 +3894,7 @@ static bool HandleAdvancedDocksClick(int x, int y) {
             const int idx = G.historyFirst + i;
             if (idx >= static_cast<int>(hist.first.size())) break;
             if (HitRect(G.historyRows[i], x, y) && idx != hist.second) {
+                if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
                 if (g.tool) g.tool->OnCancel();
                 g.stock.JumpTo(*g.image, static_cast<size_t>(idx));
                 SetTitle();
@@ -4382,6 +4414,19 @@ static void SaveCustomColors() {
     fclose(f);
 }
 
+// Swatch i of the Colors group: 0-19 are Paint's standard colours, 20-29 the custom
+// colours picked in Edit colors. False for a custom slot that is still empty.
+bool PaletteColor(int i, Color& out) {
+    if (i < 20) { out = palette::Paint11Colors[i]; return true; }
+    LoadCustomColors();
+    int slot = 20;
+    for (COLORREF c : g_customColors) {
+        if (c == RGB(255, 255, 255)) continue;   // unused
+        if (slot++ == i) { out = MakeColor(GetRValue(c), GetGValue(c), GetBValue(c), 255); return true; }
+    }
+    return false;
+}
+
 static void RememberColor(Color c) {
     LoadCustomColors();
     const COLORREF cr = RGB(Red(c), Green(c), Blue(c));
@@ -4882,15 +4927,13 @@ void DoCommand(WORD id) {
     }
     if (id == 9690) {                                    // keep the selection as a reusable sticker
         if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-        const Rect r = (g.tool && HasActiveSelection() && !SelectionIsInverted()) ? g.tool->SelectionRect() : Rect{};
-        if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height()) {
+        Rect r{};
+        const auto piece = HasActiveSelection() ? SelectedPixels(r) : nullptr;
+        if (!piece) {
             MessageBoxW(g.hwnd, L"Select an area first, then choose Create sticker from selection.", L"PaintRebuild", MB_OK);
             return;
         }
-        Image piece(Size{r.w, r.h});
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) piece.SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
-        MessageBoxW(g.hwnd, SaveUserSticker(piece) ? L"Sticker saved to My stickers (Stickers menu)." : L"The sticker could not be saved.",
+        MessageBoxW(g.hwnd, SaveUserSticker(*piece) ? L"Sticker saved to My stickers (Stickers menu)." : L"The sticker could not be saved.",
                     L"PaintRebuild", MB_OK);
         return;
     }
@@ -4926,6 +4969,7 @@ void DoCommand(WORD id) {
         // ribbon button is already showing it, so there is no popup to open.
         if (DockedPanelsVisible(g_mode)) return;
         // History popup: every edit of the document; picking one jumps there.
+        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
         const auto hist = HistoryEntries();
         const std::vector<std::wstring>& entries = hist.first;
         const int current = hist.second;
@@ -5022,14 +5066,12 @@ void DoCommand(WORD id) {
     }
     if (id == 9611) {
         if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-        const Rect r = (g.tool && HasActiveSelection() && !SelectionIsInverted()) ? g.tool->SelectionRect() : Rect{};
-        if (r.w <= 0 || r.h <= 0 || r.x < 0 || r.y < 0 || r.x + r.w > g.image->width() || r.y + r.h > g.image->height()) {
+        Rect r{};
+        std::shared_ptr<Image> stamp = HasActiveSelection() ? SelectedPixels(r) : nullptr;
+        if (!stamp) {
             MessageBoxW(g.hwnd, L"Select an area first, then choose Picture stamp from selection.", L"PaintRebuild", MB_OK);
             return;
         }
-        auto stamp = std::make_shared<Image>(Size{r.w, r.h});
-        for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) stamp->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
         g_stampImage = stamp;
         g_stampTexture = -1;
         g.toolKind = PaintToolKind::PictureStamp;
@@ -5126,24 +5168,17 @@ void DoCommand(WORD id) {
             ofn.Flags = OFN_FILEMUSTEXIST;
             if (GetOpenFileNameW(&ofn)) {
                 auto pasted = LoadImageFile(path);
-                if (pasted) StartFloatingPaste(std::move(pasted));
+                const RECT view = ViewportRect();
+                if (pasted) StartFloatingPaste(std::move(pasted), ToImagePoint(view.left, view.top));
                 else MessageBoxW(g.hwnd, L"The image could not be opened.", L"PaintRebuild", MB_OK);
             }
             break;
         }
         case 113: {
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-            Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
-            bool hasSel = r.w > 0 && r.h > 0 && !SelectionIsInverted();
-            std::unique_ptr<Image> toSave;
-            if (hasSel) {
-                toSave = Image::Create(Size{r.w, r.h});
-                for (int y = 0; y < r.h; ++y)
-                    for (int x = 0; x < r.w; ++x)
-                        toSave->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
-            } else {
-                toSave = std::make_unique<Image>(*g.image);
-            }
+            Rect r{};
+            std::unique_ptr<Image> toSave = SelectedPixels(r);
+            if (!toSave) toSave = std::make_unique<Image>(*g.image);
             wchar_t path[MAX_PATH] = {};
             OPENFILENAMEW ofn{};
             ofn.lStructSize = sizeof(ofn);
@@ -5192,7 +5227,6 @@ void DoCommand(WORD id) {
         case 203: {
             // Like the source, Cut/Copy require an active selection; Copy
             // merged (207) is the command for the whole flattened image.
-            if (SelectionIsInverted()) break;  // non-rectangular selection
             if (g_selDrag.floatingPending && !g_selDrag.active && g_selDrag.content) {
                 const Image& object = *g_selDrag.content;
                 const Rect bounds{0, 0, object.width(), object.height()};
@@ -5201,38 +5235,24 @@ void DoCommand(WORD id) {
                 if (id == 202 && (copied || g.clipboard.HasContent())) RemoveFloatingContent();
                 break;
             }
-            const Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
-            if (r.w <= 0 || r.h <= 0) break;
-            const bool hasMask = g.tool && g.tool->HasMask();
-            if (hasMask) {
-                // Mask-based selection: only pixels inside the polygon are copied.
-                auto masked = Image::Create(Size{r.w, r.h});
-                for (int y = 0; y < r.h; ++y) {
-                    for (int x = 0; x < r.w; ++x) {
-                        if (g.tool->InSelection(Point{r.x + x, r.y + y}))
-                            masked->SetPixel(Point{x, y}, g.image->GetPixel(Point{r.x + x, r.y + y}));
-                        else
-                            masked->SetPixel(Point{x, y}, MakeColor(0, 0, 0, 0));
-                    }
-                }
-                const Rect bounds{0, 0, r.w, r.h};
-                const bool copied = CopyImageToClipboard(g.hwnd, *masked, bounds);
-                if (!copied) g.clipboard.Copy(*masked, bounds);
-                if (id == 202 && (copied || g.clipboard.HasContent())) {
-                    WholeImageOperation(OperationKind::Erase, [&](Image& image) {
-                        for (int y = 0; y < r.h; ++y)
-                            for (int x = 0; x < r.w; ++x)
-                                if (g.tool->InSelection(Point{r.x + x, r.y + y}))
-                                    image.SetPixel(Point{r.x + x, r.y + y}, g.background);
-                    });
-                }
-                break;
-            }
-            const bool copied = CopyImageToClipboard(g.hwnd, *g.image, r);
-            if (!copied) g.clipboard.Copy(*g.image, r);  // headless fallback
+            Rect r{};
+            const auto selected = SelectedPixels(r);
+            if (!selected) break;
+            const Rect all{0, 0, r.w, r.h};
+            const bool copied = CopyImageToClipboard(g.hwnd, *selected, all);
+            if (!copied) g.clipboard.Copy(*selected, all);  // headless fallback
             if (id == 202 && (copied || g.clipboard.HasContent())) {
+                const auto regions = g.tool->SelectionRects();
+                const bool shaped = g.tool->HasMask();
+                const Color hole = HoleColor();
                 WholeImageOperation(OperationKind::Erase, [&](Image& image) {
-                    image.FillRect(r, g.background);
+                    if (!shaped) {
+                        for (const Rect& region : regions) image.FillRect(region, hole);
+                        return;
+                    }
+                    for (int y = r.y; y < r.y + r.h; ++y)
+                        for (int x = r.x; x < r.x + r.w; ++x)
+                            if (g.tool->InSelection(Point{x, y})) image.SetPixel(Point{x, y}, hole);
                 });
             }
             break;
@@ -5249,7 +5269,10 @@ void DoCommand(WORD id) {
             auto pasted = PasteImageFromClipboard();
             if (!pasted && g.clipboard.HasContent())
                 pasted = std::make_unique<Image>(g.clipboard.Content());
-            if (pasted) StartFloatingPaste(std::move(pasted));
+            // Paste into the part of the picture on screen, not always at its
+            // top-left corner, which may be scrolled out of view.
+            const RECT view = ViewportRect();
+            if (pasted) StartFloatingPaste(std::move(pasted), ToImagePoint(view.left, view.top));
             break;
         }
         case 209:
@@ -5785,10 +5808,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_DROPFILES: {
             HDROP drop = reinterpret_cast<HDROP>(wParam);
             wchar_t path[MAX_PATH] = {};
-            if (DragQueryFileW(drop, 0, path, MAX_PATH) > 0) {
-                if (!OpenInTab(path))
-                    MessageBoxW(hwnd, L"The dropped file could not be opened.", L"PaintRebuild", MB_OK);
-            }
+            const UINT count = DragQueryFileW(drop, 0xFFFFFFFFu, nullptr, 0);
+            bool failed = false;
+            for (UINT i = 0; i < count; ++i)
+                if (DragQueryFileW(drop, i, path, MAX_PATH) == 0 || !OpenInTab(path)) failed = true;
+            if (failed) MessageBoxW(hwnd, L"A dropped file could not be opened.", L"PaintRebuild", MB_OK);
             DragFinish(drop);
             return 0;
         }
@@ -6254,11 +6278,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                             for (int y = r.y; y < r.y + r.h; ++y)
                                 for (int x = r.x; x < r.x + r.w; ++x)
                                     if (g.tool->InSelection(Point{x, y}))
-                                        image.SetPixel(Point{x, y}, g.background);
+                                        image.SetPixel(Point{x, y}, HoleColor());
                             return;
                         }
                         for (const Rect& r : regions)
-                            if (r.w > 0 && r.h > 0) image.FillRect(r, g.background);
+                            if (r.w > 0 && r.h > 0) image.FillRect(r, HoleColor());
                     });
                 } else {
                     DoCommand(205);

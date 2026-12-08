@@ -2581,3 +2581,12 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Bug fixed: in the dark theme the ribbon tab strip and the document-tab strip stayed light grey, so the File / Image / View / Text / Edit labels were nearly invisible. Both strips now use a theme-aware colour (`TabStripColor()`).
 - Still untried by hand: Magic Select rectangle drag / edge refine / autofill, the 32-sticker grid with opacity, 14 textures, the new RemoveBackground. A few tool icons are dim on the dark background (cosmetic, not changed).
 - Portable rebuilt.
+
+## Session 192 – 2026-12-08 – paste, selection, layer holes, Colors group, original icons (Claude, C4-CLINIC)
+- Request: copy/paste of selection not working; check for gaps, Magic Select and main features; palette and icons unlike the source (copy originals unless not coloured or a new feature).
+- Paste: clipboard pictures with an all-zero alpha byte were invisible; BI_BITFIELDS colours were shifted; paste / Paste from now land in the visible area.
+- Selection: Cut/Copy work on inverted selections; Copy to, sticker and stamp follow free-form shapes; cut/move on upper layers leaves transparency; History jump settles a floating piece first; several dropped files all open.
+- Colors group: stacked Color 1/2, third row of custom colours, rainbow Edit button cut from screenshot/source/paint_main_window.png. Rotate, Flip, Resize, Zoom use the Paint 11 originals instead of drawn substitutes.
+- Verification: MSVC build; pr_selftest 549 / 0 FAIL; temporary harness driving main.cpp on a private window station (own clipboard): 48 / 0 FAIL; 4 clipboard decoder cases pass; one off-screen render compared with the source.
+- Not verified: hands-on mouse use, dialogs, popups, text tool, curve/polygon, stickers, dark theme, Advanced mode.
+- Open: the eraser on an upper layer was not checked.

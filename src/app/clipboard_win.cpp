@@ -33,7 +33,14 @@ bool ParseDib(const void* data, std::size_t bytes, DibInfo& out) {
     const int bpp = header.biBitCount;
     if (bpp != 24 && bpp != 32) return false;
     const std::size_t stride = ((static_cast<std::size_t>(width) * bpp + 31u) / 32u) * 4u;
-    const std::size_t offset = (header.biSize >= 40) ? header.biSize : 40;
+    std::size_t offset = header.biSize;
+    // A 40-byte header with BI_BITFIELDS is followed by three colour masks.
+    if (header.biCompression == BI_BITFIELDS && bpp == 32) {
+        if (header.biSize == sizeof(BITMAPINFOHEADER)) offset += 3 * sizeof(DWORD);
+    } else if (header.biCompression != BI_RGB) {
+        return false;
+    }
+    offset += static_cast<std::size_t>(header.biClrUsed) * sizeof(RGBQUAD);
     if (offset + stride * static_cast<std::size_t>(height) > bytes) return false;
     out.size = bytes;
     out.header = header;
@@ -89,6 +96,33 @@ bool CopyImageToClipboard(void* hwnd, const pr::Image& image, const pr::Rect& se
     return result != nullptr;
 }
 
+std::unique_ptr<pr::Image> DecodeDib(const void* data, std::size_t bytes) {
+    DibInfo dib;
+    if (!ParseDib(data, bytes, dib)) return nullptr;
+    const bool topDown = dib.header.biHeight < 0;
+    const int w = static_cast<int>(dib.header.biWidth);
+    const int h = topDown ? -static_cast<int>(dib.header.biHeight) : dib.header.biHeight;
+    const std::size_t step = dib.header.biBitCount / 8u;
+    const std::size_t stride = ((static_cast<std::size_t>(w) * dib.header.biBitCount + 31u) / 32u) * 4u;
+    // Screenshots and many programs leave the fourth byte at 0. It only means
+    // transparency if at least one pixel uses it.
+    bool hasAlpha = false;
+    if (dib.header.biBitCount == 32)
+        for (std::size_t i = 3; i < stride * static_cast<std::size_t>(h) && !hasAlpha; i += 4)
+            hasAlpha = dib.pixels[i] != 0;
+    auto result = pr::Image::Create(pr::Size{w, h});
+    for (int y = 0; y < h; ++y) {
+        const int sourceRow = topDown ? y : h - 1 - y;
+        for (int x = 0; x < w; ++x) {
+            const std::uint8_t* p = dib.pixels + static_cast<std::size_t>(sourceRow) * stride +
+                                    static_cast<std::size_t>(x) * step;
+            result->SetPixel(pr::Point{x, y}, pr::MakeColor(p[2], p[1], p[0], hasAlpha ? p[3] : 255));
+        }
+    }
+    result->RefreshTransparency();
+    return result;
+}
+
 std::unique_ptr<pr::Image> PasteImageFromClipboard() {
     if (!IsClipboardFormatAvailable(CF_DIB) || !OpenClipboard(nullptr)) return nullptr;
     HANDLE data = GetClipboardData(CF_DIB);
@@ -96,26 +130,7 @@ std::unique_ptr<pr::Image> PasteImageFromClipboard() {
         CloseClipboard();
         return nullptr;
     }
-    void* locked = GlobalLock(data);
-    std::size_t bytes = GlobalSize(data);
-    DibInfo dib;
-    std::unique_ptr<pr::Image> result;
-    if (ParseDib(locked, bytes, dib)) {
-        const bool topDown = dib.header.biHeight < 0;
-        const int w = static_cast<int>(dib.header.biWidth);
-        const int h = topDown ? -static_cast<int>(dib.header.biHeight) : dib.header.biHeight;
-        const std::size_t stride = ((static_cast<std::size_t>(w) * dib.header.biBitCount + 31u) / 32u) * 4u;
-        result = pr::Image::Create(pr::Size{w, h});
-        for (int y = 0; y < h; ++y) {
-            const int sourceRow = topDown ? y : h - 1 - y;
-            for (int x = 0; x < w; ++x) {
-                const std::uint8_t* p = dib.pixels + static_cast<std::size_t>(sourceRow) * stride +
-                                        static_cast<std::size_t>(x) * (dib.header.biBitCount / 8u);
-                const std::uint8_t a = (dib.header.biBitCount == 32) ? p[3] : 255;
-                result->SetPixel(pr::Point{x, y}, pr::MakeColor(p[2], p[1], p[0], a));
-            }
-        }
-    }
+    std::unique_ptr<pr::Image> result = DecodeDib(GlobalLock(data), GlobalSize(data));
     GlobalUnlock(data);
     CloseClipboard();
     return result;
