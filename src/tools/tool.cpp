@@ -769,6 +769,8 @@ void MagicSelectTool::OnStylusDown(const Point& p) {
         RefineStroke(p, p, RefineRadius(), refine_ == RefineMode::Add);
         return;
     }
+    soft_.clear();   // flooding works on a hard mask
+    external_ = false;
     anchor_ = p;
     rect_ = Rect{p.x, p.y, 0, 0};
     draggingRect_ = true;
@@ -815,6 +817,7 @@ int MagicSelectTool::RefineRadius() const {
 
 void MagicSelectTool::PaintMaskDisc(const Point& c, int radius, std::uint8_t value) {
     if (mask_.empty() || radius < 0) return;
+    soft_.clear();
     const int r2 = radius * radius;
     for (int y = c.y - radius; y <= c.y + radius; ++y)
         for (int x = c.x - radius; x <= c.x + radius; ++x) {
@@ -928,7 +931,14 @@ void MagicSelectTool::Recompute() {
 
 void MagicSelectTool::InvertSelection() {
     if (mask_.empty()) return;
-    for (auto& m : mask_) m = m ? 0 : 1;
+    if (!soft_.empty()) {
+        for (std::size_t i = 0; i < soft_.size(); ++i) {
+            soft_[i] = static_cast<std::uint8_t>(255 - soft_[i]);
+            mask_[i] = soft_[i] ? 1 : 0;
+        }
+    } else {
+        for (auto& m : mask_) m = m ? 0 : 1;
+    }
     Recompute();
     modified_ = count_ > 0;
 }
@@ -938,12 +948,40 @@ void MagicSelectTool::SetMask(int width, int height, std::vector<std::uint8_t> m
     w_ = width;
     h_ = height;
     mask_ = std::move(mask);
+    soft_.clear();
     draggingRect_ = false;
     rectDrag_ = false;
     rect_ = Rect{};
     refining_ = false;
     Recompute();
     modified_ = count_ > 0;
+}
+
+void MagicSelectTool::SetSoftMask(int width, int height, const std::vector<std::uint8_t>& coverage,
+                                  bool external) {
+    if (width <= 0 || height <= 0 || coverage.size() != static_cast<std::size_t>(width) * height) return;
+    std::vector<std::uint8_t> hard(coverage.size());
+    bool partial = false;
+    for (std::size_t i = 0; i < coverage.size(); ++i) {
+        hard[i] = coverage[i] ? 1 : 0;
+        if (coverage[i] != 0 && coverage[i] != 255) partial = true;
+    }
+    SetMask(width, height, std::move(hard));
+    if (partial) soft_ = coverage;
+    external_ = external;
+    outlineDirty_ = true;
+}
+
+std::vector<std::uint8_t> MagicSelectTool::SoftMask() const {
+    if (!soft_.empty()) return soft_;
+    std::vector<std::uint8_t> out(mask_.size());
+    for (std::size_t i = 0; i < mask_.size(); ++i) out[i] = mask_[i] ? 255 : 0;
+    return out;
+}
+
+int MagicSelectTool::Coverage(const Point& p) const {
+    if (!InSelection(p)) return 0;
+    return soft_.empty() ? 255 : soft_[static_cast<std::size_t>(p.y) * w_ + p.x];
 }
 
 bool MagicSelectTool::InSelection(const Point& p) const {
@@ -957,7 +995,9 @@ const std::vector<Point>& MagicSelectTool::Outline() const {
     std::vector<Point>& out = outline_;
     out.clear();
     auto sel = [&](int x, int y) {
-        return x >= 0 && y >= 0 && x < w_ && y < h_ && mask_[static_cast<std::size_t>(y) * w_ + x];
+        if (x < 0 || y < 0 || x >= w_ || y >= h_) return false;
+        const std::size_t i = static_cast<std::size_t>(y) * w_ + x;
+        return soft_.empty() ? mask_[i] != 0 : soft_[i] >= 128;
     };
     for (int y = selection_.y; y < selection_.y + selection_.h; ++y)
         for (int x = selection_.x; x < selection_.x + selection_.w; ++x)
@@ -970,6 +1010,8 @@ void MagicSelectTool::OnCancel() {
     CPaintTool::OnCancel();
     outlineDirty_ = true;
     std::fill(mask_.begin(), mask_.end(), 0);
+    soft_.clear();
+    external_ = false;
     count_ = 0;
     selection_ = Rect{};
     draggingRect_ = false;

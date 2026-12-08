@@ -7,6 +7,14 @@ one coherent change = one commit + one push, `git fetch` before work and before
 every push, regenerate per-machine `GITIGNORED_FILES_<machine>.md` on every
 push).
 
+## Current state (2026-12-09 — Advanced mode A2)
+
+- `main` is the only branch in use. Self-test: 638 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
+- Done: Advanced A1 (photo fixes) and A2 (better selections). Next in `PROJECT_PLAN.md`: A3 Retouch.
+- Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;
+  Windows share sheet never opened in a test; on the Text tab the Advanced tool-palette icons draw larger than their boxes.
+- Older sections below are history.
+
 ## Current state (2026-12-05 — Phase 1 + 100% + Advanced mode; rules-compliance sweep)
 
 - **Local branches (all in `~/workspace/paint-rebuild-work/`, `main` untouched at `6b51404e`):**

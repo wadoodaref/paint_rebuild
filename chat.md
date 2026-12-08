@@ -2626,3 +2626,12 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Closes Session 192's open item. The eraser painted Color 2 on every layer, hiding the layers below.
 - `ToolContext::eraseToClear` (set at stroke start from `HoleColor()`, so layer switches cannot leave it stale): on upper layers and on a transparent canvas the eraser lowers alpha; on the bottom layer it still paints Color 2.
 - Verification: MSVC build; pr_selftest 620 / 0 FAIL (new TestEraserToClear). Not verified: by hand in the running app (planned with the A2 tests).
+
+## Session 199 – 2026-12-09 – Advanced mode A2: better selections
+- Request: leave the icons; proceed with the gaps in the .md files.
+- Added (Select drop-down, Advanced mode only): Combine new shapes (Replace / Add Shift / Subtract Ctrl / Intersect Shift+Ctrl), Feather 2-20 px, Grow and Shrink 1-10 px, Smooth edge, Save / Load selection (greyscale PNG, white = selected). Maths in `src/core/selection_mask.*` (no Win32).
+- Soft (8-bit) edges are honoured by Copy, Cut, Delete, moving, Invert colours and effects.
+- Fixed on the way: menu Delete painted Color 2 on upper layers while the Del key left transparency; both now share `EraseSelected`.
+- Verification: MSVC build; pr_selftest 638 / 0 FAIL. In the running app (posted clicks, pixel checks): add, subtract, intersect, grow, shrink, feather ramp, moving a feathered piece, save and load through the file dialogs, drawing tool resumes after Delete; eraser on an upper layer; text typed at 50% zoom lands at the right place.
+- Not verified: Shift / Ctrl keys while dragging (posted messages carry no key state), Smooth edge and Copy of a soft selection in the app, a real mouse. One scripted batch had drags ignored after a restart; four repeats did not reproduce it.
+- Seen, not changed: on the Text tab the Advanced tool-palette icons draw larger than their boxes.

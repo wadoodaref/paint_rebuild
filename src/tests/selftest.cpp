@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
 #include "../core/advanced_mode.h"
 #include "../core/attributes.h"
@@ -1385,6 +1386,66 @@ static void TestMagicSelectEdge() {
     CHECK(allStrong);   // every boundary pixel sits on a strong edge
 }
 
+static void TestSelectionMask() {
+    const int w = 20, h = 20;
+    Mask8 box(w * h, 0);
+    for (int y = 5; y < 15; ++y)
+        for (int x = 5; x < 15; ++x) box[y * w + x] = 255;
+    const auto count = [](const Mask8& m) {
+        int n = 0;
+        for (auto v : m) n += v ? 1 : 0;
+        return n;
+    };
+    Mask8 other(w * h, 0);
+    for (int y = 5; y < 15; ++y)
+        for (int x = 10; x < 20; ++x) other[y * w + x] = 255;
+    Mask8 m = box;
+    CombineMask(m, other, SelectOp::Add);
+    CHECK(count(m) == 150);
+    m = box;
+    CombineMask(m, other, SelectOp::Subtract);
+    CHECK(count(m) == 50 && m[7 * w + 7] == 255 && m[7 * w + 12] == 0);
+    m = box;
+    CombineMask(m, other, SelectOp::Intersect);
+    CHECK(count(m) == 50 && m[7 * w + 12] == 255);
+
+    CHECK(count(GrowMask(box, w, h, 2)) == 14 * 14);
+    CHECK(count(ShrinkMask(box, w, h, 2)) == 6 * 6);
+    const Mask8 full(w * h, 255);
+    CHECK(count(ShrinkMask(full, w, h, 5)) == w * h);   // the canvas edge does not pull in
+
+    const Mask8 soft = FeatherMask(box, w, h, 3);
+    CHECK(soft[10 * w + 10] == 255 && soft[0] == 0);
+    CHECK(soft[10 * w + 5] > 128 && soft[10 * w + 5] < 255);
+    CHECK(soft[10 * w + 4] > 0 && soft[10 * w + 4] < 128);
+
+    Mask8 notched = box;
+    notched[10 * w + 10] = 0;
+    const Mask8 smooth = SmoothMask(notched, w, h, 2);
+    CHECK(smooth[10 * w + 10] == 255 && smooth[5 * w + 5] == 0);   // hole closed, corner rounded
+
+    const Color half = MixByCoverage(MakeColor(200, 0, 0, 255), MakeColor(0, 0, 0, 0), 128);
+    CHECK(Red(half) == 200 && Alpha(half) == 127);   // fading out must not darken
+    const Color mixed = MixByCoverage(MakeColor(0, 0, 0, 255), MakeColor(255, 255, 255, 255), 128);
+    CHECK(Red(mixed) == 128 && Alpha(mixed) == 255);
+
+    auto img = Image::Create(Size{w, h}, MakeColor(200, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    MagicSelectTool tool(ctx);
+    tool.SetSoftMask(w, h, soft, true);
+    CHECK(tool.IsSoft() && tool.IsExternal());
+    CHECK(tool.Coverage(Point{10, 10}) == 255 && tool.Coverage(Point{0, 0}) == 0);
+    CHECK(tool.Coverage(Point{4, 10}) == soft[10 * w + 4]);
+    CHECK(tool.SoftMask() == soft);
+    tool.InvertSelection();
+    CHECK(tool.Coverage(Point{4, 10}) == 255 - soft[10 * w + 4] && tool.Coverage(Point{10, 10}) == 0);
+    tool.SetSoftMask(w, h, box, false);
+    CHECK(!tool.IsSoft() && !tool.IsExternal() && tool.SelectedPixels() == 100);
+}
+
 static void TestEraserToClear() {
     auto img = Image::Create(Size{20, 20}, MakeColor(200, 0, 0, 255));
     COperationStock stock;
@@ -1893,6 +1954,7 @@ int main() {
     TestMagicSelectRect();
     TestMagicSelectRefine();
     TestMagicSelectEdge();
+    TestSelectionMask();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

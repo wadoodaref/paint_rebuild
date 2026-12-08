@@ -93,6 +93,8 @@ public:
     virtual bool HasMask() const { return false; }
     virtual bool InSelection(const Point& /*p*/) const { return true; }
     virtual bool SelectionInverted() const { return false; }
+    // 0..255: how strongly a pixel is selected (below 255 only on soft-edged masks).
+    virtual int Coverage(const Point& p) const { return InSelection(p) ? 255 : 0; }
 
     virtual void OnStylusDown(const Point& p) = 0;
     virtual void OnStylusMove(const Point& p) = 0;
@@ -340,6 +342,14 @@ public:
     void InvertSelection() override;
     // Takes over a mask built elsewhere (image-sized, 1 = selected), e.g. an inverted free-form shape.
     void SetMask(int width, int height, std::vector<std::uint8_t> mask);
+    // 8-bit mask made outside this tool (feather, combine, load). `external` marks one
+    // that did not come from a magic flood, so lifting it must not auto-fill the hole.
+    void SetSoftMask(int width, int height, const std::vector<std::uint8_t>& coverage,
+                     bool external);
+    std::vector<std::uint8_t> SoftMask() const;
+    bool IsSoft() const { return !soft_.empty(); }
+    bool IsExternal() const { return external_; }
+    int Coverage(const Point& p) const override;
     bool HasMask() const override { return count_ > 0; }
     bool InSelection(const Point& p) const override;
     int SelectedPixels() const { return count_; }
@@ -380,6 +390,8 @@ private:
     RefineMode refine_ = RefineMode::Off;
     bool autofill_ = true;
     std::vector<std::uint8_t> mask_;   // image-sized, 1 = selected
+    std::vector<std::uint8_t> soft_;   // 0..255 coverage; empty = hard edge
+    bool external_ = false;
     int w_ = 0, h_ = 0;
     int count_ = 0;
     mutable std::vector<Point> outline_;

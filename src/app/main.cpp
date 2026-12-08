@@ -33,6 +33,7 @@
 #include "../core/textures.h"
 #include "../core/edit_recipe.h"
 #include "../core/photo.h"
+#include "../core/selection_mask.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -389,10 +390,13 @@ std::unique_ptr<Image> SelectedPixels(Rect& bounds) {
     for (int y = 0; y < bounds.h; ++y)
         for (int x = 0; x < bounds.w; ++x) {
             const Point p{bounds.x + x, bounds.y + y};
-            if (shaped && !g.tool->InSelection(p)) continue;
+            const int cover = shaped ? g.tool->Coverage(p) : 255;
+            if (cover == 0) continue;
             if (inverted && std::none_of(regions.begin(), regions.end(),
                                          [&p](const Rect& r) { return Contains(r, p); })) continue;
-            out->SetPixel(Point{x, y}, g.image->GetPixel(p));
+            const Color pixel = g.image->GetPixel(p);
+            out->SetPixel(Point{x, y}, cover == 255 ? pixel
+                          : WithAlpha(pixel, static_cast<std::uint8_t>(Alpha(pixel) * cover / 255)));
         }
     out->RefreshTransparency();
     return out;
@@ -409,12 +413,15 @@ bool LiftSelection(const Rect& sel) {
     for (int sy = 0; sy < sel.h; ++sy)
         for (int sx = 0; sx < sel.w; ++sx) {
             const Point from{sel.x + sx, sel.y + sy};
-            if (shaped && !g.tool->InSelection(from)) continue;
-            g_selDrag.content->SetPixel(Point{sx, sy}, g.image->GetPixel(from));
-            g_selDrag.original->SetPixel(from, HoleColor());
+            const int cover = shaped ? g.tool->Coverage(from) : 255;
+            if (cover == 0) continue;
+            const Color pixel = g.image->GetPixel(from);
+            g_selDrag.content->SetPixel(
+                Point{sx, sy}, cover == 255 ? pixel : WithAlpha(pixel, static_cast<std::uint8_t>(Alpha(pixel) * cover / 255)));
+            g_selDrag.original->SetPixel(from, pr::MixByCoverage(pixel, HoleColor(), cover));
         }
     g_selDrag.content->RefreshTransparency();
-    if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()); ms && ms->Autofill()) {
+    if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get()); ms && ms->Autofill() && !ms->IsSoft() && !ms->IsExternal()) {
         // Fill the hole the cutout left behind by neighbour-average diffusion
         // (NOT Paint 3D's content-aware fill: no reference data for that
         // exists in the repo) and feather the cutout's edge 1-2 px.
@@ -662,6 +669,187 @@ void RebuildTool() {
 }
 
 void RebuildToolAfterLayerChange() { RebuildTool(); }
+
+// ---- Advanced mode: better selections -------------------------------------------------
+// A refined or combined selection is an 8-bit mask held by a MagicSelectTool. g_maskDrawKind
+// remembers which selection tool the user was drawing with, so the next drag uses it again.
+static pr::SelectOp g_selectOp = pr::SelectOp::New;      // the menu's "Combine new shapes"
+static pr::SelectOp g_activeOp = pr::SelectOp::New;      // for the drag in progress
+static pr::Mask8 g_combineBase;                          // selection before that drag
+static PaintToolKind g_maskDrawKind = PaintToolKind::MagicSelect;
+
+// The current selection as a canvas-sized mask; empty when nothing is selected.
+static pr::Mask8 CurrentSelectionMask() {
+    if (!g.tool || !IsSelectionKind(g.toolKind) || !HasActiveSelection()) return {};
+    if (auto* magic = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
+        pr::Mask8 mask = magic->SoftMask();
+        if (mask.size() != static_cast<std::size_t>(g.image->width()) * g.image->height()) return {};
+        return mask;
+    }
+    const int w = g.image->width(), h = g.image->height();
+    pr::Mask8 mask(static_cast<std::size_t>(w) * h, 0);
+    const bool shaped = g.tool->HasMask();
+    for (const Rect& region : g.tool->SelectionRects()) {
+        const Rect r = Intersect(region, Rect{0, 0, w, h});
+        for (int y = r.y; y < r.y + r.h; ++y)
+            for (int x = r.x; x < r.x + r.w; ++x)
+                if (!shaped || g.tool->InSelection(Point{x, y})) mask[static_cast<std::size_t>(y) * w + x] = 255;
+    }
+    return mask;
+}
+
+static void UseSelectionMask(const pr::Mask8& mask, PaintToolKind drawKind) {
+    auto* magic = dynamic_cast<MagicSelectTool*>(g.tool.get());
+    const bool external = !magic || magic->IsExternal();   // a refined magic flood still auto-fills
+    if (!magic) {
+        g.toolKind = PaintToolKind::MagicSelect;
+        RebuildTool();
+        magic = dynamic_cast<MagicSelectTool*>(g.tool.get());
+        g_maskDrawKind = drawKind;
+    }
+    if (magic) magic->SetSoftMask(g.image->width(), g.image->height(), mask, external);
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+// Goes back from a mask holder to the tool the user draws with.
+static void ResumeDrawingTool() {
+    auto* magic = dynamic_cast<MagicSelectTool*>(g.tool.get());
+    if (!magic || g_maskDrawKind == PaintToolKind::MagicSelect) return;
+    g.toolKind = g_maskDrawKind;
+    RebuildTool();
+}
+
+// Called before a drag that starts a new shape. Keys override the menu: Shift adds,
+// Ctrl subtracts, both together intersect.
+static pr::SelectOp SelectOpForClick() {
+    if (g_mode != EditorMode::Advanced || !IsSelectionKind(g.toolKind)) return pr::SelectOp::New;
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (shift && ctrl) return pr::SelectOp::Intersect;
+    if (shift) return pr::SelectOp::Add;
+    if (ctrl) return pr::SelectOp::Subtract;
+    return g_selectOp;
+}
+
+static void FinishCombine() {
+    if (g_activeOp == pr::SelectOp::New) return;
+    pr::Mask8 drawn = CurrentSelectionMask();
+    if (drawn.empty()) drawn.assign(g_combineBase.size(), 0);
+    pr::CombineMask(g_combineBase, drawn, g_activeOp);
+    g_activeOp = pr::SelectOp::New;
+    const PaintToolKind drawKind = g.toolKind;
+    UseSelectionMask(g_combineBase, drawKind);
+    g_combineBase.clear();
+}
+
+static void RefineSelection(const std::function<pr::Mask8(const pr::Mask8&, int, int)>& change) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    const pr::Mask8 mask = CurrentSelectionMask();
+    if (mask.empty()) {
+        MessageBoxW(g.hwnd, L"Select an area first.", L"Selection", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    const HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const pr::Mask8 out = change(mask, g.image->width(), g.image->height());
+    SetCursor(old);
+    UseSelectionMask(out, g.toolKind);
+}
+
+// A selection is kept as a greyscale picture: white = selected.
+static bool PickSelectionFile(bool save, wchar_t (&path)[MAX_PATH]) {
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g.hwnd;
+    ofn.lpstrFilter = L"Selection picture (*.png)\0*.png\0All files\0*.*\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"png";
+    ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
+    return (save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn)) != FALSE;
+}
+
+static bool SaveSelectionTo(const std::wstring& path) {
+    const pr::Mask8 mask = CurrentSelectionMask();
+    if (mask.empty()) return false;
+    const int w = g.image->width(), h = g.image->height();
+    Image out(Size{w, h}, MakeColor(0, 0, 0, 255));
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int v = mask[static_cast<std::size_t>(y) * w + x];
+            out.SetPixel(Point{x, y}, MakeColor(v, v, v, 255));
+        }
+    return SaveImageWic(out, path);
+}
+
+static bool LoadSelectionFrom(const std::wstring& path) {
+    const auto picture = LoadImageWic(path);
+    if (!picture) return false;
+    const int w = g.image->width(), h = g.image->height();
+    pr::Mask8 mask(static_cast<std::size_t>(w) * h, 0);
+    for (int y = 0; y < std::min(h, picture->height()); ++y)
+        for (int x = 0; x < std::min(w, picture->width()); ++x) {
+            const Color c = picture->GetPixel(Point{x, y});
+            const int grey = (Red(c) * 77 + Green(c) * 150 + Blue(c) * 29) >> 8;
+            mask[static_cast<std::size_t>(y) * w + x] = static_cast<std::uint8_t>(grey * Alpha(c) / 255);
+        }
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    const PaintToolKind drawKind = IsSelectionKind(g.toolKind) ? g.toolKind : PaintToolKind::Selection;
+    if (!IsSelectionKind(g.toolKind)) g.toolKind = PaintToolKind::Selection, RebuildTool();
+    UseSelectionMask(mask, drawKind);
+    return true;
+}
+
+static constexpr int kFeatherPx[] = {2, 5, 10, 20};      // commands 460-463
+static constexpr int kGrowPx[] = {1, 2, 5, 10};          // 464-467 grow, 468-471 shrink
+// 472 smooth edge, 473 save, 474 load, 475-478 new / add / subtract / intersect
+
+static void AppendSelectionRefineMenu(HMENU m) {
+    const auto sizes = [](int base, const int (&px)[4]) {
+        HMENU sub = CreatePopupMenu();
+        for (int i = 0; i < 4; ++i)
+            AppendMenuW(sub, MF_STRING, base + i, (std::to_wstring(px[i]) + L" pixels").c_str());
+        return reinterpret_cast<UINT_PTR>(sub);
+    };
+    HMENU combine = CreatePopupMenu();
+    const wchar_t* names[] = {L"Replace the selection", L"Add (Shift)", L"Subtract (Ctrl)", L"Intersect (Shift+Ctrl)"};
+    for (int i = 0; i < 4; ++i)
+        AppendMenuW(combine, MF_STRING | (static_cast<int>(g_selectOp) == i ? MF_CHECKED : 0), 475 + i, names[i]);
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(combine), L"Combine new shapes");
+    AppendMenuW(m, MF_POPUP, sizes(460, kFeatherPx), L"Feather (soft edge)");
+    AppendMenuW(m, MF_POPUP, sizes(464, kGrowPx), L"Grow");
+    AppendMenuW(m, MF_POPUP, sizes(468, kGrowPx), L"Shrink");
+    AppendMenuW(m, MF_STRING, 472, L"Smooth edge");
+    AppendMenuW(m, MF_STRING, 473, L"Save selection...");
+    AppendMenuW(m, MF_STRING, 474, L"Load selection...");
+}
+
+static void DoSelectionRefine(int id) {
+    if (id >= 475) { g_selectOp = static_cast<pr::SelectOp>(id - 475); return; }
+    if (id >= 460 && id < 464) {
+        const int px = kFeatherPx[id - 460];
+        RefineSelection([px](const pr::Mask8& m, int w, int h) { return pr::FeatherMask(m, w, h, px); });
+    } else if (id >= 464 && id < 468) {
+        const int px = kGrowPx[id - 464];
+        RefineSelection([px](const pr::Mask8& m, int w, int h) { return pr::GrowMask(m, w, h, px); });
+    } else if (id >= 468 && id < 472) {
+        const int px = kGrowPx[id - 468];
+        RefineSelection([px](const pr::Mask8& m, int w, int h) { return pr::ShrinkMask(m, w, h, px); });
+    } else if (id == 472) {
+        RefineSelection([](const pr::Mask8& m, int w, int h) { return pr::SmoothMask(m, w, h, 3); });
+    } else {
+        const bool save = id == 473;
+        if (save && CurrentSelectionMask().empty()) {
+            MessageBoxW(g.hwnd, L"Select an area first.", L"Selection", MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        wchar_t path[MAX_PATH] = L"";
+        if (!PickSelectionFile(save, path)) return;
+        if (!(save ? SaveSelectionTo(path) : LoadSelectionFrom(path)))
+            MessageBoxW(g.hwnd, save ? L"The selection could not be saved." : L"The file could not be read.",
+                        L"Selection", MB_OK | MB_ICONERROR);
+    }
+}
 
 void UpdateRecentFilesMenu();
 
@@ -1366,6 +1554,22 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         DeleteObject(ap);
         DeleteObject(ar);
     }
+}
+
+// Cut / Delete: replaces the selected pixels with `hole`, following soft and shaped masks.
+void EraseSelected(Image& image, Color hole) {
+    if (!g.tool) return;
+    if (!g.tool->HasMask()) {
+        for (const Rect& r : g.tool->SelectionRects())
+            if (r.w > 0 && r.h > 0) image.FillRect(r, hole);
+        return;
+    }
+    const Rect r = g.tool->SelectionRect();
+    for (int y = r.y; y < r.y + r.h; ++y)
+        for (int x = r.x; x < r.x + r.w; ++x) {
+            const int cover = g.tool->Coverage(Point{x, y});
+            if (cover) image.SetPixel(Point{x, y}, pr::MixByCoverage(image.GetPixel(Point{x, y}), hole, cover));
+        }
 }
 
 bool HasActiveSelection() {
@@ -4819,7 +5023,7 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
     if (g.tool->HasMask()) {
         mask.assign(static_cast<std::size_t>(r.w) * r.h, 0);
         for (int y = 0; y < r.h; ++y)
-            for (int x = 0; x < r.w; ++x) mask[static_cast<std::size_t>(y) * r.w + x] = g.tool->InSelection(Point{r.x + x, r.y + y}) ? 1 : 0;
+            for (int x = 0; x < r.w; ++x) mask[static_cast<std::size_t>(y) * r.w + x] = static_cast<std::uint8_t>(g.tool->Coverage(Point{r.x + x, r.y + y}));
     }
     return [fn, r, mask](Image& image) {
         Image piece(Size{r.w, r.h});
@@ -4828,8 +5032,12 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
         fn(piece);
         for (int y = 0; y < r.h; ++y)
             for (int x = 0; x < r.w; ++x)
-                if (mask.empty() || mask[static_cast<std::size_t>(y) * r.w + x])
-                    image.SetPixel(Point{r.x + x, r.y + y}, piece.GetPixel(Point{x, y}));
+            {
+                const int cover = mask.empty() ? 255 : mask[static_cast<std::size_t>(y) * r.w + x];
+                if (cover)
+                    image.SetPixel(Point{r.x + x, r.y + y},
+                                   pr::MixByCoverage(image.GetPixel(Point{r.x + x, r.y + y}), piece.GetPixel(Point{x, y}), cover));
+            }
     };
 }
 
@@ -4976,6 +5184,7 @@ void DoCommand(WORD id) {
         return;
     }
     if ((id >= 700 && id <= 711) || (id >= 800 && id <= 821) || id == 206) g_handMode = false;   // picking a tool
+    if ((id >= 700 && id <= 711) || (id >= 800 && id <= 820) || id == 206) g_maskDrawKind = PaintToolKind::MagicSelect;
     // Command wiring audit (2026-12-04, code inspection — the sessions 186-190
     // panels/menus were previously only visually verified in the real app):
     // every menu id (68, incl. the View menu's kCmd* entries) and every ribbon
@@ -4986,6 +5195,10 @@ void DoCommand(WORD id) {
     // `case` labels. No dead menu/panel entry was found.
     if (g.tool) g.tool->Commit();   // any command settles an editable shape first
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
+    if (id >= 460 && id <= 478) {
+        if (g_mode == EditorMode::Advanced) DoSelectionRefine(static_cast<int>(id));
+        return;
+    }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
     if (id == kCmdDarkTheme) { ToggleTheme(); return; }
     if (id == kCmdSystemTheme) { ToggleSystemTheme(); return; }
@@ -5155,6 +5368,7 @@ void DoCommand(WORD id) {
             AppendMenuW(m, MF_STRING | (g_magicAutofill ? MF_CHECKED : 0), 821,
                         L"Fill background when lifting selection");
         }
+        if (g_mode == EditorMode::Advanced) AppendSelectionRefineMenu(m);
         HMENU aspect = CreatePopupMenu();
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 0 ? MF_CHECKED : 0), 314, L"Free form");
         AppendMenuW(aspect, MF_STRING | (g_selAspectW == 1 && g_selAspectH == 1 ? MF_CHECKED : 0), 315, L"1:1 (Square)");
@@ -5668,18 +5882,8 @@ void DoCommand(WORD id) {
             const bool copied = CopyImageToClipboard(g.hwnd, *selected, all);
             if (!copied) g.clipboard.Copy(*selected, all);  // headless fallback
             if (id == 202 && (copied || g.clipboard.HasContent())) {
-                const auto regions = g.tool->SelectionRects();
-                const bool shaped = g.tool->HasMask();
                 const Color hole = HoleColor();
-                WholeImageOperation(OperationKind::Erase, [&](Image& image) {
-                    if (!shaped) {
-                        for (const Rect& region : regions) image.FillRect(region, hole);
-                        return;
-                    }
-                    for (int y = r.y; y < r.y + r.h; ++y)
-                        for (int x = r.x; x < r.x + r.w; ++x)
-                            if (g.tool->InSelection(Point{x, y})) image.SetPixel(Point{x, y}, hole);
-                });
+                WholeImageOperation(OperationKind::Erase, [&](Image& image) { EraseSelected(image, hole); });
             }
             break;
         }
@@ -5760,9 +5964,8 @@ void DoCommand(WORD id) {
                 for (int y = 0; y < h; ++y)
                     for (int x = 0; x < w; ++x)
                         mask[static_cast<std::size_t>(y) * w + x] = g.tool->InSelection(Point{x, y}) ? 0 : 1;
-                g.toolKind = PaintToolKind::MagicSelect;
-                RebuildTool();
-                if (auto* magic = dynamic_cast<MagicSelectTool*>(g.tool.get())) magic->SetMask(w, h, std::move(mask));
+                for (auto& v : mask) v = v ? 255 : 0;
+                UseSelectionMask(mask, PaintToolKind::FreeFormSelection);
                 InvalidateRect(g.hwnd, nullptr, TRUE);
                 break;
             }
@@ -5776,24 +5979,8 @@ void DoCommand(WORD id) {
             break;
         }
         case 210: {
-            const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
-            const bool any = std::any_of(regions.begin(), regions.end(),
-                                         [](const Rect& r) { return r.w > 0 && r.h > 0; });
-            if (any) {
-                WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
-                    const bool hasMask = g.tool && g.tool->HasMask();
-                    if (hasMask) {
-                        const Rect r = g.tool->SelectionRect();
-                        for (int y = r.y; y < r.y + r.h; ++y)
-                            for (int x = r.x; x < r.x + r.w; ++x)
-                                if (g.tool->InSelection(Point{x, y}))
-                                    image.SetPixel(Point{x, y}, g.background);
-                        return;
-                    }
-                    for (const Rect& r : regions)
-                        if (r.w > 0 && r.h > 0) image.FillRect(r, g.background);
-                });
-            }
+            if (HasActiveSelection())
+                WholeImageOperation(OperationKind::Erase, [](Image& image) { EraseSelected(image, HoleColor()); });
             break;
         }
         case 326: g.zoom = pr::Zoom(0.5); InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -5822,10 +6009,10 @@ void DoCommand(WORD id) {
                 WholeImageOperation(OperationKind::InvertColors, [&](Image& image) {
                     for (int y = r.y; y < r.y + r.h; ++y)
                         for (int x = r.x; x < r.x + r.w; ++x) {
-                            if (hasMask && !g.tool->InSelection(Point{x, y}))
-                                continue;
+                            const int cover = hasMask ? g.tool->Coverage(Point{x, y}) : 255;
+                            if (cover == 0) continue;
                             Color c = image.GetPixel(Point{x, y});
-                            image.SetPixel(Point{x, y}, MakeColor(255 - Red(c), 255 - Green(c), 255 - Blue(c), Alpha(c)));
+                            image.SetPixel(Point{x, y}, pr::MixByCoverage(c, MakeColor(255 - Red(c), 255 - Green(c), 255 - Blue(c), Alpha(c)), cover));
                         }
                 });
             } else {
@@ -6325,8 +6512,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const bool magicRefine = g.toolKind == PaintToolKind::MagicSelect && g.tool &&
                 dynamic_cast<MagicSelectTool*>(g.tool.get())->RefineEnabled() &&
                 g.tool->HasMask();
+            const pr::SelectOp op = magicRefine ? pr::SelectOp::New : SelectOpForClick();
+            g_activeOp = pr::SelectOp::New;
+            if (op != pr::SelectOp::New) {
+                if (g_selDrag.floatingPending) CommitFloatingSelection();
+                g_combineBase = CurrentSelectionMask();
+                if (!g_combineBase.empty()) g_activeOp = op;
+            }
             const bool magicEdit = (g.toolKind == PaintToolKind::MagicSelect &&
-                                   (wParam & (MK_SHIFT | MK_CONTROL)) != 0) || magicRefine;
+                                   (wParam & (MK_SHIFT | MK_CONTROL)) != 0) || magicRefine ||
+                                   g_activeOp != pr::SelectOp::New;
             if (IsMovableSelectionTool() && !magicEdit && HasActiveSelection() && !SelectionIsInverted()) {
                 const Rect sel = g.tool->SelectionRect();
                 const int handle = HitSelectionHandle(x, y);
@@ -6379,6 +6574,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 SetFocus(g_textEdit);
                 return 0;
             }
+            if (!magicRefine) ResumeDrawingTool();
             if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
                 if (ms->RefineEnabled() && ms->HasMask()) {
                     // Refine phase: Shift = Add brush, Ctrl = Remove brush,
@@ -6387,6 +6583,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         ms->SetRefineMode(MagicSelectTool::RefineMode::Remove);
                     else if (GetKeyState(VK_SHIFT) & 0x8000)
                         ms->SetRefineMode(MagicSelectTool::RefineMode::Add);
+                } else if (g_activeOp != pr::SelectOp::New) {
+                    ms->SetMode(MagicSelectTool::Mode::Replace);   // combined on mouse up
                 } else {
                     ms->SetMode((GetKeyState(VK_CONTROL) & 0x8000) ? MagicSelectTool::Mode::Subtract
                                 : (GetKeyState(VK_SHIFT) & 0x8000) ? MagicSelectTool::Mode::Add
@@ -6644,6 +6842,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g.drawing && g.tool) {
                 const pr::Point p = ToImagePoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
                 g.tool->OnStylusUp(p);
+                FinishCombine();
                 g.drawing = g.tool->IsDrawing();
                 ReleaseCapture();
                 SetTitle();
@@ -6777,23 +6976,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             } else if (wParam == VK_DELETE && g_selDrag.floatingPending && !g_selDrag.active) {
                 RemoveFloatingContent();
             } else if (wParam == VK_DELETE) {
-                const auto regions = g.tool ? g.tool->SelectionRects() : std::vector<Rect>{};
-                const bool any = std::any_of(regions.begin(), regions.end(),
-                                             [](const Rect& r) { return r.w > 0 && r.h > 0; });
-                if (any) {
-                    WholeImageOperation(OperationKind::Erase, [&regions](Image& image) {
-                        const bool hasMask = g.tool && g.tool->HasMask();
-                        if (hasMask) {
-                            const Rect r = g.tool->SelectionRect();
-                            for (int y = r.y; y < r.y + r.h; ++y)
-                                for (int x = r.x; x < r.x + r.w; ++x)
-                                    if (g.tool->InSelection(Point{x, y}))
-                                        image.SetPixel(Point{x, y}, HoleColor());
-                            return;
-                        }
-                        for (const Rect& r : regions)
-                            if (r.w > 0 && r.h > 0) image.FillRect(r, HoleColor());
-                    });
+                if (HasActiveSelection()) {
+                    WholeImageOperation(OperationKind::Erase, [](Image& image) { EraseSelected(image, HoleColor()); });
                 } else {
                     DoCommand(205);
                 }
