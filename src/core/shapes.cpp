@@ -252,9 +252,18 @@ const char* ShapeName(ShapeKind kind) {
 
 void DrawShape(Image& image, const Rect& bounds, ShapeKind kind, Color color, bool filled,
                int thickness, Color fillColor, ShapeBrushStyle outlineStyle,
-               ShapeBrushStyle fillStyle) {
-    const auto points = ShapePoints(kind, bounds);
+               ShapeBrushStyle fillStyle, double radians) {
+    auto points = ShapePoints(kind, bounds);
     if (points.empty()) return;
+    if (radians != 0.0) {   // rotate the outline itself, so a turned shape stays crisp
+        const double cx = bounds.x + bounds.w / 2.0, cy = bounds.y + bounds.h / 2.0;
+        const double c = std::cos(radians), s = std::sin(radians);
+        for (auto& p : points) {
+            const double dx = p.x - cx, dy = p.y - cy;
+            p = Point{static_cast<int>(std::lround(cx + dx * c - dy * s)),
+                      static_cast<int>(std::lround(cy + dx * s + dy * c))};
+        }
+    }
     const Color interior = (Alpha(fillColor) == 0 && Red(fillColor) == 0 &&
                             Green(fillColor) == 0 && Blue(fillColor) == 0)
                                ? color

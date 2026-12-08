@@ -357,11 +357,20 @@ void CRectTool::Redraw() {
     const Rect r = rect_;
     pr::DrawShape(context_.image, r, shape_, context_.foreground, filled_,
                   static_cast<int>(std::max(1u, thickness_)), context_.background,
-                  outlineStyle_, fillStyle_);
+                  outlineStyle_, fillStyle_, angle_);
 }
 
-int CRectTool::HitHandle(const Point& p) const {
+Point CRectTool::Unrotated(const Point& p) const {
+    if (angle_ == 0.0) return p;
+    const double cx = rect_.x + rect_.w / 2.0, cy = rect_.y + rect_.h / 2.0;
+    const double c = std::cos(angle_), s = std::sin(angle_), dx = p.x - cx, dy = p.y - cy;
+    return Point{static_cast<int>(std::lround(cx + dx * c + dy * s)),
+                 static_cast<int>(std::lround(cy - dx * s + dy * c))};
+}
+
+int CRectTool::HitHandle(const Point& at) const {
     if (!editing_) return 0;
+    const Point p = Unrotated(at);
     const int tol = std::max(1, 6 / scale_);
     const int l = rect_.x, r = rect_.x + rect_.w, t = rect_.y, b = rect_.y + rect_.h;
     const int cx = (l + r) / 2, cy = (t + b) / 2;
@@ -393,7 +402,9 @@ void CRectTool::OnKeyDown(unsigned virtualKey) {
 void CRectTool::OnStylusDown(const Point& p) {
     if (editing_) {
         handle_ = HitHandle(p);
-        const bool inside = p.x >= rect_.x && p.x < rect_.x + rect_.w && p.y >= rect_.y && p.y < rect_.y + rect_.h;
+        const Point local = Unrotated(p);
+        const bool inside = local.x >= rect_.x && local.x < rect_.x + rect_.w &&
+                            local.y >= rect_.y && local.y < rect_.y + rect_.h;
         if (handle_ != 0 || inside) {
             drag_ = handle_ != 0 ? Drag::Resize : Drag::Move;
             grab_ = p;
@@ -402,6 +413,7 @@ void CRectTool::OnStylusDown(const Point& p) {
         }
         Commit();   // a click away from the shape settles it and starts the next one
     }
+    angle_ = 0.0;
     BeginStroke();
     start_ = last_ = p;
 }
@@ -414,12 +426,22 @@ void CRectTool::OnStylusMove(const Point& p) {
             r.x += dx;
             r.y += dy;
         } else {
+            // The pointer's movement as seen along the shape's own sides.
+            const double c = std::cos(angle_), s = std::sin(angle_);
+            const int lx = static_cast<int>(std::lround(dx * c + dy * s));
+            const int ly = static_cast<int>(std::lround(-dx * s + dy * c));
             int l = r.x, t = r.y, rt = r.x + r.w, b = r.y + r.h;
-            if (handle_ == 1 || handle_ == 5 || handle_ == 7) l += dx;
-            if (handle_ == 2 || handle_ == 6 || handle_ == 8) rt += dx;
-            if (handle_ == 3 || handle_ == 5 || handle_ == 6) t += dy;
-            if (handle_ == 4 || handle_ == 7 || handle_ == 8) b += dy;
+            if (handle_ == 1 || handle_ == 5 || handle_ == 7) l += lx;
+            if (handle_ == 2 || handle_ == 6 || handle_ == 8) rt += lx;
+            if (handle_ == 3 || handle_ == 5 || handle_ == 6) t += ly;
+            if (handle_ == 4 || handle_ == 7 || handle_ == 8) b += ly;
             r = NormalizeRect(Rect{l, t, rt - l, b - t});
+            if (angle_ != 0.0) {   // keep the opposite side where it is on screen
+                const double ox = rectAtGrab_.x + rectAtGrab_.w / 2.0, oy = rectAtGrab_.y + rectAtGrab_.h / 2.0;
+                const double mx = r.x + r.w / 2.0 - ox, my = r.y + r.h / 2.0 - oy;
+                r.x = static_cast<int>(std::lround(ox + mx * c - my * s - r.w / 2.0));
+                r.y = static_cast<int>(std::lround(oy + mx * s + my * c - r.h / 2.0));
+            }
         }
         rect_ = r;
         Redraw();

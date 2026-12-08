@@ -117,7 +117,8 @@ bool g_iconDisabled = false;
 // Layers is a font glyph in Paint (Segoe Fluent Icons), not SVG art: draw the real glyph as text
 // so it is vector-sharp at any size.
 struct GlyphIcon { const char* file; wchar_t glyph; };
-const GlyphIcon kGlyphIcons[] = {{"layers_glyph.png", 0xE81E}, {"history_glyph.png", 0xE81C}};
+const GlyphIcon kGlyphIcons[] = {{"layers_glyph.png", 0xE81E}, {"history_glyph.png", 0xE81C},
+                               {"hand_glyph.png", 0xE759}};   // Windows' pan icon
 
 const GlyphIcon* FindGlyph(const char* fileName) {
     for (const GlyphIcon& g : kGlyphIcons)

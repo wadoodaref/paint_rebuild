@@ -57,6 +57,7 @@ enum class ShapeBrushStyle {
 void DrawShape(Image& image, const Rect& bounds, ShapeKind kind, Color color, bool filled,
                int thickness = 1, Color fillColor = MakeColor(0, 0, 0, 0),
                ShapeBrushStyle outlineStyle = ShapeBrushStyle::Color,
-               ShapeBrushStyle fillStyle = ShapeBrushStyle::Color);
+               ShapeBrushStyle fillStyle = ShapeBrushStyle::Color,
+               double radians = 0.0);   // turns the outline about the centre of `bounds`
 
 }  // namespace pr

@@ -2596,3 +2596,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Lossless, re-checked through the real open/crop/save path: unchanged JPEG save is byte-identical; JPEG to PNG keeps every pixel; JPEG crop saves without re-encoding (the crop grows to the block grid, 200x160 became 208x176). tools/verify_lossless.ps1: 0 FAIL (set PR_VCVARS on this PC).
 - Re-encodes by design or as a limit: pixel edits, resize, saving to JPEG from another format, layered export, Copy to.
 - Verification: pr_selftest 549 / 0 FAIL; temporary harness 58 / 0 FAIL.
+
+## Session 194 – 2026-12-08 – Hand tool, rotate handle, auto-hide toolbar, Share; Advanced mode plan
+- Added: Hand tool (command 325; H, Space+drag, middle drag), rotate handle on editable shapes (Shift snaps 15 degrees), auto-hide toolbar (324), File > Share (117, MSVC only).
+- Plan: staged Advanced mode proposal (A1-A6) in PROJECT_PLAN.md; not started.
+- Verification: MSVC build; pr_selftest 549 / 0 FAIL; temporary harness 74 / 0 FAIL (it supplies the Space key itself, the private desktop does not keep it).
+- Not verified: hands-on mouse use; the Windows share sheet was never opened.

@@ -48,6 +48,7 @@
 #include "stickers.h"
 #include "print_win.h"
 #include "recovery.h"
+#include "share_win.h"
 #include "text_render.h"
 #include "ui_theme.h"
 #include "../core/image.h"
@@ -72,6 +73,12 @@ constexpr int kLeftPanelWidth = 0;  // hidden for Paint-faithful layout; size/to
 #define kRulerSize (ui_theme::Px(20))
 
 bool g_commandBarVisible = true;
+bool g_ribbonAutoHide = false;   // the ribbon opens from a tab and closes after work on the canvas
+constexpr UINT kHideRibbonMessage = WM_APP + 41;
+// Hand (pan): a view mode, not a paint tool, so the selection and tool stay as they are.
+bool g_handMode = false;
+bool g_panning = false;
+POINT g_panLast{};
 bool g_statusBarVisible = true;
 static EditorMode g_mode = EditorMode::Easy;
 int g_activeRibbonTab = 0;  // 0 = Home, 1 = Image, 2 = View, 3 = Text, 4 = Edit
@@ -923,6 +930,55 @@ void DrawRotateHandle(HDC hdc, const RECT& canvas, const Rect& r) {
     DeleteObject(pen);
 }
 
+// A shape still being edited: a handle's place on screen, turned with the shape.
+POINT TurnAbout(const RECT& canvas, const Rect& r, POINT p, double radians) {
+    const double cx = canvas.left + (r.x + r.w / 2.0) * g.zoom, cy = canvas.top + (r.y + r.h / 2.0) * g.zoom;
+    const double c = std::cos(radians), s = std::sin(radians), dx = p.x - cx, dy = p.y - cy;
+    return POINT{static_cast<LONG>(std::lround(cx + dx * c - dy * s)),
+                 static_cast<LONG>(std::lround(cy + dx * s + dy * c))};
+}
+
+POINT ShapeRotateHandlePoint(const RECT& canvas, const Rect& r, double radians) {
+    POINT top = SelectionHandlePoint(canvas, r, 3);
+    top.y -= 22;
+    const POINT above = TurnAbout(canvas, r, top, radians);
+    const RECT vp = ViewportRect();
+    if (HitRect(vp, above.x, above.y)) return above;
+    POINT bottom = SelectionHandlePoint(canvas, r, 4);   // no room that side: use the other
+    bottom.y += 22;
+    return TurnAbout(canvas, r, bottom, radians);
+}
+
+bool HitShapeRotateHandle(int x, int y) {
+    if (!g.tool) return false;
+    const Rect r = g.tool->EditRect();
+    if (r.w <= 1 || r.h <= 1) return false;
+    const POINT p = ShapeRotateHandlePoint(CanvasRect(), r, g.tool->EditAngle());
+    return std::abs(p.x - x) <= 7 && std::abs(p.y - y) <= 7;
+}
+
+struct ShapeRotateDrag { bool active = false; double screenX = 0, screenY = 0, startPointer = 0, startAngle = 0; };
+ShapeRotateDrag g_shapeRotate;
+
+void BeginShapeRotate(int x, int y) {
+    const RECT canvas = CanvasRect();
+    const Rect r = g.tool->EditRect();
+    g_shapeRotate.active = true;
+    g_shapeRotate.screenX = canvas.left + (r.x + r.w / 2.0) * g.zoom;
+    g_shapeRotate.screenY = canvas.top + (r.y + r.h / 2.0) * g.zoom;
+    g_shapeRotate.startPointer = std::atan2(y - g_shapeRotate.screenY, x - g_shapeRotate.screenX);
+    g_shapeRotate.startAngle = g.tool->EditAngle();
+}
+
+void ApplyShapeRotate(int x, int y, bool snap) {
+    if (!g.tool) return;
+    constexpr double kStep = 3.14159265358979323846 / 12.0;
+    double angle = g_shapeRotate.startAngle +
+                   std::atan2(y - g_shapeRotate.screenY, x - g_shapeRotate.screenX) - g_shapeRotate.startPointer;
+    if (snap) angle = std::round(angle / kStep) * kStep;
+    g.tool->SetEditAngle(angle);
+}
+
 bool BeginSelectionRotate(int x, int y) {
     const Rect sel = g.tool->SelectionRect();
     const POINT mid{(SelectionHandlePoint(CanvasRect(), sel, 5).x + SelectionHandlePoint(CanvasRect(), sel, 8).x) / 2,
@@ -1132,12 +1188,27 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
                 HGDIOBJ oldBr = SelectObject(hdc, GetStockObject(NULL_BRUSH));
                 HPEN dash = CreatePen(PS_DASH, 1, ui_theme::ActiveTokens().kSliderFill);
                 HGDIOBJ oldPen = SelectObject(hdc, dash);
-                Rectangle(hdc, canvas.left + er.x * g.zoom, canvas.top + er.y * g.zoom,
-                          canvas.left + (er.x + er.w) * g.zoom, canvas.top + (er.y + er.h) * g.zoom);
+                const double angle = g.tool->EditAngle();
+                POINT box[5];
+                const int corners[5] = {5, 6, 8, 7, 5};
+                for (int i = 0; i < 5; ++i)
+                    box[i] = TurnAbout(canvas, er, SelectionHandlePoint(canvas, er, corners[i]), angle);
+                const int oldBk = SetBkMode(hdc, TRANSPARENT);   // the shape shows between the dashes
+                Polyline(hdc, box, 5);
+                SetBkMode(hdc, oldBk);
+                const POINT knob = ShapeRotateHandlePoint(canvas, er, angle);
+                HPEN solid = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderFill);
+                SelectObject(hdc, solid);
+                SelectObject(hdc, GetStockObject(WHITE_BRUSH));
+                Ellipse(hdc, knob.x - 6, knob.y - 6, knob.x + 7, knob.y + 7);
+                for (int handle = 1; handle <= 8; ++handle) {
+                    const POINT p = TurnAbout(canvas, er, SelectionHandlePoint(canvas, er, handle), angle);
+                    Rectangle(hdc, p.x - 3, p.y - 3, p.x + 3, p.y + 3);
+                }
                 SelectObject(hdc, oldPen);
                 SelectObject(hdc, oldBr);
+                DeleteObject(solid);
                 DeleteObject(dash);
-                DrawSelectionHandles(hdc, canvas, er);
             }
         }
     }
@@ -1388,7 +1459,8 @@ CommandLayout BuildCommandLayout() {
     addBtn(tx[0], top + 42, 34, 34, 802, nullptr, "eraser.png", g.toolKind == PaintToolKind::Eraser);
     addBtn(tx[1], top + 42, 34, 34, 804, nullptr, "picker.png", g.toolKind == PaintToolKind::PickColor);
     addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "zoom.png", g.toolKind == PaintToolKind::Zoom);
-    x += 118;
+    addBtn(x + 118, top + 4, 34, 34, 325, nullptr, "hand_glyph.png", g_handMode);
+    x += 156;
     L.groups.push_back({L"Tools", toolsLeft, x});
     x += 6;
     }
@@ -1436,6 +1508,12 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 4, top + 42, 110, 34, 323, L"Use system", "colors.png", g_themeFollowsSystem);
         x += 120;
         L.groups.push_back({L"Theme", themeLeft, x});
+        x += 6;
+        const int hideLeft = x;
+        addBtn(x + 4, top + 4, 104, 34, 324, L"Auto-hide", "ribbon.png", g_ribbonAutoHide);
+        addBtn(x + 4, top + 42, 104, 34, 325, L"Hand (H)", "hand_glyph.png", g_handMode);
+        x += 114;
+        L.groups.push_back({L"Toolbar", hideLeft, x});
         x += 6;
     }
 
@@ -2458,6 +2536,7 @@ bool HandleRibbonTabClick(int x, int y) {
     for (int i = 0; i < 5; ++i) {
         if (HitRect(tabRects[i], x, y)) {
             g_activeRibbonTab = i;
+            if (g_ribbonAutoHide) g_commandBarVisible = true;
             InvalidateRect(g.hwnd, nullptr, TRUE);
             return true;
         }
@@ -2618,6 +2697,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 407: return L"Crop";
         case 9006: return L"Rotate";
         case 421: return L"Remove background";
+        case 325: return L"Hand: drag to move a zoomed picture (H, Space+drag or middle drag)";
         case 9005: return L"Flip";
         case 405: return L"Resize";
         case 806: return L"Pencil";
@@ -3942,8 +4022,10 @@ static void LoadEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    char c[4] = {0, 0, 0, 0}; DWORD n = 0;
-    if (ReadFile(f, c, 4, &n, nullptr) && n >= 1) {
+    char c[5] = {0, 0, 0, 0, 0}; DWORD n = 0;
+    if (ReadFile(f, c, 5, &n, nullptr) && n >= 1) {
+        g_ribbonAutoHide = n >= 5 && c[4] == 'H';
+        if (g_ribbonAutoHide) g_commandBarVisible = false;
         g_mode = DecodeModeChar(c[0]);
         if (n >= 2 && c[1] >= '0' && c[1] <= '2') g_stickerSize = c[1] - '0';  // 2nd byte: sticker size
         g_themeFollowsSystem = n >= 3 && c[2] == 'S';
@@ -3959,10 +4041,10 @@ static void SaveEditorMode() {
     if (path.empty()) return;
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
-    const char c[4] = {EncodeModeChar(g_mode), static_cast<char>('0' + g_stickerSize),
+    const char c[5] = {EncodeModeChar(g_mode), static_cast<char>('0' + g_stickerSize),
                        g_themeFollowsSystem ? 'S' : ui_theme::EncodeThemeChar(ui_theme::CurrentTheme()),
-                       static_cast<char>(g_stickerOpacity)};
-    DWORD n = 0; WriteFile(f, c, 4, &n, nullptr);
+                       static_cast<char>(g_stickerOpacity), g_ribbonAutoHide ? 'H' : '-'};
+    DWORD n = 0; WriteFile(f, c, 5, &n, nullptr);
     CloseHandle(f);
 }
 
@@ -4057,6 +4139,7 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 102, L"&Save");
     AppendMenuW(file, MF_STRING, 103, L"Save &As...");
     AppendMenuW(file, MF_STRING, 116, L"Save as pro&ject...");
+    AppendMenuW(file, MF_STRING, 117, L"S&hare...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
@@ -4097,6 +4180,22 @@ static void AddRecentFile(const std::wstring& path) {
     if (g_recentFiles.size() > kMaxRecentFiles) g_recentFiles.resize(kMaxRecentFiles);
     SaveRecentFiles();
     UpdateRecentFilesMenu();
+}
+
+// The file to hand to the share sheet: the saved file when it is up to date, otherwise a
+// PNG copy of the picture as it looks now (PNG, so nothing is lost). Empty on failure.
+static std::wstring PrepareShareFile() {
+    if (!g.filePath.empty() && !DocDirty() && !IsProjectPath(g.filePath) &&
+        GetFileAttributesW(g.filePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return g.filePath;
+    wchar_t temp[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, temp) == 0) return {};
+    const std::wstring dir = std::wstring(temp) + L"PaintRebuild";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    std::wstring name = g.filePath.substr(g.filePath.find_last_of(L'\\') + 1);
+    name = name.substr(0, name.rfind(L'.'));
+    const std::wstring path = dir + L"\\" + (name.empty() ? L"Untitled" : name) + L".png";
+    return SaveImageWic(*FlattenedCopy(), path) ? path : std::wstring{};
 }
 
 void SelectFile(bool save, bool project = false) {
@@ -4605,6 +4704,12 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
 }
 
 void DoCommand(WORD id) {
+    if (id == 325) {
+        g_handMode = !g_handMode;
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if ((id >= 700 && id <= 711) || (id >= 800 && id <= 821) || id == 206) g_handMode = false;   // picking a tool
     // Command wiring audit (2026-12-04, code inspection — the sessions 186-190
     // panels/menus were previously only visually verified in the real app):
     // every menu id (68, incl. the View menu's kCmd* entries) and every ribbon
@@ -4644,10 +4749,19 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
-    if (id == 308) {
-        g_commandBarVisible = !g_commandBarVisible;
-        if (HMENU m = g_mainMenu)
+    if (id == 308 || id == 324) {   // show / hide the ribbon, or hide it automatically
+        if (id == 324) {
+            g_ribbonAutoHide = !g_ribbonAutoHide;
+            g_commandBarVisible = !g_ribbonAutoHide;
+            SaveEditorMode();
+        } else {
+            if (g_ribbonAutoHide) { g_ribbonAutoHide = false; SaveEditorMode(); }
+            g_commandBarVisible = !g_commandBarVisible;
+        }
+        if (HMENU m = g_mainMenu) {
             CheckMenuItem(m, 308, MF_BYCOMMAND | (g_commandBarVisible ? MF_CHECKED : MF_UNCHECKED));
+            CheckMenuItem(m, 324, MF_BYCOMMAND | (g_ribbonAutoHide ? MF_CHECKED : MF_UNCHECKED));
+        }
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
@@ -5242,6 +5356,13 @@ void DoCommand(WORD id) {
             }
             break;
         case 103: SelectFile(true); break;
+        case 117: {
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            const std::wstring file = PrepareShareFile();
+            if (file.empty() || !ShareFile(g.hwnd, file))
+                MessageBoxW(g.hwnd, L"Windows sharing could not be opened.", L"PaintRebuild", MB_OK);
+            break;
+        }
         case 116:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             SelectFile(true, true);
@@ -5701,6 +5822,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     }
     switch (message) {
         case WM_SETCURSOR:
+            if (LOWORD(lParam) == HTCLIENT && (g_panning || g_handMode)) {
+                POINT cp; GetCursorPos(&cp); ScreenToClient(hwnd, &cp);
+                if (g_panning || HitRect(ViewportRect(), cp.x, cp.y)) {
+                    SetCursor(LoadCursor(nullptr, g_panning ? IDC_SIZEALL : IDC_HAND));
+                    return TRUE;
+                }
+            }
             if (g_armedSticker >= 0 && LOWORD(lParam) == HTCLIENT) {
                 POINT cp; GetCursorPos(&cp); ScreenToClient(hwnd, &cp);
                 if (HitRect(ViewportRect(), cp.x, cp.y)) { SetCursor(LoadCursor(nullptr, IDC_CROSS)); return TRUE; }
@@ -5803,6 +5931,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_STRING, 304, L"Show &Grid");
             AppendMenuW(view, MF_STRING, 307, L"Show &Ruler");
             AppendMenuW(view, MF_STRING | MF_CHECKED, 308, L"Show &Command bar");
+            AppendMenuW(view, MF_STRING | (g_ribbonAutoHide ? MF_CHECKED : 0), 324, L"Automatically &hide command bar");
             AppendMenuW(view, MF_STRING | MF_CHECKED, 312, L"Show &Status bar");
             AppendMenuW(view, MF_STRING, 309, L"&Full screen");
             AppendMenuW(view, MF_STRING, 310, L"&Thumbnail");
@@ -5875,6 +6004,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g.image) g_revBeforeDown = g.image->revision();
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
+            if ((g_handMode || (GetKeyState(VK_SPACE) & 0x8000)) && HitRect(ViewportRect(), x, y)) {
+                g_panning = true;
+                g_panLast = POINT{x, y};
+                SetCapture(hwnd);
+                SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
+                return 0;
+            }
             if (HandleStatusBarClick(x, y)) return 0;
             if (HandleRibbonTabClick(x, y)) return 0;
             if (HandleDocTabClick(x, y)) return 0;
@@ -5891,6 +6027,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     g.drawing = true; SetCapture(hwnd);
                     return 0;
                 }
+            }
+            if (g_armedSticker < 0 && HitRect(ViewportRect(), x, y) && HitShapeRotateHandle(x, y)) {
+                BeginShapeRotate(x, y);
+                SetCapture(hwnd);
+                return 0;
             }
             if (g_armedSticker < 0 && HitRect(ViewportRect(), x, y) && HitRotateHandle(x, y)) {
                 if (BeginSelectionRotate(x, y)) SetCapture(hwnd);
@@ -6002,6 +6143,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_dragControl == 4) { ApplyToleranceSliderY(y); return 0; }
             if (g_dragControl == 5) { ApplyLayerOpacitySliderX(x); return 0; }  // docked layer opacity
             if (g_dragControl == 3) { ApplyZoomSliderX(x); return 0; }
+            if (g_panning) {
+                g_scrollX -= x - g_panLast.x;
+                g_scrollY -= y - g_panLast.y;
+                g_panLast = POINT{x, y};
+                ClampScroll();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (g_shapeRotate.active) {
+                ApplyShapeRotate(x, y, (wParam & MK_SHIFT) != 0);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (g_selRotate.active) {
                 ApplySelectionRotate(x, y, (wParam & MK_SHIFT) != 0);
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -6121,7 +6275,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+        case WM_MBUTTONDOWN: {   // middle drag pans with any tool
+            const int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            if (!HitRect(ViewportRect(), x, y) || GetCapture() == hwnd) return 0;
+            g_panning = true;
+            g_panLast = POINT{x, y};
+            SetCapture(hwnd);
+            SetCursor(LoadCursor(nullptr, IDC_SIZEALL));
+            return 0;
+        }
+        case WM_MBUTTONUP:
+            if (g_panning) { g_panning = false; ReleaseCapture(); }
+            return 0;
         case WM_LBUTTONUP: {
+            if (g_panning) { g_panning = false; ReleaseCapture(); return 0; }
+            // Auto-hide: work below the open ribbon closes it, once this release is handled.
+            if (g_ribbonAutoHide && g_commandBarVisible && GET_Y_LPARAM(lParam) >= CommandBarTop() + kCommandBarHeight)
+                PostMessageW(hwnd, kHideRibbonMessage, 0, 0);
+            if (g_shapeRotate.active) {
+                g_shapeRotate.active = false;
+                ReleaseCapture();
+                SetTitle();
+                InvalidateRect(hwnd, nullptr, TRUE);
+                return 0;
+            }
             if (g_dragControl != 0) {
                 g_dragControl = 0;
                 ReleaseCapture();
@@ -6280,6 +6457,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case '0': g.zoom = 1; InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     default: break;
                 }
+            } else if (!g_textEdit && wParam == 'H') {
+                DoCommand(325);
+                return 0;
             } else if (!g_textEdit && wParam == VK_PRIOR) {
                 OpenAdjacentFile(-1);
                 return 0;
@@ -6365,6 +6545,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_themeFollowsSystem && lParam && lstrcmpW(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0)
                 ApplyTheme(SystemTheme());
             return DefWindowProcW(hwnd, message, wParam, lParam);
+        case kHideRibbonMessage:
+            if (g_ribbonAutoHide) g_commandBarVisible = false;
+            InvalidateRect(hwnd, nullptr, TRUE);
+            return 0;
         case WM_SIZE:
             ClampScroll();
             InvalidateRect(hwnd, nullptr, TRUE);

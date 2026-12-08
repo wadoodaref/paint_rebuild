@@ -81,7 +81,7 @@ try {
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'selftest' 'pr_selftest.exe' "call `"$vcvars`" >nul && cl $common $src /Fe:pr_selftest.exe /link /SUBSYSTEM:CONSOLE"
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
-        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib"
+        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib"
     } else {
         $common = '-std=c++17 -O2 -Wall -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0602 -DWINVER=0x0602 -static'
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '

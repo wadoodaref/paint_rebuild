@@ -127,14 +127,42 @@ Simple mode, Paint:
 - [x] Brushes: separate Calligraphy brush and Calligraphy pen (2026-12-08; nib angles from classic Paint, not measured).
 - Shapes stay inline in the ribbon (keep the ribbon).
 - [x] Remove background button ("Cutout") in the Image group; it still keys on the corner colour, unlike Paint's AI version.
-- [x] Ctrl+R for rulers; theme "Use system". - [ ] "Automatically hide toolbar".
-- [x] File menu: Save as project. - [ ] Share.
+- [x] Ctrl+R for rulers; theme "Use system"; "Automatically hide toolbar" (View tab, "Auto-hide").
+- [x] File menu: Save as project; Share (MSVC build; the Windows share sheet itself is not yet opened in a test).
+- [x] Hand tool (H, Space+drag, middle-button drag) to move a zoomed picture.
 
 Simple mode, Paint 3D (2D):
-- [ ] Rotate handle on editable shapes.
+- [x] Rotate handle on editable shapes (Shift snaps to 15 degrees).
 - [ ] History video export (listed under Non-goals on 2026-12-04; reconfirm with the user).
 
 Not planned: Copilot / AI items (see Non-goals).
+
+## Advanced mode plan (proposed 2026-12-08, not started)
+
+Already there: docked tool palette; Layers, History and Effects panels; blend modes
+and layer opacity; layered `.prproj`; adjustment sliders and filter presets; Magic
+Select with refine brushes; corner-colour background removal; lossless JPEG engine.
+
+Ideas come from Paint.NET (simplicity, effects menu), GIMP (selection and clone
+tools), Photoshop/Photopea (masks, adjustment layers) and darktable-style
+non-destructive editing. Behaviour only; no code or assets are copied.
+
+Easy-to-use rules for every stage:
+- Simple mode stays as it is; new controls appear only in Advanced mode.
+- Same ribbon. A new feature gets one button with a plain name and a tooltip.
+- Every adjustment has live preview, Reset, and Before/After.
+- Nothing alters original pixels unless the user chooses "Apply".
+
+| Stage | Features | Why first / notes |
+|---|---|---|
+| A1 Photo fixes | Auto-fix (levels, contrast, white balance); Levels with histogram; Hue/Saturation; Straighten; Crop to fixed ratios | Most used on real photos; mostly pixel maths in `src/core`, so FastStone can use it |
+| A2 Better selections | Add/subtract/intersect; Feather; Grow/Shrink; Smooth edge; save and load a selection | Needed by A3 and A4; move from a hard mask to an 8-bit mask |
+| A3 Retouch | Clone stamp; Spot heal; Red-eye; Blur/Sharpen/Dodge/Burn brushes | Classical algorithms, offline, no AI |
+| A4 Layers | Layer masks; adjustment layers; drop shadow, outline and glow; groups; more blend modes | Non-destructive editing; needs a new `.prproj` version that still reads the old one |
+| A5 Create | Gradient fill; editable text layers; guides, grid snapping; align; perspective crop | |
+| A6 Output and batch | Export dialog with size/quality preview; resize/convert/watermark many files; record and replay steps | Shared with FastStone; keeps lossless JPEG paths where possible |
+
+Later, only if wanted: Curves, RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone
 - `src/core/` includes no `windows.h`, so it can become a library both apps link.

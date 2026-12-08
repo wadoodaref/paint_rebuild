@@ -104,6 +104,8 @@ public:
     // Editable shapes: a shape stays live (move / resize handles) after the mouse is released.
     // EditRect() is its box (empty when nothing is being edited); Commit() makes it permanent.
     virtual Rect EditRect() const { return Rect{}; }
+    virtual double EditAngle() const { return 0.0; }   // radians, clockwise on screen
+    virtual void SetEditAngle(double /*radians*/) {}
     virtual void Commit() {}
     virtual void SetViewScale(int /*pixelsPerImagePixel*/) {}
     virtual void OnClear() {}
@@ -235,6 +237,13 @@ public:
     void OnKeyDown(unsigned virtualKey) override;
     void OnCancel() override;
     Rect EditRect() const override { return editing_ ? rect_ : Rect{}; }
+    double EditAngle() const override { return angle_; }
+    void SetEditAngle(double radians) override {
+        if (!editing_) return;
+        angle_ = radians;
+        Redraw();
+        modified_ = true;
+    }
     void Commit() override;
     void SetViewScale(int scale) override { scale_ = scale < 1 ? 1 : scale; }
     // 1..8 = left, right, top, bottom, top-left, top-right, bottom-left, bottom-right (as the selection handles).
@@ -248,6 +257,8 @@ private:
     int scale_ = 1;
     Rect rect_{};
     Rect rectAtGrab_{};
+    double angle_ = 0.0;
+    Point Unrotated(const Point& p) const;   // `p` in the shape's own, unturned frame
     Point grab_{};
     void Redraw();
     bool filled_;
