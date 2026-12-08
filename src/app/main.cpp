@@ -242,6 +242,7 @@ void RebuildToolAfterLayerChange();
 bool HasActiveSelection();
 bool SelectionIsInverted();
 bool PaletteColor(int index, Color& out);
+bool g_themeFollowsSystem = false;   // theme choice "Use system"
 void SetSelectionRect(const Rect& rect);
 
 HWND g_textEdit = nullptr;
@@ -1370,7 +1371,8 @@ CommandLayout BuildCommandLayout() {
     addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
     addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
     addBtn(x + 152, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
-    x += 214;
+    addBtn(x + 212, top + 4, 66, 72, 421, L"Cutout", "remove_bg.png");
+    x += 284;
     L.groups.push_back({L"Image", imgLeft, x});
     x += 6;
 
@@ -1431,6 +1433,7 @@ CommandLayout BuildCommandLayout() {
         const int themeLeft = x;
         addBtn(x + 4, top + 4, 110, 34, 322, L"Dark theme", "colors.png",
                ui_theme::CurrentTheme() == ui_theme::Theme::Dark);
+        addBtn(x + 4, top + 42, 110, 34, 323, L"Use system", "colors.png", g_themeFollowsSystem);
         x += 120;
         L.groups.push_back({L"Theme", themeLeft, x});
         x += 6;
@@ -1497,6 +1500,7 @@ CommandLayout BuildCommandLayout() {
         const bool brushActive = (g.toolKind == PaintToolKind::Brush ||
                                   g.toolKind == PaintToolKind::Airbrush ||
                                   g.toolKind == PaintToolKind::Calligraphic ||
+                                  g.toolKind == PaintToolKind::CalligraphyBrush ||
                                   g.toolKind == PaintToolKind::OilBrush ||
                                   g.toolKind == PaintToolKind::Watercolor ||
                                   g.toolKind == PaintToolKind::Marker ||
@@ -1507,7 +1511,8 @@ CommandLayout BuildCommandLayout() {
                                   g.toolKind == PaintToolKind::PictureStamp ||
                                   g.toolKind == PaintToolKind::TextureBrush);
         const char* brushIcon = (g.toolKind == PaintToolKind::Airbrush) ? "airbrush.png"
-                              : (g.toolKind == PaintToolKind::Calligraphic) ? "calligraphy.png"
+                              : (g.toolKind == PaintToolKind::Calligraphic ||
+                                 g.toolKind == PaintToolKind::CalligraphyBrush) ? "calligraphy.png"
                               : "brush.png";
         addBtn(x + 6, top + 4, 76, 72, 807, L"Brushes", brushIcon, brushActive, true);
         x += 84;
@@ -2612,6 +2617,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9004: return L"Select";
         case 407: return L"Crop";
         case 9006: return L"Rotate";
+        case 421: return L"Remove background";
         case 9005: return L"Flip";
         case 405: return L"Resize";
         case 806: return L"Pencil";
@@ -3457,6 +3463,15 @@ static HMENU g_effectsMenu = nullptr;
 constexpr WORD kCmdAdvancedMode = 320;
 constexpr WORD kCmdViewMode = 321;
 constexpr WORD kCmdDarkTheme = 322;
+constexpr WORD kCmdSystemTheme = 323;
+
+// The theme Windows uses for apps (Settings > Personalisation > Colours).
+static ui_theme::Theme SystemTheme() {
+    DWORD light = 1, size = sizeof(light);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    return light ? ui_theme::Theme::Light : ui_theme::Theme::Dark;
+}
 
 static void RegisterBuiltInFeatures() {
     auto add = [](int id, const wchar_t* name, const wchar_t* tip, EditorMode mode,
@@ -3931,7 +3946,9 @@ static void LoadEditorMode() {
     if (ReadFile(f, c, 4, &n, nullptr) && n >= 1) {
         g_mode = DecodeModeChar(c[0]);
         if (n >= 2 && c[1] >= '0' && c[1] <= '2') g_stickerSize = c[1] - '0';  // 2nd byte: sticker size
-        if (n >= 3) ui_theme::SetTheme(ui_theme::DecodeThemeChar(c[2]));  // 3rd byte: theme ('D'/'L'); old 2-byte files load as Light
+        g_themeFollowsSystem = n >= 3 && c[2] == 'S';
+        if (g_themeFollowsSystem) ui_theme::SetTheme(SystemTheme());
+        else if (n >= 3) ui_theme::SetTheme(ui_theme::DecodeThemeChar(c[2]));  // 3rd byte: theme ('D'/'L'); old 2-byte files load as Light
         if (n >= 4) { const int o = static_cast<unsigned char>(c[3]); if (o <= 100) g_stickerOpacity = o; }  // 4th byte: sticker opacity 0-100
     }
     CloseHandle(f);
@@ -3943,7 +3960,7 @@ static void SaveEditorMode() {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) return;
     const char c[4] = {EncodeModeChar(g_mode), static_cast<char>('0' + g_stickerSize),
-                       ui_theme::EncodeThemeChar(ui_theme::CurrentTheme()),
+                       g_themeFollowsSystem ? 'S' : ui_theme::EncodeThemeChar(ui_theme::CurrentTheme()),
                        static_cast<char>(g_stickerOpacity)};
     DWORD n = 0; WriteFile(f, c, 4, &n, nullptr);
     CloseHandle(f);
@@ -3966,14 +3983,25 @@ static void ToggleEditorMode() {
     InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
-static void ToggleTheme() {
-    ui_theme::SetTheme(ui_theme::CurrentTheme() == ui_theme::Theme::Dark
-                           ? ui_theme::Theme::Light : ui_theme::Theme::Dark);
+static void ApplyTheme(ui_theme::Theme theme) {
+    ui_theme::SetTheme(theme);
     SaveEditorMode();
-    if (g_mainMenu)
+    if (g_mainMenu) {
         CheckMenuItem(g_mainMenu, kCmdDarkTheme,
-                      MF_BYCOMMAND | (ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? MF_CHECKED : MF_UNCHECKED));
+                      MF_BYCOMMAND | (theme == ui_theme::Theme::Dark ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(g_mainMenu, kCmdSystemTheme, MF_BYCOMMAND | (g_themeFollowsSystem ? MF_CHECKED : MF_UNCHECKED));
+    }
     InvalidateRect(g.hwnd, nullptr, TRUE);  // instant apply, no restart
+}
+
+static void ToggleTheme() {
+    g_themeFollowsSystem = false;
+    ApplyTheme(ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? ui_theme::Theme::Light : ui_theme::Theme::Dark);
+}
+
+static void ToggleSystemTheme() {
+    g_themeFollowsSystem = !g_themeFollowsSystem;
+    ApplyTheme(g_themeFollowsSystem ? SystemTheme() : ui_theme::CurrentTheme());
 }
 
 static void LoadRecentFiles() {
@@ -4028,6 +4056,7 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 111, L"Pre&vious file\tPgUp");
     AppendMenuW(file, MF_STRING, 102, L"&Save");
     AppendMenuW(file, MF_STRING, 103, L"Save &As...");
+    AppendMenuW(file, MF_STRING, 116, L"Save as pro&ject...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
@@ -4070,7 +4099,7 @@ static void AddRecentFile(const std::wstring& path) {
     UpdateRecentFilesMenu();
 }
 
-void SelectFile(bool save) {
+void SelectFile(bool save, bool project = false) {
     wchar_t path[MAX_PATH] = {};
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
@@ -4080,6 +4109,10 @@ void SelectFile(bool save) {
     ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
+    if (project) {   // preselect the layered project type
+        ofn.nFilterIndex = 5;
+        ofn.lpstrDefExt = L"prproj";
+    }
     const BOOL ok = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
     if (!ok) return;
     if (save) {
@@ -4584,6 +4617,7 @@ void DoCommand(WORD id) {
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
     if (id == kCmdAdvancedMode) { ToggleEditorMode(); return; }
     if (id == kCmdDarkTheme) { ToggleTheme(); return; }
+    if (id == kCmdSystemTheme) { ToggleSystemTheme(); return; }
     if (const Feature* feature = g_features.Find(id)) {
         if (g_features.IsAvailable(id, g_mode) && feature->apply)
             WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
@@ -4997,6 +5031,7 @@ void DoCommand(WORD id) {
             case PaintToolKind::Brush: currentId = 701; break;
             case PaintToolKind::Airbrush: currentId = 702; break;
             case PaintToolKind::Calligraphic: currentId = 703; break;
+            case PaintToolKind::CalligraphyBrush: currentId = 711; break;
             case PaintToolKind::OilBrush: currentId = 704; break;
             case PaintToolKind::Watercolor: currentId = 705; break;
             case PaintToolKind::Marker: currentId = 706; break;
@@ -5116,12 +5151,12 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
-    if (id >= 700 && id <= 710) {
+    if (id >= 700 && id <= 711) {
         static const PaintToolKind brushTools[] = {
             PaintToolKind::Pencil, PaintToolKind::Brush, PaintToolKind::Airbrush,
             PaintToolKind::Calligraphic, PaintToolKind::OilBrush, PaintToolKind::Watercolor,
             PaintToolKind::Marker, PaintToolKind::Crayon, PaintToolKind::NaturalPencil,
-            PaintToolKind::SprayCan, PaintToolKind::PixelPen};
+            PaintToolKind::SprayCan, PaintToolKind::PixelPen, PaintToolKind::CalligraphyBrush};
         g.toolKind = brushTools[id - 700];
         RebuildTool();
         InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -5207,6 +5242,10 @@ void DoCommand(WORD id) {
             }
             break;
         case 103: SelectFile(true); break;
+        case 116:
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            SelectFile(true, true);
+            break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
         case 105: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), false); break; }
         case 106: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), true); break; }
@@ -5772,6 +5811,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(view, MF_STRING | (g_mode == EditorMode::Advanced ? MF_CHECKED : 0), kCmdAdvancedMode, L"&Advanced mode");
             AppendMenuW(view, MF_STRING | (ui_theme::CurrentTheme() == ui_theme::Theme::Dark ? MF_CHECKED : 0), kCmdDarkTheme, L"&Dark theme");
+            AppendMenuW(view, MF_STRING | (g_themeFollowsSystem ? MF_CHECKED : 0), kCmdSystemTheme, L"Use s&ystem theme");
             HMENU imageMenu = CreatePopupMenu();
             AppendMenuW(imageMenu, MF_STRING, 400, L"&Invert Colors");
             AppendMenuW(imageMenu, MF_STRING, 410, L"&Adjust (Brightness, Contrast, Saturation...)...");
@@ -6222,6 +6262,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                         if (g.tool) { g.tool->OnCancel(); g.drawing = false; InvalidateRect(hwnd, nullptr, TRUE); }
                         return 0;
                     case 'G': DoCommand(304); return 0;
+                    case 'R': DoCommand(307); return 0;
                     case 'I': DoCommand(400); return 0;
                     case 'N': DoCommand(100); return 0;
                     case VK_TAB: SwitchDocRelative((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1); return 0;
@@ -6320,6 +6361,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+        case WM_SETTINGCHANGE:
+            if (g_themeFollowsSystem && lParam && lstrcmpW(reinterpret_cast<LPCWSTR>(lParam), L"ImmersiveColorSet") == 0)
+                ApplyTheme(SystemTheme());
+            return DefWindowProcW(hwnd, message, wParam, lParam);
         case WM_SIZE:
             ClampScroll();
             InvalidateRect(hwnd, nullptr, TRUE);

@@ -80,6 +80,8 @@ void CStrokeTool::Stamp(const Point& p) {
         for (int dx = -radius; dx <= radius; ++dx) {
             if (kind_ == PaintToolKind::Calligraphic) {
                 if (std::abs(dx - dy) > std::max(1, radius / 2)) continue;
+            } else if (kind_ == PaintToolKind::CalligraphyBrush) {
+                if (std::abs(dx + dy) > std::max(1, radius / 2)) continue;
             } else if (!square_ && dx * dx + dy * dy > radius * radius + radius) {
                 continue;
             }
@@ -1120,6 +1122,7 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
         case PaintToolKind::Airbrush:
             return std::make_unique<CStrokeTool>(context, kind, false, false, true);
         case PaintToolKind::Calligraphic:
+        case PaintToolKind::CalligraphyBrush:
             return std::make_unique<CStrokeTool>(context, kind, false, true, false);
         case PaintToolKind::OilBrush:
         case PaintToolKind::Watercolor:
@@ -1176,6 +1179,7 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::Brush: return "Brush";
         case PaintToolKind::Airbrush: return "Airbrush";
         case PaintToolKind::Calligraphic: return "Calligraphy pen";
+        case PaintToolKind::CalligraphyBrush: return "Calligraphy brush";
         case PaintToolKind::OilBrush: return "Oil brush";
         case PaintToolKind::Watercolor: return "Watercolor";
         case PaintToolKind::Marker: return "Marker";

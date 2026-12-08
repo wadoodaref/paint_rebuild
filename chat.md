@@ -2590,3 +2590,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC build; pr_selftest 549 / 0 FAIL; temporary harness driving main.cpp on a private window station (own clipboard): 48 / 0 FAIL; 4 clipboard decoder cases pass; one off-screen render compared with the source.
 - Not verified: hands-on mouse use, dialogs, popups, text tool, curve/polygon, stickers, dark theme, Advanced mode.
 - Open: the eraser on an upper layer was not checked.
+
+## Session 193 – 2026-12-08 – ribbon additions; lossless saving re-checked
+- Added: Calligraphy brush (command 711), Cutout (remove background) button with Paint's icon, Ctrl+R, Save as project, "Use system" theme.
+- Lossless, re-checked through the real open/crop/save path: unchanged JPEG save is byte-identical; JPEG to PNG keeps every pixel; JPEG crop saves without re-encoding (the crop grows to the block grid, 200x160 became 208x176). tools/verify_lossless.ps1: 0 FAIL (set PR_VCVARS on this PC).
+- Re-encodes by design or as a limit: pixel edits, resize, saving to JPEG from another format, layered export, Copy to.
+- Verification: pr_selftest 549 / 0 FAIL; temporary harness 58 / 0 FAIL.

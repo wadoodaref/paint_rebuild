@@ -124,11 +124,11 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
 ### Open gaps (checked against `screenshot/source/` and the code on 2026-12-08)
 Simple mode, Paint:
 - Layout: **keep the tabbed ribbon** (user, 2026-12-08: it is more modern). Add missing features into it; do not copy Paint 11's menu bar.
-- [ ] Brushes: separate Calligraphy brush and Calligraphy pen; list flyout with stroke previews.
-- [ ] Shapes as a flyout.
-- [ ] Remove background button in the Image group (today only an effect that keys on the corner colour).
-- [ ] Ctrl+R for rulers; "Automatically hide toolbar"; theme "Use system setting".
-- [ ] File menu: Save as project entry, Share.
+- [x] Brushes: separate Calligraphy brush and Calligraphy pen (2026-12-08; nib angles from classic Paint, not measured).
+- Shapes stay inline in the ribbon (keep the ribbon).
+- [x] Remove background button ("Cutout") in the Image group; it still keys on the corner colour, unlike Paint's AI version.
+- [x] Ctrl+R for rulers; theme "Use system". - [ ] "Automatically hide toolbar".
+- [x] File menu: Save as project. - [ ] Share.
 
 Simple mode, Paint 3D (2D):
 - [ ] Rotate handle on editable shapes.

@@ -11,9 +11,10 @@ namespace pr {
 namespace {
 
 struct Cell { int id; const char* icon; const wchar_t* label; };
-const Cell kBrushes[10] = {
+const Cell kBrushes[11] = {
     {701, "brush_32.png", L"Brush"},
-    {703, "p3d_calligraphy.png", L"Calligraphy brush"},
+    {711, "calligraphy_32.png", L"Calligraphy brush"},
+    {703, "p3d_calligraphy.png", L"Calligraphy pen"},
     {702, "airbrush_32.png", L"Airbrush"},
     {704, "p3d_oil.png", L"Oil brush"},
     {705, "p3d_watercolor.png", L"Watercolour"},
@@ -34,11 +35,11 @@ const Row kRows[4] = {
 
 struct State {
     int current = 0;
-    int hover = -1;      // 0-9 brush cell, 100+ text row
+    int hover = -1;      // 0-10 brush cell, 100+ text row
     int result = 0;
     bool done = false;
     POINT anchor{};
-    int pad = 0, cell = 0, head = 0, rowH = 0, cols = 5;   // layout in device pixels
+    int pad = 0, cell = 0, head = 0, rowH = 0, cols = 6;   // layout in device pixels
     int width = 0, height = 0;
 };
 State g_s;
@@ -55,7 +56,7 @@ RECT RowRect(int i) {
 }
 
 int HitTest(int x, int y) {
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 11; ++i) {
         const RECT r = CellRect(i);
         if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) return i;
     }
@@ -85,15 +86,15 @@ void Paint(HWND hwnd) {
 
     // Caption: the hovered brush's name, else the selected one (like Paint 3D's panel title).
     const wchar_t* title = L"Brushes";
-    const int shown = g_s.hover >= 0 && g_s.hover < 10 ? g_s.hover : -1;
-    for (int i = 0; i < 10; ++i)
+    const int shown = g_s.hover >= 0 && g_s.hover < 11 ? g_s.hover : -1;
+    for (int i = 0; i < 11; ++i)
         if (shown == i || (shown < 0 && kBrushes[i].id == g_s.current)) title = kBrushes[i].label;
     SelectObject(hdc, ui_theme::g_fonts.hTitleFont);
     SetTextColor(hdc, ui_theme::ActiveTokens().kBtnCheckedBorder);
     RECT cap{g_s.pad, 0, g_s.width - g_s.pad, g_s.head};
     DrawTextW(hdc, title, -1, &cap, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 11; ++i) {
         RECT r = CellRect(i);
         InflateRect(&r, -ui_theme::Px(2), -ui_theme::Px(2));
         const bool selected = kBrushes[i].id == g_s.current;
@@ -150,7 +151,7 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         case WM_LBUTTONUP: {
             const int h = HitTest(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
-            if (h >= 0 && h < 10) {
+            if (h >= 0 && h < 11) {
                 g_s.result = kBrushes[h].id;
             } else if (h >= 100) {
                 g_s.result = kRows[h - 100].id;

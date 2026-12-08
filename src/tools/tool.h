@@ -45,6 +45,7 @@ enum class PaintToolKind {
     FreeFormSelection,
     Zoom,
     MagicSelect,
+    CalligraphyBrush,   // nib at "/"; Calligraphic is the pen, nib at "\"
     Inactive
 };
 
