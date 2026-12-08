@@ -118,7 +118,10 @@ bool g_iconDisabled = false;
 // so it is vector-sharp at any size.
 struct GlyphIcon { const char* file; wchar_t glyph; };
 const GlyphIcon kGlyphIcons[] = {{"layers_glyph.png", 0xE81E}, {"history_glyph.png", 0xE81C},
-                               {"hand_glyph.png", 0xE759}};   // Windows' pan icon
+                               {"hand_glyph.png", 0xE759},    // Windows' pan icon
+                               {"autofix_glyph.png", 0xE706}, {"levels_glyph.png", 0xE9D9}, {"hue_glyph.png", 0xE790},
+                               {"straighten_glyph.png", 0xE7AD}, {"page_glyph.png", 0xE7C3},
+                               {"apply_glyph.png", 0xE73E}, {"cancel_glyph.png", 0xE711}};
 
 const GlyphIcon* FindGlyph(const char* fileName) {
     for (const GlyphIcon& g : kGlyphIcons)

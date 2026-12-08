@@ -2602,3 +2602,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Plan: staged Advanced mode proposal (A1-A6) in PROJECT_PLAN.md; not started.
 - Verification: MSVC build; pr_selftest 549 / 0 FAIL; temporary harness 74 / 0 FAIL (it supplies the Space key itself, the private desktop does not keep it).
 - Not verified: hands-on mouse use; the Windows share sheet was never opened.
+
+## Session 195 – 2026-12-08 – Advanced mode A1: photo fixes and Fix page
+- Request: start A1; also perspective / distortion repair of scanned pages.
+- Added (Image tab, Photo group, Advanced mode only): Auto fix, Levels, Hue, Straighten, Fix page (corners auto-detected, draggable, Enter/Esc), Crop ratio. Maths in src/core/photo.cpp (no Win32).
+- Verification: pr_selftest 583 / 0 FAIL; temporary harness 98 / 0 FAIL including the real slider windows and a page drawn in true perspective.
+- Not verified: hands-on use; a real scanned page or camera photo.
+- Limits: curved pages are not flattened; the view cannot zoom below 100%, so large photos preview only in part.

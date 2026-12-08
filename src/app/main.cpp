@@ -32,6 +32,8 @@
 #include "../core/jpeg_lossless.h"
 #include "../core/textures.h"
 #include "../core/edit_recipe.h"
+#include "../core/photo.h"
+#include "photo_dialog.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
 #include "clipboard_win.h"
@@ -1387,6 +1389,103 @@ void ApplySelectionDragPreview(int dx, int dy) {
     ComposeFloat(Point{g_selDrag.src.x + dx, g_selDrag.src.y + dy});
 }
 
+// ---- Fix page (perspective): its own fit-to-window view with four draggable corners ----
+bool g_pageFix = false;
+pr::Quad g_pageQuad;
+int g_pageDrag = -1;
+const Image* g_pageImage = nullptr;   // the picture the corners belong to
+Size g_pageImageSize{};
+
+bool PageFixActive() {
+    if (g_pageFix && (g.image.get() != g_pageImage || g.image->width() != g_pageImageSize.w ||
+                      g.image->height() != g_pageImageSize.h)) {
+        g_pageFix = false;
+        g_pageDrag = -1;
+    }
+    return g_pageFix;
+}
+
+// Where the whole picture sits while the corners are being placed, and its scale.
+RECT PageFixRect(double& scale) {
+    const RECT vp = ViewportRect();
+    const int vw = std::max(1, static_cast<int>(vp.right - vp.left) - 24);
+    const int vh = std::max(1, static_cast<int>(vp.bottom - vp.top) - 56);
+    scale = std::min(8.0, std::min(vw / static_cast<double>(g.image->width()),
+                                   vh / static_cast<double>(g.image->height())));
+    const int w = std::max(1, static_cast<int>(g.image->width() * scale));
+    const int h = std::max(1, static_cast<int>(g.image->height() * scale));
+    const int left = vp.left + (static_cast<int>(vp.right - vp.left) - w) / 2;
+    const int top = vp.top + 32 + (vh - h) / 2;
+    return RECT{left, top, left + w, top + h};
+}
+
+POINT PageCornerPoint(int i) {
+    double scale = 1;
+    const RECT r = PageFixRect(scale);
+    return POINT{r.left + static_cast<LONG>(std::lround(g_pageQuad.x[i] * scale)),
+                 r.top + static_cast<LONG>(std::lround(g_pageQuad.y[i] * scale))};
+}
+
+int HitPageCorner(int x, int y) {
+    int best = -1;
+    double distance = 28.0;
+    for (int i = 0; i < 4; ++i) {
+        const POINT p = PageCornerPoint(i);
+        const double d = std::hypot(p.x - x, p.y - y);
+        if (d < distance) { distance = d; best = i; }
+    }
+    return best;
+}
+
+void MovePageCorner(int i, int x, int y) {
+    double scale = 1;
+    const RECT r = PageFixRect(scale);
+    g_pageQuad.x[i] = std::max(0.0, std::min<double>(g.image->width(), (x - r.left) / scale));
+    g_pageQuad.y[i] = std::max(0.0, std::min<double>(g.image->height(), (y - r.top) / scale));
+}
+
+void DrawPageFix(HDC dc) {
+    const RECT ws = WorkspaceRect();
+    HBRUSH back = CreateSolidBrush(RGB(58, 58, 58));
+    FillRect(dc, &ws, back);
+    DeleteObject(back);
+    double scale = 1;
+    const RECT r = PageFixRect(scale);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = g.image->width();
+    info.bmiHeader.biHeight = -g.image->height();
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    SetStretchBltMode(dc, HALFTONE);
+    SetBrushOrgEx(dc, 0, 0, nullptr);
+    StretchDIBits(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, 0, 0, g.image->width(),
+                  g.image->height(), g.image->Bitmap(), &info, DIB_RGB_COLORS, SRCCOPY);
+
+    POINT corners[5];
+    for (int i = 0; i < 4; ++i) corners[i] = PageCornerPoint(i);
+    corners[4] = corners[0];
+    const bool usable = pr::QuadIsUsable(g_pageQuad);
+    HPEN pen = CreatePen(PS_SOLID, 2, usable ? RGB(0, 150, 255) : RGB(230, 60, 60));
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(WHITE_BRUSH));
+    Polyline(dc, corners, 5);
+    for (int i = 0; i < 4; ++i)
+        Ellipse(dc, corners[i].x - 8, corners[i].y - 8, corners[i].x + 9, corners[i].y + 9);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+
+    RECT hint{ws.left, ws.top + 8, ws.right, ws.top + 32};
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(255, 255, 255));
+    HGDIOBJ oldFont = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+    DrawTextW(dc, L"Drag the four dots onto the page corners.  Enter = apply,  Esc = cancel", -1, &hint,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, oldFont);
+}
+
 CommandLayout BuildCommandLayout() {
     CommandLayout L;
     const int top = CommandBarTop() + 4;
@@ -1467,6 +1566,23 @@ CommandLayout BuildCommandLayout() {
     }  // tab == Home
 
     if (tab == 1) {
+        if (g_mode == EditorMode::Advanced) {
+            const int photoLeft = x;
+            addBtn(x + 4, top + 4, 100, 34, 430, L"Auto fix", "autofix_glyph.png");
+            addBtn(x + 4, top + 42, 100, 34, 431, L"Levels", "levels_glyph.png");
+            addBtn(x + 108, top + 4, 100, 34, 432, L"Hue", "hue_glyph.png");
+            addBtn(x + 108, top + 42, 100, 34, 433, L"Straighten", "straighten_glyph.png");
+            if (PageFixActive()) {
+                addBtn(x + 212, top + 4, 108, 34, 436, L"Apply page", "apply_glyph.png", true);
+                addBtn(x + 212, top + 42, 108, 34, 437, L"Cancel", "cancel_glyph.png");
+            } else {
+                addBtn(x + 212, top + 4, 108, 34, 434, L"Fix page", "page_glyph.png");
+                addBtn(x + 212, top + 42, 108, 34, 435, L"Crop ratio", "crop.png", false, true);
+            }
+            x += 326;
+            L.groups.push_back({L"Photo", photoLeft, x});
+            x += 6;
+        }
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
         addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "crop.png", false, false, hasSel);
@@ -2433,6 +2549,7 @@ void Paint(HWND hwnd) {
     }
     DrawCanvas(mem, canvas);
     DrawCanvasResizeHandles(mem, canvas);
+    if (PageFixActive()) DrawPageFix(mem);
     RestoreDC(mem, saved);
 
     DrawRuler(mem, canvas);
@@ -2462,6 +2579,7 @@ static const char* PanelIconForId(UINT id) {
         case 115: return "file_location.png";
         case 209: return "transparent.png";
         case 314: case 315: case 316: case 317: case 318: return "aspect.png";
+        case 440: case 441: case 442: case 443: case 444: case 445: case 446: case 447: case 448: return "aspect.png";
         case 102: case 103: return "save.png";
         case 107: case 108: return "printpreview.png";
         case 200: return "ms_undo.png";
@@ -2685,6 +2803,14 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 430: return L"Auto fix: better contrast and colour in one click";
+        case 431: return L"Levels: set black, midtones and white";
+        case 432: return L"Hue, saturation and lightness";
+        case 433: return L"Straighten a tilted picture";
+        case 434: return L"Fix page: flatten a page photographed or scanned at an angle";
+        case 435: return L"Select a fixed shape, then press Crop";
+        case 436: return L"Apply page fix (Enter)";
+        case 437: return L"Cancel page fix (Esc)";
         case 311: return L"Fit to window";
         case 312: return L"Status bar";
         case 313: return L"Transparent canvas";
@@ -4703,7 +4829,143 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
     };
 }
 
+static const struct { int w, h; const wchar_t* name; } kCropRatios[] = {
+    {1, 1, L"Square 1:1"}, {4, 3, L"4:3"}, {3, 4, L"3:4"}, {3, 2, L"3:2 (4x6 photo)"}, {2, 3, L"2:3"},
+    {16, 9, L"16:9"}, {9, 16, L"9:16"}, {210, 297, L"A4 upright"}, {297, 210, L"A4 sideways"}};
+
+// A centred selection of the chosen shape; the ratio stays locked for a new drag.
+static void SelectCropRatio(int w, int h) {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    const int iw = g.image->width(), ih = g.image->height();
+    int sw = iw, sh = ih;
+    if (static_cast<long long>(iw) * h > static_cast<long long>(ih) * w)
+        sw = std::max(1, static_cast<int>(std::lround(ih * static_cast<double>(w) / h)));
+    else
+        sh = std::max(1, static_cast<int>(std::lround(iw * static_cast<double>(h) / w)));
+    g_selAspectW = w;
+    g_selAspectH = h;
+    g.toolKind = PaintToolKind::Selection;
+    auto tool = std::make_unique<SelectionTool>(*g.context);
+    const Point from{(iw - sw) / 2, (ih - sh) / 2};
+    tool->OnStylusDown(from);
+    tool->OnStylusMove(Point{from.x + sw, from.y + sh});
+    tool->OnStylusUp(Point{from.x + sw, from.y + sh});
+    tool->SetAspectRatio(w, h);
+    g.tool = std::move(tool);
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static void SettleBeforePhotoEdit() {
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    FinishTextEditor(true);
+}
+
+// Slider window with live preview: restored exactly on Cancel, one undo step on OK.
+static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>& sliders, OperationKind kind,
+                            const std::function<std::function<void(Image&)>(const std::vector<int>&)>& make,
+                            bool histogram) {
+    const auto original = std::make_unique<Image>(*g.image);
+    std::array<int, 256> bins{};
+    if (histogram) bins = pr::LumaHistogram(*original);
+    const auto preview = [&](const std::vector<int>& v, bool showOriginal) {
+        g.image->AssignPixels(*original);
+        if (!showOriginal) make(v)(*g.image);
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        UpdateWindow(g.hwnd);
+    };
+    std::vector<int> values;
+    const bool ok = ShowPhotoDialog(g.hwnd, title, sliders, values, preview, histogram ? &bins : nullptr);
+    g.image->AssignPixels(*original);
+    bool changed = false;
+    for (size_t i = 0; i < values.size(); ++i) changed = changed || values[i] != sliders[i].initial;
+    if (ok && changed) WholeImageOperation(kind, make(values));
+    else InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static void StartPageFix() {
+    SettleBeforePhotoEdit();
+    if (g.tool) g.tool->OnCancel();
+    if (!pr::DetectPageCorners(*g.image, g_pageQuad)) {
+        // no page stands out: start just inside the edges
+        const double w = g.image->width(), h = g.image->height();
+        g_pageQuad.x = {w * 0.08, w * 0.92, w * 0.92, w * 0.08};
+        g_pageQuad.y = {h * 0.08, h * 0.08, h * 0.92, h * 0.92};
+    }
+    g_pageImage = g.image.get();
+    g_pageImageSize = g.image->size();
+    g_pageDrag = -1;
+    g_handMode = false;
+    g_pageFix = true;
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+static bool DoPhotoCommand(WORD id) {
+    if (id >= 440 && id <= 448) {
+        SelectCropRatio(kCropRatios[id - 440].w, kCropRatios[id - 440].h);
+        return true;
+    }
+    if (id < 430 || id > 437) return false;
+    if (id == 435) {
+        HMENU m = CreatePopupMenu();
+        for (int i = 0; i < 9; ++i) AppendMenuW(m, MF_STRING, 440 + i, kCropRatios[i].name);
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return true;
+    }
+    if (id == 430) {
+        SettleBeforePhotoEdit();
+        WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([](Image& i) { pr::AutoFix(i); }));
+    } else if (id == 431) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Levels", {{L"Black", 0, 254, 0, 1}, {L"Midtones", 10, 300, 100, 100}, {L"White", 1, 255, 255, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            return SelectionAwareEffect([v](Image& i) { pr::ApplyLevels(i, v[0], v[1], v[2]); });
+                        }, true);
+    } else if (id == 432) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Hue and saturation",
+                        {{L"Hue", -180, 180, 0, 1}, {L"Saturation", -100, 100, 0, 1}, {L"Lightness", -100, 100, 0, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            return SelectionAwareEffect([v](Image& i) { pr::AdjustHueSaturation(i, v[0], v[1], v[2]); });
+                        }, false);
+    } else if (id == 433) {
+        SettleBeforePhotoEdit();
+        if (g.tool) g.tool->OnCancel();
+        RunPhotoSliders(L"Straighten", {{L"Angle", -150, 150, 0, 10}}, OperationKind::Rotate,
+                        [](const std::vector<int>& v) {
+                            const double degrees = v[0] / 10.0;
+                            return std::function<void(Image&)>([degrees](Image& i) { pr::Straighten(i, degrees); });
+                        }, false);
+    }
+    return true;   // 434, 436 and 437 are handled by the page-fix block in DoCommand
+}
+
 void DoCommand(WORD id) {
+    if (g_pageFix || id == 434) {
+        const bool active = PageFixActive();
+        if (id == 436) {
+            if (!active) return;
+            if (!pr::QuadIsUsable(g_pageQuad)) {
+                MessageBoxW(g.hwnd, L"The corner dots cross each other. Put one dot on each corner of the page.",
+                            L"Fix page", MB_OK | MB_ICONINFORMATION);
+                return;
+            }
+            g_pageFix = false;
+            const pr::Quad quad = g_pageQuad;
+            WholeImageOperation(OperationKind::Crop, [quad](Image& i) { pr::FlattenPage(i, quad); });
+            return;
+        }
+        g_pageFix = false;   // any other command leaves the mode without changing the picture
+        g_pageDrag = -1;
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        if (id == 437 || (id == 434 && active)) return;
+        if (id == 434) { StartPageFix(); return; }
+    }
+    if (DoPhotoCommand(id)) return;
     if (id == 325) {
         g_handMode = !g_handMode;
         InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -5845,6 +6107,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             // The first click of the pair may already have drawn; undo that.
             const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             const RECT vp = ViewportRect();
+            if (PageFixActive() && HitRect(vp, pt.x, pt.y)) return 0;
             if (!g_textEdit && HitRect(vp, pt.x, pt.y)) {
                 if (g.image && g.image->revision() != g_revBeforeDown) DoCommand(200);
                 EnterViewMode();
@@ -6004,7 +6267,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g.image) g_revBeforeDown = g.image->revision();
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
-            if ((g_handMode || (GetKeyState(VK_SPACE) & 0x8000)) && HitRect(ViewportRect(), x, y)) {
+            if (!PageFixActive() && (g_handMode || (GetKeyState(VK_SPACE) & 0x8000)) && HitRect(ViewportRect(), x, y)) {
                 g_panning = true;
                 g_panLast = POINT{x, y};
                 SetCapture(hwnd);
@@ -6017,6 +6280,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (HandleCommandBarClick(x, y, false)) return 0;
             if (HandleAdvancedDocksClick(x, y)) return 0;
             if (HandleLeftPanelClick(x, y)) return 0;
+            if (PageFixActive()) {
+                g_pageDrag = HitRect(ViewportRect(), x, y) ? HitPageCorner(x, y) : -1;
+                if (g_pageDrag >= 0) SetCapture(hwnd);
+                return 0;
+            }
             {
                 const RECT canvas = CanvasRect();
                 const ResizeEdge edge = CanvasResizeHit(x, y, canvas);
@@ -6191,6 +6459,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 g_hoverMenu = newHoverMenu;
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
+            if (PageFixActive()) {
+                if (g_pageDrag >= 0) {
+                    MovePageCorner(g_pageDrag, x, y);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                SetCursor(LoadCursor(nullptr, g_pageDrag >= 0 || HitPageCorner(x, y) >= 0 ? IDC_SIZEALL : IDC_ARROW));
+                return 0;
+            }
             const RECT canvas = CanvasRect();
             const pr::Point p = ToImagePoint(x, y);
             const ResizeEdge hovEdge = CanvasResizeHit(x, y, canvas);
@@ -6289,6 +6565,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_LBUTTONUP: {
             if (g_panning) { g_panning = false; ReleaseCapture(); return 0; }
+            if (g_pageDrag >= 0) { g_pageDrag = -1; ReleaseCapture(); return 0; }
             // Auto-hide: work below the open ribbon closes it, once this release is handled.
             if (g_ribbonAutoHide && g_commandBarVisible && GET_Y_LPARAM(lParam) >= CommandBarTop() + kCommandBarHeight)
                 PostMessageW(hwnd, kHideRibbonMessage, 0, 0);
@@ -6373,6 +6650,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (y < CommandBarTop() + kCommandBarHeight) {
                 if (HandleCommandBarClick(x, y, true)) return 0;
             }
+            if (PageFixActive()) return 0;
             const RECT canvas = CanvasRect();
             if (x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom) {
                 const pr::Point p = ToImagePoint(x, y);
@@ -6425,6 +6703,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         case WM_KEYDOWN: {
+            if (PageFixActive() && (wParam == VK_RETURN || wParam == VK_ESCAPE)) {
+                DoCommand(wParam == VK_RETURN ? 436 : 437);
+                return 0;
+            }
             const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             if (ctrl) {
                 switch (wParam) {

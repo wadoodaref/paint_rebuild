@@ -25,6 +25,7 @@
 #include "../core/event.h"
 #include "../core/geometry.h"
 #include "../core/image.h"
+#include "../core/photo.h"
 #include "../core/operation.h"
 #include "../tools/tool.h"
 
@@ -1733,6 +1734,94 @@ static void TestSelectAndPanPreserved() {
     CHECK(ClampScrollOffset(401, 400) == 400);
 }
 
+static void TestPhotoFixes() {
+    // Levels: the black and white points hit the ends, alpha stays.
+    Image img(Size{4, 1}, MakeColor(100, 100, 100));
+    img.SetPixel(Point{1, 0}, MakeColor(50, 50, 50));
+    img.SetPixel(Point{2, 0}, MakeColor(200, 200, 200));
+    img.SetPixel(Point{3, 0}, MakeColor(100, 100, 100, 7));
+    ApplyLevels(img, 50, 100, 200);
+    CHECK(Red(img.GetPixel(Point{1, 0})) == 0);
+    CHECK(Red(img.GetPixel(Point{2, 0})) == 255);
+    CHECK(Red(img.GetPixel(Point{0, 0})) == 85);
+    CHECK(Alpha(img.GetPixel(Point{3, 0})) == 7);
+    ApplyLevels(img, 0, 200, 255);
+    CHECK(Red(img.GetPixel(Point{0, 0})) > 85);
+
+    // Auto fix widens a washed-out picture and leaves a flat one alone.
+    Image dull(Size{100, 10}, MakeColor(90, 90, 90));
+    dull.FillRect(Rect{50, 0, 50, 10}, MakeColor(160, 160, 160));
+    AutoFix(dull);
+    CHECK(Red(dull.GetPixel(Point{10, 5})) < 5);
+    CHECK(Red(dull.GetPixel(Point{90, 5})) > 250);
+    Image flat(Size{8, 8}, MakeColor(120, 130, 140));
+    AutoFix(flat);
+    CHECK(flat.GetPixel(Point{0, 0}).argb == MakeColor(120, 130, 140).argb);
+
+    // Hue / saturation / lightness.
+    Image red(Size{1, 1}, MakeColor(255, 0, 0));
+    AdjustHueSaturation(red, 120, 0, 0);
+    CHECK(Green(red.GetPixel(Point{0, 0})) == 255 && Red(red.GetPixel(Point{0, 0})) == 0);
+    AdjustHueSaturation(red, 0, -100, 0);
+    CHECK(Red(red.GetPixel(Point{0, 0})) == Green(red.GetPixel(Point{0, 0})));
+    AdjustHueSaturation(red, 0, 0, 100);
+    CHECK(red.GetPixel(Point{0, 0}).argb == MakeColor(255, 255, 255).argb);
+
+    // Straighten trims to a smaller picture of the same shape with no empty corners.
+    Image tilted(Size{400, 200}, MakeColor(10, 20, 30));
+    CHECK(!Straighten(tilted, 0.0));
+    CHECK(Straighten(tilted, 5.0));
+    CHECK(tilted.width() < 400 && tilted.height() < 200);
+    CHECK(std::abs(tilted.width() - tilted.height() * 2) <= 2);
+    CHECK(!tilted.HasTransparentPixels());
+    CHECK(tilted.GetPixel(Point{0, 0}).argb == MakeColor(10, 20, 30).argb);
+
+    // Page flattening: an upright rectangle is copied exactly.
+    Image sheet(Size{60, 40}, MakeColor(0, 0, 0));
+    sheet.FillRect(Rect{10, 5, 30, 20}, MakeColor(250, 250, 250));
+    sheet.SetPixel(Point{12, 8}, MakeColor(200, 0, 0));
+    Quad upright;
+    upright.x = {10, 40, 40, 10};
+    upright.y = {5, 5, 25, 25};
+    CHECK(QuadIsUsable(upright));
+    CHECK(FlattenPage(sheet, upright));
+    CHECK(sheet.width() == 30 && sheet.height() == 20);
+    CHECK(sheet.GetPixel(Point{2, 3}).argb == MakeColor(200, 0, 0).argb);
+    CHECK(sheet.GetPixel(Point{0, 0}).argb == MakeColor(250, 250, 250).argb);
+    Quad crossed;
+    crossed.x = {0, 10, 0, 10};
+    crossed.y = {0, 0, 10, 10};
+    CHECK(!QuadIsUsable(crossed));
+
+    // A page seen at an angle: corners are found, and the result is the page only,
+    // with its dark top-left mark back in the top-left.
+    Image photo(Size{300, 300}, MakeColor(40, 40, 40));
+    const double px[4] = {70, 230, 270, 30}, py[4] = {40, 50, 260, 250};
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 300; ++x) {
+            bool inside = true;
+            for (int i = 0; i < 4; ++i) {
+                const int j = (i + 1) % 4;
+                if ((px[j] - px[i]) * (y - py[i]) - (py[j] - py[i]) * (x - px[i]) < 0) inside = false;
+            }
+            if (inside) photo.SetPixel(Point{x, y}, MakeColor(240, 240, 240));
+        }
+    photo.FillRect(Rect{80, 60, 20, 20}, MakeColor(0, 0, 0));
+    Quad page;
+    CHECK(DetectPageCorners(photo, page));
+    for (int i = 0; i < 4; ++i) CHECK(std::fabs(page.x[i] - px[i]) <= 4 && std::fabs(page.y[i] - py[i]) <= 4);
+    CHECK(FlattenPage(photo, page));
+    CHECK(Red(photo.GetPixel(Point{photo.width() - 4, 4})) > 200);
+    CHECK(Red(photo.GetPixel(Point{4, photo.height() - 4})) > 200);
+    CHECK(Red(photo.GetPixel(Point{photo.width() - 4, photo.height() - 4})) > 200);
+    bool mark = false;
+    for (int y = 0; y < photo.height() / 4; ++y)
+        for (int x = 0; x < photo.width() / 4; ++x)
+            if (Red(photo.GetPixel(Point{x, y})) < 60) mark = true;
+    CHECK(mark);
+    Image blank(Size{100, 100}, MakeColor(255, 255, 255));
+    CHECK(!DetectPageCorners(blank, page));
+}
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -1778,6 +1867,7 @@ int main() {
     TestLayerProjectBlendRoundTrip();
     TestHistoryJump();
     TestSelectAndPanPreserved();
+    TestPhotoFixes();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

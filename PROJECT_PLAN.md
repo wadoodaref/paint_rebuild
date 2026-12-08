@@ -137,7 +137,7 @@ Simple mode, Paint 3D (2D):
 
 Not planned: Copilot / AI items (see Non-goals).
 
-## Advanced mode plan (proposed 2026-12-08, not started)
+## Advanced mode plan (proposed 2026-12-08; A1 done the same day)
 
 Already there: docked tool palette; Layers, History and Effects panels; blend modes
 and layer opacity; layered `.prproj`; adjustment sliders and filter presets; Magic
@@ -155,7 +155,7 @@ Easy-to-use rules for every stage:
 
 | Stage | Features | Why first / notes |
 |---|---|---|
-| A1 Photo fixes | Auto-fix (levels, contrast, white balance); Levels with histogram; Hue/Saturation; Straighten; Crop to fixed ratios | Most used on real photos; mostly pixel maths in `src/core`, so FastStone can use it |
+| A1 Photo fixes (DONE) | Auto-fix; Levels with histogram; Hue/Saturation; Straighten; Crop to fixed ratios; Fix page (4-corner perspective, added on request). Not covered: curved or folded pages | Most used on real photos; mostly pixel maths in `src/core`, so FastStone can use it |
 | A2 Better selections | Add/subtract/intersect; Feather; Grow/Shrink; Smooth edge; save and load a selection | Needed by A3 and A4; move from a hard mask to an 8-bit mask |
 | A3 Retouch | Clone stamp; Spot heal; Red-eye; Blur/Sharpen/Dodge/Burn brushes | Classical algorithms, offline, no AI |
 | A4 Layers | Layer masks; adjustment layers; drop shadow, outline and glow; groups; more blend modes | Non-destructive editing; needs a new `.prproj` version that still reads the old one |
