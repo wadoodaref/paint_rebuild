@@ -33,6 +33,7 @@
 #include "../core/textures.h"
 #include "../core/edit_recipe.h"
 #include "../core/photo.h"
+#include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
@@ -185,7 +186,7 @@ struct AppState {
     PaintToolKind toolKind = PaintToolKind::Pencil;
     Color foreground = palette::Black();
     Color background = palette::White();
-    int zoom = 1;
+    pr::Zoom zoom;
     int cursorX = -1;
     int cursorY = -1;
     bool showGrid = false;
@@ -1014,8 +1015,8 @@ void ApplySelectionRotate(int x, int y, bool snap) {
 
 void ApplySelectionHandleDrag(int x, int y) {
     if (!g.image) return;
-    const int dx = (x - g_selHandle.startX) / std::max(1, g.zoom);
-    const int dy = (y - g_selHandle.startY) / std::max(1, g.zoom);
+    const int dx = (x - g_selHandle.startX) / g.zoom;
+    const int dy = (y - g_selHandle.startY) / g.zoom;
     Rect r = g_selHandle.original;
     const int h = g_selHandle.handle;
     if (h == 1 || h == 5 || h == 7) { r.x += dx; r.w -= dx; }
@@ -1157,7 +1158,7 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
     if (g.tool && IsSelectionKind(g.tool->Kind())) {
         if (auto* ms = dynamic_cast<MagicSelectTool*>(g.tool.get())) {
             // Marching outline of the mask (cached by the tool).
-            const int cell = std::max(1, g.zoom);
+            const int cell = std::max(1, 1 * g.zoom);
             HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
             HBRUSH dark = CreateSolidBrush(ui_theme::ActiveTokens().kSliderFill);
             for (const Point& op : ms->Outline()) {
@@ -1603,19 +1604,21 @@ CommandLayout BuildCommandLayout() {
     if (tab == 2) {
         // View tab: zoom, grid/rulers, window modes and print preview.
         const int viewLeft = x;
-        addBtn(x + 4, top + 4, 66, 34, 300, L"100%", "zoom.png");
-        addBtn(x + 4, top + 42, 66, 34, 301, L"200%", "zoom.png");
-        addBtn(x + 74, top + 4, 66, 34, 302, L"400%", "zoom.png");
-        addBtn(x + 74, top + 42, 66, 34, 303, L"800%", "zoom.png");
-        addBtn(x + 144, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
-        addBtn(x + 144, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
-        addBtn(x + 222, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
-        addBtn(x + 222, top + 42, 94, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
-        addBtn(x + 320, top + 4, 106, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
-        addBtn(x + 320, top + 42, 106, 34, 108, L"Print preview", "printpreview.png");
-        addBtn(x + 430, top + 4, 110, 34, 311, L"Fit to window", "fit_window.png");
-        addBtn(x + 430, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
-        x += 546;
+        addBtn(x + 4, top + 4, 66, 34, 326, L"50%", "zoom.png");
+        addBtn(x + 4, top + 42, 66, 34, 327, L"25%", "zoom.png");
+        addBtn(x + 74, top + 4, 66, 34, 300, L"100%", "zoom.png");
+        addBtn(x + 74, top + 42, 66, 34, 301, L"200%", "zoom.png");
+        addBtn(x + 144, top + 4, 66, 34, 302, L"400%", "zoom.png");
+        addBtn(x + 144, top + 42, 66, 34, 303, L"800%", "zoom.png");
+        addBtn(x + 214, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
+        addBtn(x + 214, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
+        addBtn(x + 292, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
+        addBtn(x + 292, top + 42, 94, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
+        addBtn(x + 390, top + 4, 106, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
+        addBtn(x + 390, top + 42, 106, 34, 108, L"Print preview", "printpreview.png");
+        addBtn(x + 500, top + 4, 110, 34, 311, L"Fit to window", "fit_window.png");
+        addBtn(x + 500, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
+        x += 616;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
         const int themeLeft = x;
@@ -2290,15 +2293,16 @@ void DrawStatus(HDC hdc) {
     };
 
     drawSBtn(S.fit, "fit_window.png", L"\u229F", g_hoverStatusPart == 1);
-    std::wstring zstr = std::to_wstring(g.zoom * 100) + L"%";
-    DrawTextW(hdc, zstr.c_str(), -1, const_cast<RECT*>(&S.pct), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    wchar_t zstr[16];
+    swprintf(zstr, 16, L"%g%%", std::floor(g.zoom.factor * 1000.0 + 0.5) / 10.0);
+    DrawTextW(hdc, zstr, -1, const_cast<RECT*>(&S.pct), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     drawSBtn(S.zoomOut, "zoom_out.png", L"\u2212", g_hoverStatusPart == 2);
 
     // Zoom slider
     const int sl = S.slider.left + 8;
     const int sr = S.slider.right - 8;
     const int cy = (S.slider.top + S.slider.bottom) / 2;
-    const int zx = sl + (g.zoom - 1) * (sr - sl) / 15;
+    const int zx = sl + pr::ZoomStopIndex(g.zoom) * (sr - sl) / (pr::kZoomStopCount - 1);
     HBRUSH trk = CreateSolidBrush(ui_theme::ActiveTokens().kSliderTrack);
     HPEN trkp = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kSliderTrack);
     HGDIOBJ op0 = SelectObject(hdc, trkp);
@@ -2350,15 +2354,18 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
     old = SelectObject(hdc, pen);
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, ui_theme::ActiveTokens().kRulerText);
-    const int step = (g.zoom >= 4) ? 10 : 20;
+    int step = (g.zoom >= 4) ? 10 : 20;
+    int major = 100;
+    while (major * g.zoom < 50) major *= 2;
+    if (major > 100) step = major / 5;
     for (int px = 0; px <= g.image->width(); px += step) {
         const int x = canvas.left + px * g.zoom;
         if (x < ws.left + kRulerSize) continue;
         if (x > ws.right) break;
-        const int length = (px % 100 == 0) ? 10 : 5;
+        const int length = (px % major == 0) ? 10 : 5;
         MoveToEx(hdc, x, ws.top + kRulerSize - 1, nullptr);
         LineTo(hdc, x, ws.top + kRulerSize - 1 - length);
-        if (px % 100 == 0) {
+        if (px % major == 0) {
             const std::wstring label = std::to_wstring(px);
             TextOutW(hdc, x + 2, ws.top + 1, label.c_str(), static_cast<int>(label.size()));
         }
@@ -2367,10 +2374,10 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
         const int y = canvas.top + py * g.zoom;
         if (y < ws.top + kRulerSize) continue;
         if (y > ws.bottom) break;
-        const int length = (py % 100 == 0) ? 10 : 5;
+        const int length = (py % major == 0) ? 10 : 5;
         MoveToEx(hdc, ws.left + kRulerSize - 1, y, nullptr);
         LineTo(hdc, ws.left + kRulerSize - 1 - length, y);
-        if (py % 100 == 0) {
+        if (py % major == 0) {
             const std::wstring label = std::to_wstring(py);
             TextOutW(hdc, ws.left + 1, y + 2, label.c_str(), static_cast<int>(label.size()));
         }
@@ -2592,7 +2599,7 @@ static const char* PanelIconForId(UINT id) {
         case 208: case 400: return "invert.png";
         case 801: return "freeform.png";
         case 818: return "magic.png";
-        case 300: case 301: case 302: case 303: return "zoom.png";
+        case 300: case 301: case 302: case 303: case 326: case 327: return "zoom.png";
         case 304: return "grid.png";
         case 307: return "ruler.png";
         case 308: return "ribbon.png";
@@ -2767,7 +2774,7 @@ void ApplyZoomSliderX(int x) {
     const int sl = S.slider.left + 8;
     const int sr = S.slider.right - 8;
     const double frac = static_cast<double>(x - sl) / std::max(1, sr - sl);
-    g.zoom = std::max(1, std::min(16, 1 + static_cast<int>(frac * 15.0 + 0.5)));
+    g.zoom = pr::ZoomStop(static_cast<int>(std::floor(frac * (pr::kZoomStopCount - 1) + 0.5)));
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
 
@@ -2780,7 +2787,7 @@ bool HandleStatusBarClick(int x, int y) {
     const StatusGeom S = GetStatusGeom(client);
     if (HitRect(S.fit, x, y)) { DoCommand(311); return true; }
     if (HitRect(S.zoomOut, x, y)) {
-        g.zoom = std::max(1, g.zoom / 2);
+        g.zoom = pr::ZoomedOut(g.zoom);
         InvalidateRect(g.hwnd, nullptr, FALSE);
         return true;
     }
@@ -2791,7 +2798,7 @@ bool HandleStatusBarClick(int x, int y) {
         return true;
     }
     if (HitRect(S.zoomIn, x, y)) {
-        g.zoom = std::min(16, g.zoom * 2);
+        g.zoom = pr::ZoomedIn(g.zoom);
         InvalidateRect(g.hwnd, nullptr, FALSE);
         return true;
     }
@@ -2853,6 +2860,8 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9331: return L"Center";
         case 9332: return L"Align right";
         case 501: return L"Edit colors";
+        case 326: return L"Zoom 50%";
+        case 327: return L"Zoom 25%";
         case 300: return L"Zoom 100%";
         case 301: return L"Zoom 200%";
         case 302: return L"Zoom 400%";
@@ -3271,15 +3280,9 @@ bool OpenDocumentPath(const std::wstring& p) {
     g_scrollX = g_scrollY = 0;
     // Fit large images to window on open for a Paint-like initial view.
     {
-        const RECT c = CanvasRect();
-        const int cw = std::max(1, static_cast<int>(c.right - c.left));
-        const int ch = std::max(1, static_cast<int>(c.bottom - c.top));
-        if (g.image->width() > cw || g.image->height() > ch) {
-            int z = std::min(cw / std::max(1, g.image->width()), ch / std::max(1, g.image->height()));
-            g.zoom = std::max(1, std::min(16, z));
-        } else {
-            g.zoom = 1;
-        }
+        const RECT vp = ViewportRect();
+        const pr::Zoom fit = pr::ZoomToFit(g.image->width(), g.image->height(), vp.right - vp.left, vp.bottom - vp.top);
+        g.zoom = fit < 1 ? fit : pr::Zoom(1);
     }
     RebuildFolderFileList(p);
     PutCachedImage(p, std::make_unique<Image>(*g.image));
@@ -3327,7 +3330,8 @@ struct DocSlot {
     pr::LayerDoc layers;
     bool layersDirty = false;
     std::wstring filePath;
-    int zoom = 1, scrollX = 0, scrollY = 0;
+    pr::Zoom zoom;
+    int scrollX = 0, scrollY = 0;
     std::vector<std::wstring> folderFiles;
     int folderIndex = -1;
     LosslessCtx ll;
@@ -5792,6 +5796,8 @@ void DoCommand(WORD id) {
             }
             break;
         }
+        case 326: g.zoom = pr::Zoom(0.5); InvalidateRect(g.hwnd, nullptr, TRUE); break;
+        case 327: g.zoom = pr::Zoom(0.25); InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 300: g.zoom = 1; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 301: g.zoom = 2; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 302: g.zoom = 4; InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -5803,11 +5809,9 @@ void DoCommand(WORD id) {
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
         case 311: {
-            const RECT c = CanvasRect();
-            const int cw = std::max(1, static_cast<int>(c.right - c.left));
-            const int ch = std::max(1, static_cast<int>(c.bottom - c.top));
-            int z = std::min(cw / std::max(1, g.image->width()), ch / std::max(1, g.image->height()));
-            g.zoom = std::max(1, std::min(16, z));
+            const RECT vp = ViewportRect();
+            g.zoom = pr::ZoomToFit(g.image->width(), g.image->height(), vp.right - vp.left, vp.bottom - vp.top);
+            g_scrollX = g_scrollY = 0;
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
         }
@@ -6185,7 +6189,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             AppendMenuW(edit, MF_STRING, 206, L"Select &All\tCtrl+A");
             AppendMenuW(edit, MF_STRING, 208, L"Invert &selection");
             HMENU view = CreatePopupMenu();
-            AppendMenuW(view, MF_STRING, 300, L"Zoom &100%");
+            AppendMenuW(view, MF_STRING, 327, L"Zoom 25%");
+    AppendMenuW(view, MF_STRING, 326, L"Zoom &50%");
+    AppendMenuW(view, MF_STRING, 300, L"Zoom &100%");
             AppendMenuW(view, MF_STRING, 301, L"Zoom &200%");
             AppendMenuW(view, MF_STRING, 302, L"Zoom &400%");
             AppendMenuW(view, MF_STRING, 303, L"Zoom &800%");
@@ -6387,9 +6393,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                                                                    : MagicSelectTool::Mode::Replace);
                 }
             }
-            if (g.tool) { g.tool->SetViewScale(g.zoom); g.tool->OnStylusDown(p); }
+            if (g.tool) { g.tool->SetViewScale(g.zoom.factor); g.tool->OnStylusDown(p); }
             if (g.toolKind == PaintToolKind::Zoom) {
-                if (auto* z = dynamic_cast<ZoomTool*>(g.tool.get())) g.zoom = std::max(1, std::min(16, z->ZoomFactor()));
+                g.zoom = g.zoom >= 8 ? pr::Zoom(1) : pr::ZoomedIn(g.zoom);
             }
             if (g.toolKind == PaintToolKind::PickColor && g.context) {
                 g.foreground = g.context->foreground;
@@ -6531,11 +6537,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 POINT screen{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 ScreenToClient(hwnd, &screen);
                 const RECT canvas = CanvasRect();
-                const int imgX = (screen.x - canvas.left) / std::max(1, g.zoom);
-                const int imgY = (screen.y - canvas.top) / std::max(1, g.zoom);
-                const int oldZoom = g.zoom;
-                if (delta > 0) g.zoom = std::min(16, g.zoom * 2);
-                else if (delta < 0) g.zoom = std::max(1, g.zoom / 2);
+                const int imgX = (screen.x - canvas.left) / g.zoom;
+                const int imgY = (screen.y - canvas.top) / g.zoom;
+                const pr::Zoom oldZoom = g.zoom;
+                if (delta > 0) g.zoom = pr::ZoomedIn(g.zoom);
+                else if (delta < 0) g.zoom = pr::ZoomedOut(g.zoom);
                 if (g.zoom != oldZoom) {
                     const RECT vp = ViewportRect();
                     g_scrollX = imgX * g.zoom - (screen.x - vp.left);
@@ -6619,8 +6625,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             if (g.drawing && g.resizeEdge != 0) {
-                const int dx = (GET_X_LPARAM(lParam) - g_resizeStartX) / std::max(1, g.zoom);
-                const int dy = (GET_Y_LPARAM(lParam) - g_resizeStartY) / std::max(1, g.zoom);
+                const int dx = (GET_X_LPARAM(lParam) - g_resizeStartX) / g.zoom;
+                const int dy = (GET_Y_LPARAM(lParam) - g_resizeStartY) / g.zoom;
                 int nw = g_resizeOrigW, nh = g_resizeOrigH;
                 if (g.resizeEdge == 1 || g.resizeEdge == 3) nw = std::max(1, g_resizeOrigW + dx);
                 if (g.resizeEdge == 2 || g.resizeEdge == 3) nh = std::max(1, g_resizeOrigH + dy);
@@ -6655,7 +6661,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom) {
                 const pr::Point p = ToImagePoint(x, y);
                 if (g.toolKind == PaintToolKind::Zoom) {
-                    g.zoom = std::max(1, g.zoom / 2);
+                    g.zoom = pr::ZoomedOut(g.zoom);
                     ClampScroll();
                     InvalidateRect(hwnd, nullptr, TRUE);
                     return 0;
@@ -6734,8 +6740,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case 'S':
                         DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 103 : 102);
                         return 0;
-                    case VK_OEM_PLUS: case VK_ADD: g.zoom = std::min(16, g.zoom * 2); InvalidateRect(hwnd, nullptr, TRUE); return 0;
-                    case VK_OEM_MINUS: case VK_SUBTRACT: g.zoom = std::max(1, g.zoom / 2); InvalidateRect(hwnd, nullptr, TRUE); return 0;
+                    case VK_OEM_PLUS: case VK_ADD: g.zoom = pr::ZoomedIn(g.zoom); InvalidateRect(hwnd, nullptr, TRUE); return 0;
+                    case VK_OEM_MINUS: case VK_SUBTRACT: g.zoom = pr::ZoomedOut(g.zoom); InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     case '0': g.zoom = 1; InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     default: break;
                 }

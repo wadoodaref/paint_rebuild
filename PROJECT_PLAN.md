@@ -130,6 +130,7 @@ Simple mode, Paint:
 - [x] Ctrl+R for rulers; theme "Use system"; "Automatically hide toolbar" (View tab, "Auto-hide").
 - [x] File menu: Save as project; Share (MSVC build; the Windows share sheet itself is not yet opened in a test).
 - [x] Hand tool (H, Space+drag, middle-button drag) to move a zoomed picture.
+- [x] Zoom out below 100% (12.5% to 1600%, Fit to window, large pictures open fitted).
 
 Simple mode, Paint 3D (2D):
 - [x] Rotate handle on editable shapes (Shift snaps to 15 degrees).

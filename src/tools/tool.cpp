@@ -371,7 +371,7 @@ Point CRectTool::Unrotated(const Point& p) const {
 int CRectTool::HitHandle(const Point& at) const {
     if (!editing_) return 0;
     const Point p = Unrotated(at);
-    const int tol = std::max(1, 6 / scale_);
+    const int tol = std::max(1, static_cast<int>(6 / scale_));
     const int l = rect_.x, r = rect_.x + rect_.w, t = rect_.y, b = rect_.y + rect_.h;
     const int cx = (l + r) / 2, cy = (t + b) / 2;
     const Point pts[8] = {{l, cy}, {r, cy}, {cx, t}, {cx, b}, {l, t}, {r, t}, {l, b}, {r, b}};

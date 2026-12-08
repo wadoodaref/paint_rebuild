@@ -107,7 +107,7 @@ public:
     virtual double EditAngle() const { return 0.0; }   // radians, clockwise on screen
     virtual void SetEditAngle(double /*radians*/) {}
     virtual void Commit() {}
-    virtual void SetViewScale(int /*pixelsPerImagePixel*/) {}
+    virtual void SetViewScale(double /*pixelsPerImagePixel*/) {}
     virtual void OnClear() {}
     virtual void StartPreview() { previewing_ = true; }
     virtual void EndPreview() { previewing_ = false; }
@@ -245,7 +245,7 @@ public:
         modified_ = true;
     }
     void Commit() override;
-    void SetViewScale(int scale) override { scale_ = scale < 1 ? 1 : scale; }
+    void SetViewScale(double scale) override { scale_ = scale > 0 ? scale : 1.0; }
     // 1..8 = left, right, top, bottom, top-left, top-right, bottom-left, bottom-right (as the selection handles).
     int HitHandle(const Point& p) const;
 
@@ -254,7 +254,7 @@ private:
     bool editing_ = false;
     Drag drag_ = Drag::None;
     int handle_ = 0;
-    int scale_ = 1;
+    double scale_ = 1.0;
     Rect rect_{};
     Rect rectAtGrab_{};
     double angle_ = 0.0;

@@ -2609,3 +2609,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: pr_selftest 583 / 0 FAIL; temporary harness 98 / 0 FAIL including the real slider windows and a page drawn in true perspective.
 - Not verified: hands-on use; a real scanned page or camera photo.
 - Limits: curved pages are not flattened; the view cannot zoom below 100%, so large photos preview only in part.
+
+## Session 196 – 2026-12-09 – zoom out below 100%
+- Zoom is now a fraction (src/core/zoom.h): 12.5% to 1600%; View tab 50% / 25%; slider, +/-, Ctrl+wheel, zoom tool follow.
+- Fixed: Fit to window and fit-on-open never shrank anything (they measured the picture itself and the zoom was a whole number).
+- Verification: pr_selftest 616 / 0 FAIL; temporary harness 108 / 0 FAIL (draw, select, crop, shape at 25% on a 4000x3000 picture). Fitted repaint of 12 MP about 30 ms slower than at 100%.
+- Not verified: hands-on use, text tool while zoomed out.

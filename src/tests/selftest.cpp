@@ -26,6 +26,7 @@
 #include "../core/geometry.h"
 #include "../core/image.h"
 #include "../core/photo.h"
+#include "../core/zoom.h"
 #include "../core/operation.h"
 #include "../tools/tool.h"
 
@@ -1822,6 +1823,24 @@ static void TestPhotoFixes() {
     Image blank(Size{100, 100}, MakeColor(255, 255, 255));
     CHECK(!DetectPageCorners(blank, page));
 }
+static void TestZoom() {
+    CHECK(400 * Zoom(0.25) == 100);
+    CHECK(100 / Zoom(0.25) == 400);
+    CHECK(399 / Zoom(4) == 99);
+    CHECK(-3 / Zoom(4) == 0);
+    CHECK(37 * Zoom(8) / Zoom(8) == 37);
+    CHECK(ZoomedOut(Zoom(1)) == Zoom(0.5));
+    CHECK(ZoomedOut(Zoom(0.125)) == Zoom(0.125));
+    CHECK(ZoomedOut(Zoom(0.05)) == Zoom(0.05));
+    CHECK(ZoomedIn(Zoom(0.3)) == Zoom(0.5));
+    CHECK(ZoomedIn(Zoom(3)) == Zoom(4));
+    CHECK(ZoomedIn(Zoom(16)) == Zoom(16));
+    CHECK(ZoomStop(0) == Zoom(0.125) && ZoomStop(3) == Zoom(1) && ZoomStop(kZoomStopCount - 1) == Zoom(16));
+    for (int i = 0; i < kZoomStopCount; ++i) CHECK(ZoomStopIndex(ZoomStop(i)) == i);
+    const Zoom fit = ZoomToFit(4000, 3000, 1000, 600);
+    CHECK(4000 * fit <= 1000 && 3000 * fit == 600);
+    CHECK(ZoomToFit(100, 100, 1000, 650) == Zoom(6));
+}
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -1868,6 +1887,7 @@ int main() {
     TestHistoryJump();
     TestSelectAndPanPreserved();
     TestPhotoFixes();
+    TestZoom();
 
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
