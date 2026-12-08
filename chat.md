@@ -2615,3 +2615,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Fixed: Fit to window and fit-on-open never shrank anything (they measured the picture itself and the zoom was a whole number).
 - Verification: pr_selftest 616 / 0 FAIL; temporary harness 108 / 0 FAIL (draw, select, crop, shape at 25% on a 4000x3000 picture). Fitted repaint of 12 MP about 30 ms slower than at 100%.
 - Not verified: hands-on use, text tool while zoomed out.
+
+## Session 197 – 2026-12-09 – Magic Select fill no longer smears the cut object's rim (DR-WADOOD-HP15)
+- Found an uncommitted change from 2026-12-05 in this checkout; its updated test failed (615 / 616) after the pull. Backed up, rebased on Session 196 and finished.
+- `MagicSelectTool::AutofillBackground` grows the hole by 3 px before diffusing, so the fill starts from real background instead of the object's anti-aliased edge.
+- Test fix: the "middle blends" probe is the first column right of the colour edge (x=15), as in the old 10x10 layout; it had been left at x=14.
+- Verification: MSVC build; pr_selftest 616 / 0 FAIL. Not verified: by eye on a real photo.

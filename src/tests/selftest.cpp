@@ -1386,29 +1386,29 @@ static void TestMagicSelectEdge() {
 }
 
 static void TestMagicSelectAutofill() {
-    // 10x10: red left half, blue right half. A 4x4 hole straddles the edge.
-    auto img = Image::Create(Size{10, 10}, MakeColor(200, 0, 0, 255));
-    img->FillRect(Rect{5, 0, 5, 10}, MakeColor(0, 0, 200, 255));
+    // 30x30: red left half, blue right half. A 4x4 hole straddles the edge (the fill grows it by 3 px).
+    auto img = Image::Create(Size{30, 30}, MakeColor(200, 0, 0, 255));
+    img->FillRect(Rect{15, 0, 15, 30}, MakeColor(0, 0, 200, 255));
     COperationStock stock;
     CAttributeStore attrs;
     Color fg = palette::Black(), bg = palette::White();
     ToolContext ctx(*img, stock, attrs, fg, bg);
     MagicSelectTool tool(ctx);
-    std::vector<std::uint8_t> hole(10 * 10, 0);
-    for (int y = 3; y <= 6; ++y)
-        for (int x = 3; x <= 6; ++x) hole[static_cast<std::size_t>(y) * 10 + x] = 1;
-    tool.SetMask(10, 10, hole);
+    std::vector<std::uint8_t> hole(30 * 30, 0);
+    for (int y = 13; y <= 16; ++y)
+        for (int x = 13; x <= 16; ++x) hole[static_cast<std::size_t>(y) * 30 + x] = 1;
+    tool.SetMask(30, 30, hole);
     CHECK(tool.SelectedPixels() == 16);
 
     tool.AutofillBackground(*img);
     bool noTransparentHole = true;
-    for (int y = 3; y <= 6; ++y)
-        for (int x = 3; x <= 6; ++x)
+    for (int y = 13; y <= 16; ++y)
+        for (int x = 13; x <= 16; ++x)
             if (Alpha(img->GetPixel(Point{x, y})) != 255) noTransparentHole = false;
     CHECK(noTransparentHole);   // no transparent hole left
     // Hole pixels next to each side come out that side's colour (diffusion).
-    const Color nearRed = img->GetPixel(Point{3, 5});
-    const Color nearBlue = img->GetPixel(Point{6, 5});
+    const Color nearRed = img->GetPixel(Point{10, 15});
+    const Color nearBlue = img->GetPixel(Point{19, 15});
     CHECK(std::abs(Red(nearRed) - 200) + std::abs(Green(nearRed)) +
               std::abs(Blue(nearRed)) <=
           30);
@@ -1416,13 +1416,13 @@ static void TestMagicSelectAutofill() {
               std::abs(Blue(nearBlue) - 200) <=
           30);
     // The middle of the hole blends both sides instead of a hard step.
-    const Color middle = img->GetPixel(Point{5, 5});
+    const Color middle = img->GetPixel(Point{15, 15});
     CHECK(Red(middle) > 50 && Blue(middle) > 50);
 
     // Feather: a 4x4 opaque red cutout over the same mask gets a soft edge
     // (outer ring alpha 128, next ring 204, centre untouched).
     Image content(Size{4, 4}, MakeColor(200, 0, 0, 255));
-    tool.FeatherCutout(content, 3, 3);
+    tool.FeatherCutout(content, 13, 13);
     CHECK(Alpha(content.GetPixel(Point{0, 0})) == 128);
     CHECK(Alpha(content.GetPixel(Point{1, 1})) == 204);
 

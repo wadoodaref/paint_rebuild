@@ -843,7 +843,22 @@ void MagicSelectTool::AutofillBackground(Image& img) {
     // Paint 3D's content-aware fill: no reference data for that algorithm
     // exists in the repo, so the hole is rebuilt from surrounding pixels.
     if (mask_.empty() || img.width() != w_ || img.height() != h_) return;
-    FillHoleDiffusion(img, mask_, w_, h_);
+    // The selection edge is refined inwards, so a rim of the cut object's own
+    // anti-aliased pixels stays outside the mask. Grow the hole by 3 px so the
+    // diffusion starts from real background instead of smearing that rim inside.
+    constexpr int kGrow = 3;
+    std::vector<std::uint8_t> grown(mask_.size(), 0);
+    for (int y = 0; y < h_; ++y)
+        for (int x = 0; x < w_; ++x) {
+            if (!mask_[static_cast<std::size_t>(y) * w_ + x]) continue;
+            for (int dy = -kGrow; dy <= kGrow; ++dy)
+                for (int dx = -kGrow; dx <= kGrow; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < w_ && ny < h_)
+                        grown[static_cast<std::size_t>(ny) * w_ + nx] = 1;
+                }
+        }
+    FillHoleDiffusion(img, grown, w_, h_);
 }
 
 void MagicSelectTool::FeatherCutout(Image& content, int offsetX, int offsetY) {
