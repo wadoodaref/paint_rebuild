@@ -115,3 +115,28 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
   portable build, an MSVC page-setup fix, text alignment and polygon-accurate
   free-form selection masking. Build clean (0 warnings/0 errors), selftest
   142/142, GUI smoke OK.
+
+## Product goal (user, 2026-12-08)
+1. **Simple mode:** a rebuild of Paint with all its features, plus the 2D features of Paint 3D.
+2. **Advanced mode:** added on top of Simple mode.
+3. **Later:** share features both ways with `faststone_rebuild`.
+
+### Open gaps (checked against `screenshot/source/` and the code on 2026-12-08)
+Simple mode, Paint:
+- [ ] Layout: File / Edit / View menus and one toolbar as in Paint 11, instead of ribbon tabs with extra groups.
+- [ ] Brushes: separate Calligraphy brush and Calligraphy pen; list flyout with stroke previews.
+- [ ] Shapes as a flyout.
+- [ ] Remove background button in the Image group (today only an effect that keys on the corner colour).
+- [ ] Ctrl+R for rulers; "Automatically hide toolbar"; theme "Use system setting".
+- [ ] File menu: Save as project entry, Share.
+
+Simple mode, Paint 3D (2D):
+- [ ] Rotate handle on editable shapes.
+- [ ] History video export (listed under Non-goals on 2026-12-04; reconfirm with the user).
+
+Not planned: Copilot / AI items (see Non-goals).
+
+### Sharing with FastStone
+- `src/core/` includes no `windows.h`, so it can become a library both apps link.
+- First step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
+- Later: a GDI+ bitmap <-> `pr::Image` adapter in FastStone.
