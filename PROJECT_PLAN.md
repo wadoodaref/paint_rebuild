@@ -123,7 +123,7 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
 
 ### Open gaps (checked against `screenshot/source/` and the code on 2026-12-08)
 Simple mode, Paint:
-- [ ] Layout: File / Edit / View menus and one toolbar as in Paint 11, instead of ribbon tabs with extra groups.
+- Layout: **keep the tabbed ribbon** (user, 2026-12-08: it is more modern). Add missing features into it; do not copy Paint 11's menu bar.
 - [ ] Brushes: separate Calligraphy brush and Calligraphy pen; list flyout with stroke previews.
 - [ ] Shapes as a flyout.
 - [ ] Remove background button in the Image group (today only an effect that keys on the corner colour).
