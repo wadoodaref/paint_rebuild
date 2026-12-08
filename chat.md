@@ -2635,3 +2635,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC build; pr_selftest 638 / 0 FAIL. In the running app (posted clicks, pixel checks): add, subtract, intersect, grow, shrink, feather ramp, moving a feathered piece, save and load through the file dialogs, drawing tool resumes after Delete; eraser on an upper layer; text typed at 50% zoom lands at the right place.
 - Not verified: Shift / Ctrl keys while dragging (posted messages carry no key state), Smooth edge and Copy of a soft selection in the app, a real mouse. One scripted batch had drags ignored after a restart; four repeats did not reproduce it.
 - Seen, not changed: on the Text tab the Advanced tool-palette icons draw larger than their boxes.
+
+## Session 200 – 2026-12-09 – portable root holds only the exe
+- The user's standing rule for portables: one exe in the root, runtime files in a subfolder behind a small launcher.
+- `tools/launcher.cpp` (built by build.ps1) starts `app\PaintRebuild.exe` with the same arguments; `tools/build_portable.ps1` puts the program, icons and README in `app\`.
+- Built with PR_OUTPUT_ROOT set to the main projects folder (this repo sits one level deeper, under `Pic editors`, so the script's default would miss it).
+- Verification: MSVC build; the portable launcher opened a picture whose name contains a space, icons loaded.

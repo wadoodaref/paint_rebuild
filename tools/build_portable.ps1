@@ -19,17 +19,20 @@ if (-not (Test-Path -LiteralPath $exe)) { throw "missing $exe" }
 
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse -Force }
-New-Item -ItemType Directory -Force -Path (Join-Path $app 'assets\icons') | Out-Null
+# Only the launcher sits in the root; the program and its files live in app\.
+$inner = Join-Path $app 'app'
+New-Item -ItemType Directory -Force -Path (Join-Path $inner 'assets\icons') | Out-Null
 
-Copy-Item -LiteralPath $exe -Destination (Join-Path $app 'PaintRebuild.exe')
-Copy-Item -Path (Join-Path $root 'assets\icons\*.png') -Destination (Join-Path $app 'assets\icons') -Force
+Copy-Item -LiteralPath (Join-Path $build 'launcher.exe') -Destination (Join-Path $app 'PaintRebuild.exe')
+Copy-Item -LiteralPath $exe -Destination (Join-Path $inner 'PaintRebuild.exe')
+Copy-Item -Path (Join-Path $root 'assets\icons\*.png') -Destination (Join-Path $inner 'assets\icons') -Force
 
 $readme = @'
 PaintRebuild — portable Win32/C++17 rebuild of the Microsoft Paint workflow.
 
-Run PaintRebuild.exe directly. No installation, registry setup or build tools
-are required. Keep the assets folder next to the executable; the shell loads
-its Paint-derived icons from assets\icons at startup.
+Run PaintRebuild.exe in the folder above. No installation, registry setup or build tools
+are required. Keep the app folder next to that file; the program loads its
+Paint-derived icons from app\assets\icons at startup.
 
 Requires 64-bit Windows 10 or newer (Universal CRT is part of the OS).
 Icons are rendered from the read-only Paint 11 SVG references in the source
@@ -39,7 +42,7 @@ Cloud/AI/provenance/telemetry modules from the original are not included.
 Autorecovery snapshots and settings are stored per user under
 %LOCALAPPDATA%\PaintRebuild (this is intentionally not portable).
 '@
-Set-Content -LiteralPath (Join-Path $app 'README.txt') -Value $readme -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $inner 'README.txt') -Value $readme -Encoding UTF8
 
 $zip = Join-Path $outputRoot "$projectName.zip"
 # Compress-Archive has hung here leaving a 0-byte zip; the .NET writer takes about a second.
@@ -47,7 +50,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 [IO.Compression.ZipFile]::CreateFromDirectory($app, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 
-$iconCount = (Get-ChildItem -LiteralPath (Join-Path $app 'assets\icons') -Filter *.png | Measure-Object).Count
+$iconCount = (Get-ChildItem -LiteralPath (Join-Path $inner 'assets\icons') -Filter *.png | Measure-Object).Count
 $zipSize = (Get-Item -LiteralPath $zip).Length
 "portable: $app"
 "zip: $zip ($zipSize bytes, $iconCount icons)"
