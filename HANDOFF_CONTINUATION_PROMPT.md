@@ -9,9 +9,10 @@ push).
 
 **Next session: read `NEXT_AI_PROMPT.md` first (precise plan, conventions, test-harness tips).**
 
-## Current state (2026-12-09 — Advanced mode A5 started)
+## Current state (2026-12-09 — NEXT_AI_PROMPT plan P1/P3 done)
 
-- `main` is the only branch in use. Self-test: 1023 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
+- `main` is the only branch in use. Self-test: 1079 checks, 0 FAIL (MSVC; checked 2026-11-30 on C4-CLINIC from the MinGW fallback too).
+- Plan progress (see `NEXT_AI_PROMPT.md`): **P1** real-use pass done for its automated part (dialogs open, 8.3 MP timings: Sharpen 71 ms, Reduce noise 52 ms; narrow-window layout fits; no defect found) - Session 221. The human-eye interactive checks still need a person at the screen. **P3** done: Frame mask, Lens and Bump map (Image tab > Create, ids 497-499, recordable steps) - Session 222. **P2** (FastStone link) and **P5** (ask-first items) are still open; P2 needs changes in the faststone_rebuild repo (ask before pushing there). **P4** known smaller gaps remain.
 - Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
   the next stage. Retouch is untried on a real photo.
 - A5 Create: gradient fill, guides + snapping and align done; editable text layers done and tried in the app (create, click the text again to edit). A5 is complete. A6 started: Export with preview done (File menu, Advanced); Batch convert / resize / watermark done (File menu, Advanced); record and replay steps done. A1-A6 are all done; see `PROJECT_PLAN.md` "Later, only if wanted".
