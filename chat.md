@@ -2641,3 +2641,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - `tools/launcher.cpp` (built by build.ps1) starts `app\PaintRebuild.exe` with the same arguments; `tools/build_portable.ps1` puts the program, icons and README in `app\`.
 - Built with PR_OUTPUT_ROOT set to the main projects folder (this repo sits one level deeper, under `Pic editors`, so the script's default would miss it).
 - Verification: MSVC build; the portable launcher opened a picture whose name contains a space, icons loaded.
+
+## Session 201 – 2026-12-09 – Advanced mode A3: retouch brushes
+- Request: "Yes, start A3".
+- Added (Image tab > Retouch, Advanced mode only): Clone stamp (Ctrl+click picks the source, aligned across strokes, cross shows where it reads), Spot heal, Red-eye, Blur, Sharpen, Lighten, Darken. Brush radius = 8 + 2 x Size, strength = Opacity, a ring shows the brush. One stroke does not stack on itself; each stroke is one undo step. Maths in `src/core/retouch.*` (no Win32).
+- Spot heal copies texture from the best matching area nearby and blends its brightness to the surroundings (smooth fill when there is no usable area).
+- Also fixed: the docked History panel did not scroll to the current step.
+- Verification: MSVC build; pr_selftest 651 / 0 FAIL. In the running app (posted clicks, synthetic picture): all seven brushes, aligned clone, Retouch menu, leaving Advanced mode returns to the Pencil, History follows.
+- Not verified: a real photo (blemish on skin, real flash red-eye); a real mouse; Size and Opacity changes with a retouch brush active.

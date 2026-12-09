@@ -238,6 +238,9 @@ bool g_transparentSelection = false;
 bool g_magicAutofill = true;   // Magic select: fill the hole left by a lifted cutout
                                // (neighbour diffusion, NOT content-aware fill)
 bool g_transparentCanvas = false;
+pr::CloneState g_clone;
+const Image* g_cloneImage = nullptr;   // picture the clone source belongs to
+POINT g_retouchMouse{-1, -1};          // client position, for the brush ring
 int g_selAspectW = 0, g_selAspectH = 0; // 0 = free selection aspect
 std::shared_ptr<const Image> g_fillTexture;   // Fill tool repeats this tile when set
 std::shared_ptr<const Image> g_stampImage;   // picture stamp source / texture tile
@@ -648,6 +651,8 @@ void RebuildTool() {
     g.context = std::make_unique<ToolContext>(*g.image, g.stock, g.attributes,
                                               g.foreground, g.background);
     g.context->stamp = g_stampImage;
+    if (g_cloneImage != g.image.get()) { g_clone = pr::CloneState{}; g_cloneImage = g.image.get(); }
+    g.context->clone = &g_clone;
     g.context->fillTexture = g.toolKind == PaintToolKind::FloodFill ? g_fillTexture : nullptr;
     g.tool = g.toolKind == PaintToolKind::AutoShape
                  ? CreateAutoShapeTool(*g.context, g_shapeKind, g_shapeFilled)
@@ -1649,6 +1654,40 @@ void MovePageCorner(int i, int x, int y) {
     g_pageQuad.y[i] = std::max(0.0, std::min<double>(g.image->height(), (y - r.top) / scale));
 }
 
+// Outline of the retouch brush under the mouse, plus a cross where the clone stamp reads.
+void DrawRetouchRing(HDC dc) {
+    if (!pr::RetouchTool::Handles(g.toolKind) || !g.tool) return;
+    const RECT view = ViewportRect();
+    const double zoom = g.zoom.factor;
+    const RECT canvas = CanvasRect();
+    const int saved = SaveDC(dc);
+    IntersectClipRect(dc, view.left, view.top, view.right, view.bottom);
+    SelectObject(dc, GetStockObject(NULL_BRUSH));
+    SelectObject(dc, GetStockObject(DC_PEN));
+    const int radius = std::max(2, static_cast<int>(std::lround(pr::RetouchTool::RadiusFor(g.tool->GetThickness()) * zoom)));
+    const bool inside = PtInRect(&view, g_retouchMouse) != FALSE;
+    if (inside)
+        for (int ring = 0; ring < 2; ++ring) {   // dark outside, light inside: visible on any picture
+            SetDCPenColor(dc, ring ? RGB(255, 255, 255) : RGB(0, 0, 0));
+            const int r = radius - ring;
+            Ellipse(dc, g_retouchMouse.x - r, g_retouchMouse.y - r, g_retouchMouse.x + r + 1, g_retouchMouse.y + r + 1);
+        }
+    if (g.toolKind == PaintToolKind::CloneStamp && g_clone.hasSource) {
+        int sx = canvas.left + static_cast<int>(std::lround(g_clone.source.x * zoom));
+        int sy = canvas.top + static_cast<int>(std::lround(g_clone.source.y * zoom));
+        if (g_clone.hasOffset && inside) {
+            sx = g_retouchMouse.x + static_cast<int>(std::lround(g_clone.offset.x * zoom));
+            sy = g_retouchMouse.y + static_cast<int>(std::lround(g_clone.offset.y * zoom));
+        }
+        for (int pass = 0; pass < 2; ++pass) {
+            SetDCPenColor(dc, pass ? RGB(255, 255, 255) : RGB(0, 0, 0));
+            MoveToEx(dc, sx - 8, sy + pass, nullptr); LineTo(dc, sx + 9, sy + pass);
+            MoveToEx(dc, sx + pass, sy - 8, nullptr); LineTo(dc, sx + pass, sy + 9);
+        }
+    }
+    RestoreDC(dc, saved);
+}
+
 void DrawPageFix(HDC dc) {
     const RECT ws = WorkspaceRect();
     HBRUSH back = CreateSolidBrush(RGB(58, 58, 58));
@@ -1786,6 +1825,11 @@ CommandLayout BuildCommandLayout() {
             }
             x += 326;
             L.groups.push_back({L"Photo", photoLeft, x});
+            x += 6;
+            const int retouchLeft = x;
+            addBtn(x + 4, top + 4, 76, 72, 479, L"Retouch", "brush.png", pr::RetouchTool::Handles(g.toolKind), true);
+            x += 84;
+            L.groups.push_back({L"Retouch", retouchLeft, x});
             x += 6;
         }
         // Image tab: large image-operation buttons with sibling-style glyphs.
@@ -2760,7 +2804,8 @@ void Paint(HWND hwnd) {
     }
     DrawCanvas(mem, canvas);
     DrawCanvasResizeHandles(mem, canvas);
-    if (PageFixActive()) DrawPageFix(mem);
+    DrawRetouchRing(mem);
+        if (PageFixActive()) DrawPageFix(mem);
     RestoreDC(mem, saved);
 
     DrawRuler(mem, canvas);
@@ -3014,6 +3059,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 479: return L"Retouch brushes: clone, heal, red-eye, blur, sharpen, lighten, darken";
         case 430: return L"Auto fix: better contrast and colour in one click";
         case 431: return L"Levels: set black, midtones and white";
         case 432: return L"Hue, saturation and lightness";
@@ -4088,6 +4134,13 @@ static AdvancedDockGeom AdvancedDockLayout() {
     const auto hist = HistoryEntries();
     const int histRowsTop = G.historyBox.top + headH;
     G.historyVisible = std::max(0, (static_cast<int>(G.historyBox.bottom) - histRowsTop) / rowH);
+    // After an edit, undo or redo bring the current step into view; the wheel can still scroll away.
+    static std::pair<std::size_t, int> seenHistory{0, -1};
+    const std::pair<std::size_t, int> nowHistory{hist.first.size(), hist.second};
+    if (nowHistory != seenHistory && G.historyVisible > 0) {
+        seenHistory = nowHistory;
+        g_historyDockTop = std::max(0, std::min(std::max(g_historyDockTop, hist.second - G.historyVisible + 1), hist.second));
+    }
     G.historyFirst = std::max(0, std::min(g_historyDockTop,
                                           std::max(0, static_cast<int>(hist.first.size()) - G.historyVisible)));
     const int shown = std::min(G.historyVisible, static_cast<int>(hist.first.size()) - G.historyFirst);
@@ -4387,6 +4440,10 @@ static void ToggleEditorMode() {
     // clear, no layer change — only the layout changes, so work in progress
     // (including a floating selection) survives the switch.
     g_mode = (g_mode == EditorMode::Easy) ? EditorMode::Advanced : EditorMode::Easy;
+    if (g_mode == EditorMode::Easy && pr::RetouchTool::Handles(g.toolKind)) {
+        g.toolKind = PaintToolKind::Pencil;
+        RebuildTool();
+    }
     SaveEditorMode();
     if (g_mainMenu)
         CheckMenuItem(g_mainMenu, kCmdAdvancedMode,
@@ -5195,6 +5252,32 @@ void DoCommand(WORD id) {
     // `case` labels. No dead menu/panel entry was found.
     if (g.tool) g.tool->Commit();   // any command settles an editable shape first
     if (id == kCmdViewMode) { ToggleViewMode(); return; }
+    if (id == 479) {
+        if (g_mode != EditorMode::Advanced) return;
+        HMENU m = CreatePopupMenu();
+        const wchar_t* names[] = {L"Clone stamp (Ctrl+click to pick the source)", L"Spot heal (paint over a blemish)",
+                                  L"Red-eye (click the eye)", L"Blur brush", L"Sharpen brush", L"Lighten brush",
+                                  L"Darken brush"};
+        for (int i = 0; i < 7; ++i) {
+            const auto kind = static_cast<PaintToolKind>(static_cast<int>(PaintToolKind::CloneStamp) + i);
+            AppendMenuW(m, MF_STRING | (g.toolKind == kind ? MF_CHECKED : 0), 480 + i, names[i]);
+        }
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 480 && id <= 486) {
+        if (g_mode != EditorMode::Advanced) return;
+        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+        FinishTextEditor(true);
+        g_handMode = false;
+        g.toolKind = static_cast<PaintToolKind>(static_cast<int>(PaintToolKind::CloneStamp) + id - 480);
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
     if (id >= 460 && id <= 478) {
         if (g_mode == EditorMode::Advanced) DoSelectionRefine(static_cast<int>(id));
         return;
@@ -6507,6 +6590,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 PlaceStickerAt(idx, p);
                 return 0;
             }
+            if (g.toolKind == PaintToolKind::CloneStamp) {
+                if (wParam & MK_CONTROL) {
+                    g_clone.SetSource(p);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+                if (!g_clone.hasSource) {
+                    MessageBoxW(hwnd, L"Ctrl+click the spot to copy from first.", L"Clone stamp",
+                                MB_OK | MB_ICONINFORMATION);
+                    return 0;
+                }
+            }
             // Shift / Ctrl clicks keep adding to and subtracting from a magic selection,
             // and an armed refine brush paints into the mask instead of lifting it.
             const bool magicRefine = g.toolKind == PaintToolKind::MagicSelect && g.tool &&
@@ -6650,6 +6745,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g.drawing && g.resizeEdge != 0) {
                 SetCursor(LoadCursor(nullptr, g.resizeEdge == 1 ? IDC_SIZEWE : g.resizeEdge == 2 ? IDC_SIZENS : IDC_SIZENWSE));
                 return 0;
+            }
+            if (pr::RetouchTool::Handles(g.toolKind)) {
+                g_retouchMouse = POINT{x, y};
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
             UpdateHover(x, y);
             if (UpdateDocTabHover(x, y)) InvalidateRect(hwnd, nullptr, FALSE);

@@ -158,7 +158,7 @@ Easy-to-use rules for every stage:
 |---|---|---|
 | A1 Photo fixes (DONE) | Auto-fix; Levels with histogram; Hue/Saturation; Straighten; Crop to fixed ratios; Fix page (4-corner perspective, added on request). Not covered: curved or folded pages | Most used on real photos; mostly pixel maths in `src/core`, so FastStone can use it |
 | A2 Better selections (DONE 2026-12-09) | Add/subtract/intersect; Feather; Grow/Shrink; Smooth edge; save and load a selection (greyscale PNG) | Select drop-down, Advanced mode only; 8-bit mask in `src/core/selection_mask.*` |
-| A3 Retouch | Clone stamp; Spot heal; Red-eye; Blur/Sharpen/Dodge/Burn brushes | Classical algorithms, offline, no AI |
+| A3 Retouch (DONE 2026-12-09) | Clone stamp; Spot heal; Red-eye; Blur/Sharpen/Lighten/Darken brushes | Image tab > Retouch; maths in `src/core/retouch.*`; offline, no AI |
 | A4 Layers | Layer masks; adjustment layers; drop shadow, outline and glow; groups; more blend modes | Non-destructive editing; needs a new `.prproj` version that still reads the old one |
 | A5 Create | Gradient fill; editable text layers; guides, grid snapping; align; perspective crop | |
 | A6 Output and batch | Export dialog with size/quality preview; resize/convert/watermark many files; record and replay steps | Shared with FastStone; keeps lossless JPEG paths where possible |

@@ -1,3 +1,4 @@
+#include "../core/retouch.h"
 #include "tool.h"
 
 #include <algorithm>
@@ -173,6 +174,95 @@ void CStrokeTool::OnStylusUp(const Point& p) {
     if (!drawing_) return;
     if (p.x != last_.x || p.y != last_.y) DrawSegment(last_, p);
     EndStroke(OperationKind::Stroke);
+}
+
+void RetouchTool::Dab(const Point& p) {
+    Image& img = context_.image;
+    const int w = img.width(), h = img.height();
+    const int radius = RadiusFor(thickness_);
+    const double strength = std::max(0.0, std::min(1.0, opacity_));
+    const int blur = std::max(1, std::min(6, radius / 6));
+    const CloneState* clone = context_.clone;
+    for (int y = std::max(0, p.y - radius); y <= std::min(h - 1, p.y + radius); ++y)
+        for (int x = std::max(0, p.x - radius); x <= std::min(w - 1, p.x + radius); ++x) {
+            const double d = std::sqrt(static_cast<double>((x - p.x) * (x - p.x) + (y - p.y) * (y - p.y)));
+            if (d > radius) continue;
+            // Full strength in the middle, fading over the outer 40% (Spot heal marks a hard disc).
+            const double soft = kind_ == PaintToolKind::SpotHeal ? 1.0 : std::min(1.0, (radius - d) / (0.4 * radius));
+            const int weight = static_cast<int>(std::lround(255.0 * soft * (kind_ == PaintToolKind::SpotHeal ? 1.0 : strength)));
+            const std::size_t i = static_cast<std::size_t>(y) * w + x;
+            if (weight <= cover_[i]) continue;
+            const Point at{x, y};
+            const Color original = before_->GetPixel(at);
+            Color changed = original;
+            switch (kind_) {
+                case PaintToolKind::CloneStamp: {
+                    const Point from{x + clone->offset.x, y + clone->offset.y};
+                    if (from.x < 0 || from.y < 0 || from.x >= w || from.y >= h) continue;
+                    changed = before_->GetPixel(from);
+                    break;
+                }
+                case PaintToolKind::SpotHeal:   // only a preview tint; healed on release
+                    changed = MixByCoverage(original, MakeColor(128, 128, 128, 255), 128);
+                    break;
+                case PaintToolKind::RedEye: changed = FixRedEyePixel(original); break;
+                case PaintToolKind::BlurBrush: changed = BlurredPixel(*before_, at, blur); break;
+                case PaintToolKind::SharpenBrush: changed = SharpenedPixel(*before_, at); break;
+                case PaintToolKind::LightenBrush: changed = LightenPixel(original); break;
+                default: changed = DarkenPixel(original); break;
+            }
+            cover_[i] = static_cast<std::uint8_t>(weight);
+            img.SetPixel(at, MixByCoverage(original, changed, weight));
+        }
+}
+
+void RetouchTool::Segment(const Point& from, const Point& to) {
+    // Dabs a quarter radius apart overlap enough to leave an even stroke.
+    const double length = std::hypot(static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y));
+    const int steps = std::max(1, static_cast<int>(length / std::max(1, RadiusFor(thickness_) / 4)));
+    for (int i = 1; i <= steps; ++i)
+        Dab(Point{from.x + static_cast<int>(std::lround((to.x - from.x) * static_cast<double>(i) / steps)),
+                  from.y + static_cast<int>(std::lround((to.y - from.y) * static_cast<double>(i) / steps))});
+}
+
+void RetouchTool::OnStylusDown(const Point& p) {
+    if (kind_ == PaintToolKind::CloneStamp) {
+        CloneState* clone = context_.clone;
+        if (!clone || !clone->hasSource) return;   // nothing to copy from yet
+        if (!clone->hasOffset) {
+            clone->offset = Point{clone->source.x - p.x, clone->source.y - p.y};
+            clone->hasOffset = true;
+        }
+    }
+    BeginStroke();
+    before_ = std::make_unique<Image>(context_.image);
+    cover_.assign(static_cast<std::size_t>(context_.image.width()) * context_.image.height(), 0);
+    previous_ = p;
+    Dab(p);
+}
+
+void RetouchTool::OnStylusMove(const Point& p) {
+    if (!drawing_) return;
+    Segment(previous_, p);
+    previous_ = p;
+}
+
+void RetouchTool::OnStylusUp(const Point& p) {
+    if (!drawing_) return;
+    if (p.x != previous_.x || p.y != previous_.y) Segment(previous_, p);
+    if (kind_ == PaintToolKind::SpotHeal) {
+        RestoreOriginal();   // drop the preview tint
+        HealSpot(context_.image, cover_);
+    }
+    before_.reset();
+    cover_.clear();
+    EndStroke(OperationKind::Stroke);
+}
+
+void RetouchTool::OnCancel() {
+    CPaintTool::OnCancel();
+    before_.reset();
+    cover_.clear();
 }
 
 void StampTool::Place(const Point& p) {
@@ -1229,6 +1319,14 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
             return std::make_unique<StampTool>(context, kind);
         case PaintToolKind::Eraser:
             return std::make_unique<CStrokeTool>(context, kind, true, true, false);
+        case PaintToolKind::CloneStamp:
+        case PaintToolKind::SpotHeal:
+        case PaintToolKind::RedEye:
+        case PaintToolKind::BlurBrush:
+        case PaintToolKind::SharpenBrush:
+        case PaintToolKind::LightenBrush:
+        case PaintToolKind::DarkenBrush:
+            return std::make_unique<RetouchTool>(context, kind);
         case PaintToolKind::FloodFill:
             return std::make_unique<FloodTool>(context);
         case PaintToolKind::PickColor:
@@ -1280,6 +1378,13 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::PictureStamp: return "Picture stamp";
         case PaintToolKind::TextureBrush: return "Texture brush";
         case PaintToolKind::Eraser: return "Eraser";
+        case PaintToolKind::CloneStamp: return "Clone stamp";
+        case PaintToolKind::SpotHeal: return "Spot heal";
+        case PaintToolKind::RedEye: return "Red-eye";
+        case PaintToolKind::BlurBrush: return "Blur brush";
+        case PaintToolKind::SharpenBrush: return "Sharpen brush";
+        case PaintToolKind::LightenBrush: return "Lighten brush";
+        case PaintToolKind::DarkenBrush: return "Darken brush";
         case PaintToolKind::FloodFill: return "Fill with color";
         case PaintToolKind::PickColor: return "Color picker";
         case PaintToolKind::Line: return "Line";

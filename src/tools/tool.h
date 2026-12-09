@@ -46,7 +46,24 @@ enum class PaintToolKind {
     Zoom,
     MagicSelect,
     CalligraphyBrush,   // nib at "/"; Calligraphic is the pen, nib at "\"
+    CloneStamp,         // retouch tools (Advanced mode), keep these together
+    SpotHeal,
+    RedEye,
+    BlurBrush,
+    SharpenBrush,
+    LightenBrush,
+    DarkenBrush,
     Inactive
+};
+
+// Clone stamp source, owned by the caller so it survives tool changes. The offset is
+// fixed by the first stroke after the source is set, so later strokes stay aligned.
+struct CloneState {
+    bool hasSource = false;
+    bool hasOffset = false;
+    Point source{};
+    Point offset{};     // source pixel = painted pixel + offset
+    void SetSource(const Point& p) { source = p; hasSource = true; hasOffset = false; }
 };
 
 struct ToolContext {
@@ -56,6 +73,7 @@ struct ToolContext {
     Color foreground = palette::Black();
     Color background = palette::White();
     bool eraseToClear = false;   // eraser makes pixels see-through (upper layer, transparent canvas)
+    CloneState* clone = nullptr;
     std::shared_ptr<const Image> stamp;   // picture stamp / texture tile used by PictureStamp, TextureBrush
     std::shared_ptr<const Image> fillTexture;   // when set, the Fill tool repeats this tile instead of the colour
 
@@ -269,6 +287,29 @@ private:
     ShapeBrushStyle outlineStyle_ = ShapeBrushStyle::Color;
     ShapeBrushStyle fillStyle_ = ShapeBrushStyle::Color;
     void DrawShape();
+};
+
+// Round soft brush that changes the pixels already there. Every result is computed from
+// the picture as it was when the stroke began, so going over a pixel twice in one
+// stroke does not stack. Strength follows the tool opacity.
+class RetouchTool : public CPaintTool {
+public:
+    RetouchTool(ToolContext& context, PaintToolKind kind) : CPaintTool(context, kind) {}
+    static bool Handles(PaintToolKind kind) {
+        return kind >= PaintToolKind::CloneStamp && kind <= PaintToolKind::DarkenBrush;
+    }
+    static int RadiusFor(unsigned thickness) { return 8 + 2 * static_cast<int>(thickness); }
+    void OnStylusDown(const Point& p) override;
+    void OnStylusMove(const Point& p) override;
+    void OnStylusUp(const Point& p) override;
+    void OnCancel() override;
+
+private:
+    void Dab(const Point& p);
+    void Segment(const Point& from, const Point& to);
+    std::unique_ptr<Image> before_;
+    std::vector<std::uint8_t> cover_;   // strongest brush weight so far, per pixel
+    Point previous_{};
 };
 
 class SelectionTool : public CPaintTool {

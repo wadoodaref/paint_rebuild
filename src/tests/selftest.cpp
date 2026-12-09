@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include "../core/retouch.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
 #include "../core/advanced_mode.h"
@@ -1446,6 +1447,68 @@ static void TestSelectionMask() {
     CHECK(!tool.IsSoft() && !tool.IsExternal() && tool.SelectedPixels() == 100);
 }
 
+static void TestRetouch() {
+    CHECK(Red(LightenPixel(MakeColor(100, 100, 100, 255))) > 100);
+    CHECK(Red(DarkenPixel(MakeColor(100, 100, 100, 255))) < 100);
+    const Color eye = FixRedEyePixel(MakeColor(200, 40, 50, 255));
+    CHECK(Red(eye) == 45 && Green(eye) == 40 && Blue(eye) == 50);
+    CHECK(Red(FixRedEyePixel(MakeColor(224, 172, 140, 255))) == 224);   // skin is left alone
+
+    // Spot heal on vertical stripes: the dark blemish goes and the stripes carry through.
+    auto stripes = Image::Create(Size{80, 80}, MakeColor(200, 200, 200, 255));
+    for (int x = 0; x < 80; x += 8) stripes->FillRect(Rect{x, 0, 4, 80}, MakeColor(120, 120, 120, 255));
+    const Image clean = *stripes;
+    stripes->FillRect(Rect{36, 36, 9, 9}, MakeColor(0, 0, 0, 255));
+    Mask8 spot(80 * 80, 0);
+    for (int y = 34; y < 47; ++y)
+        for (int x = 34; x < 47; ++x) spot[y * 80 + x] = 255;
+    CHECK(HealSpot(*stripes, spot));
+    int worst = 0;
+    for (int y = 34; y < 47; ++y)
+        for (int x = 34; x < 47; ++x)
+            worst = std::max(worst, std::abs(Red(stripes->GetPixel(Point{x, y})) - Red(clean.GetPixel(Point{x, y}))));
+    CHECK(worst <= 8);
+    CHECK(!HealSpot(*stripes, Mask8(80 * 80, 0)));
+
+    auto img = Image::Create(Size{100, 60}, MakeColor(255, 255, 255, 255));
+    img->FillRect(Rect{10, 20, 20, 20}, MakeColor(200, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attrs;
+    Color fg = palette::Black(), bg = palette::White();
+    ToolContext ctx(*img, stock, attrs, fg, bg);
+    CloneState clone;
+    ctx.clone = &clone;
+    auto stamp = CreatePaintTool(ctx, PaintToolKind::CloneStamp, false);
+    stamp->SetThickness(4);
+    stamp->OnStylusDown(Point{70, 30});
+    stamp->OnStylusUp(Point{70, 30});
+    CHECK(Green(img->GetPixel(Point{70, 30})) == 255);   // no source yet: nothing happens
+    clone.SetSource(Point{20, 30});
+    stamp->OnStylusDown(Point{70, 30});
+    stamp->OnStylusUp(Point{70, 30});
+    CHECK(Red(img->GetPixel(Point{70, 30})) == 200 && Green(img->GetPixel(Point{70, 30})) == 0);
+    CHECK(clone.hasOffset && clone.offset.x == -50 && clone.offset.y == 0);
+    stock.Undo(*img);
+    CHECK(Green(img->GetPixel(Point{70, 30})) == 255);
+
+    auto dodge = CreatePaintTool(ctx, PaintToolKind::LightenBrush, false);
+    dodge->SetThickness(4);
+    dodge->OnStylusDown(Point{20, 30});
+    const int once = Green(img->GetPixel(Point{20, 30}));
+    dodge->OnStylusMove(Point{24, 30});
+    dodge->OnStylusMove(Point{20, 30});
+    dodge->OnStylusUp(Point{20, 30});
+    CHECK(once > 0 && Green(img->GetPixel(Point{20, 30})) == once);   // one stroke does not stack
+    stock.Undo(*img);
+
+    auto blur = CreatePaintTool(ctx, PaintToolKind::BlurBrush, false);
+    blur->SetThickness(6);
+    blur->OnStylusDown(Point{30, 30});
+    blur->OnStylusUp(Point{30, 30});
+    const int edge = Green(img->GetPixel(Point{29, 30}));
+    CHECK(edge > 0 && edge < 255);
+}
+
 static void TestEraserToClear() {
     auto img = Image::Create(Size{20, 20}, MakeColor(200, 0, 0, 255));
     COperationStock stock;
@@ -1955,6 +2018,7 @@ int main() {
     TestMagicSelectRefine();
     TestMagicSelectEdge();
     TestSelectionMask();
+    TestRetouch();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

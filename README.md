@@ -4,7 +4,7 @@ A staged, native **C++17 / Win32 rebuild of the Microsoft Paint workflow**, in t
 
 ## Status
 
-Built in stages; the planned workflow is complete. Headless self-test: `pr_selftest.exe`, 638 checks / 0 FAIL. Includes the REA-mapped modules (core image, operations/undo, tools, codecs, layers, recovery) and a native Win32/GDI shell with source-derived command groups, icons, 23-shape gallery, sliders, rulers, status bar and modal dialogs. The shell reproduces Paint 11's workflow categories but is **not** a pixel/control-level WinUI3 copy; the evidence and remaining fidelity gaps are listed in `docs/evidence/PAINT_MODULES.md`. Cloud, AI, provenance and telemetry modules observed in the original are deliberately **not** implemented; the vendored `reference/` bundle is read-only evidence only.
+Built in stages; the planned workflow is complete. Headless self-test: `pr_selftest.exe`, 651 checks / 0 FAIL. Includes the REA-mapped modules (core image, operations/undo, tools, codecs, layers, recovery) and a native Win32/GDI shell with source-derived command groups, icons, 23-shape gallery, sliders, rulers, status bar and modal dialogs. The shell reproduces Paint 11's workflow categories but is **not** a pixel/control-level WinUI3 copy; the evidence and remaining fidelity gaps are listed in `docs/evidence/PAINT_MODULES.md`. Cloud, AI, provenance and telemetry modules observed in the original are deliberately **not** implemented; the vendored `reference/` bundle is read-only evidence only.
 
 Per `general_rules_read_first_v8.md`, portable packages are written to the
 main projects folder's `1output\paint_rebuild\` (resolved from the repo
