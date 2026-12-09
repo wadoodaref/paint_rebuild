@@ -35,6 +35,7 @@
 #include "../core/photo.h"
 #include "../core/selection_mask.h"
 #include "../core/view_scale.h"
+#include "../core/guides.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -91,6 +92,11 @@ HMENU g_mainMenu = nullptr; // stored when the native menu bar is hidden
 int g_hoverMenu = -1;       // custom menu-bar hover index
 HWND g_hwndTip = nullptr;   // ribbon command tooltip
 bool g_rulerVisible = false;
+pr::Guides g_guides;          // guide lines of the active document (Advanced mode)
+bool g_snapOn = false;        // snap points to guides, and to the grid when it is shown
+// A guide being dragged out of a ruler or moved along it.
+struct GuideDrag { bool active = false; bool vertical = false; int index = -1; int position = 0; };
+GuideDrag g_guideDrag;
 double g_commandBarScale = 1.0;
 
 int ScaledIconSize(int px) {
@@ -1006,6 +1012,25 @@ pr::Point ToImagePoint(int x, int y) {
     return pr::Point{(x - canvas.left) / g.zoom, (y - canvas.top) / g.zoom};
 }
 
+// The point a tool receives: snapped to guides (and the shown grid) when snapping is on.
+pr::Point ToToolPoint(int x, int y) {
+    const pr::Point p = ToImagePoint(x, y);
+    if (!g_snapOn || g_mode != EditorMode::Advanced) return p;
+    const int range = std::max(1, 6 / g.zoom);
+    return pr::SnapPoint(p, g_guides, true, g.showGrid ? 8 : 0, range);
+}
+
+// Rulers: where the two bands are, so a drag from one starts a guide.
+static bool GuidesAvailable() { return g_mode == EditorMode::Advanced && g_rulerVisible && g.image; }
+static RECT TopRulerRect() {
+    const RECT ws = WorkspaceRect();
+    return RECT{ws.left + kRulerSize, ws.top, ws.right, ws.top + kRulerSize};
+}
+static RECT LeftRulerRect() {
+    const RECT ws = WorkspaceRect();
+    return RECT{ws.left, ws.top + kRulerSize, ws.left + kRulerSize, ws.bottom};
+}
+
 void FillRectValue(HDC hdc, RECT rect, HBRUSH brush) { FillRect(hdc, &rect, brush); }
 
 // Fluent-style vertical surface gradient (msimg32 is already linked for icons).
@@ -1414,6 +1439,31 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
         }
         SelectObject(mem, old);
         DeleteDC(mem);
+    }
+
+    if (g_mode == EditorMode::Advanced && (!g_guides.Empty() || g_guideDrag.active)) {
+        HPEN guide = CreatePen(PS_SOLID, 1, RGB(0, 160, 220));
+        const HPEN before = static_cast<HPEN>(SelectObject(hdc, guide));
+        const int gw = g.image->width(), gh = g.image->height();
+        auto vertical = [&](int px) {
+            const int sx = canvas.left + px * g.zoom + (1 * g.zoom) / 2;
+            MoveToEx(hdc, sx, canvas.top, nullptr);
+            LineTo(hdc, sx, canvas.top + gh * g.zoom);
+        };
+        auto horizontal = [&](int py) {
+            const int sy = canvas.top + py * g.zoom + (1 * g.zoom) / 2;
+            MoveToEx(hdc, canvas.left, sy, nullptr);
+            LineTo(hdc, canvas.left + gw * g.zoom, sy);
+        };
+        for (int i = 0; i < static_cast<int>(g_guides.vertical.size()); ++i)
+            if (!(g_guideDrag.active && g_guideDrag.vertical && g_guideDrag.index == i)) vertical(g_guides.vertical[i]);
+        for (int i = 0; i < static_cast<int>(g_guides.horizontal.size()); ++i)
+            if (!(g_guideDrag.active && !g_guideDrag.vertical && g_guideDrag.index == i)) horizontal(g_guides.horizontal[i]);
+        if (g_guideDrag.active) {
+            if (g_guideDrag.vertical) vertical(g_guideDrag.position); else horizontal(g_guideDrag.position);
+        }
+        SelectObject(hdc, before);
+        DeleteObject(guide);
     }
 
     if (g.showGrid && g.zoom >= 4) {
@@ -1959,6 +2009,14 @@ CommandLayout BuildCommandLayout() {
         x += 616;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
+        if (g_mode == EditorMode::Advanced) {
+            const int guidesLeft = x;
+            addBtn(x + 4, top + 4, 120, 34, 493, L"Snap", "grid.png", g_snapOn);
+            addBtn(x + 4, top + 42, 120, 34, 494, L"Clear guides", "cancel_glyph.png");
+            x += 132;
+            L.groups.push_back({L"Guides", guidesLeft, x});
+            x += 6;
+        }
         const int themeLeft = x;
         addBtn(x + 4, top + 4, 110, 34, 322, L"Dark theme", "colors.png",
                ui_theme::CurrentTheme() == ui_theme::Theme::Dark);
@@ -2720,6 +2778,25 @@ void DrawRuler(HDC hdc, const RECT& canvas) {
             TextOutW(hdc, ws.left + 1, y + 2, label.c_str(), static_cast<int>(label.size()));
         }
     }
+    // Small markers where guides are, to grab and move them.
+    if (g_mode == EditorMode::Advanced) {
+        HBRUSH marker = CreateSolidBrush(RGB(0, 160, 220));
+        const HGDIOBJ oldBrush = SelectObject(hdc, marker);
+        for (int px : g_guides.vertical) {
+            const int x = canvas.left + px * g.zoom + (1 * g.zoom) / 2;
+            if (x < ws.left + kRulerSize || x > ws.right) continue;
+            const POINT tri[3] = {{x - 4, ws.top + kRulerSize - 7}, {x + 4, ws.top + kRulerSize - 7}, {x, ws.top + kRulerSize - 1}};
+            Polygon(hdc, tri, 3);
+        }
+        for (int py : g_guides.horizontal) {
+            const int y = canvas.top + py * g.zoom + (1 * g.zoom) / 2;
+            if (y < ws.top + kRulerSize || y > ws.bottom) continue;
+            const POINT tri[3] = {{ws.left + kRulerSize - 7, y - 4}, {ws.left + kRulerSize - 7, y + 4}, {ws.left + kRulerSize - 1, y}};
+            Polygon(hdc, tri, 3);
+        }
+        SelectObject(hdc, oldBrush);
+        DeleteObject(marker);
+    }
     SelectObject(hdc, old);
     DeleteObject(pen);
     SelectObject(hdc, oldFont);
@@ -3149,6 +3226,8 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 493: return L"Snap to guides, and to the grid when it is shown. Drag from a ruler to make a guide";
+        case 494: return L"Remove every guide";
         case 479: return L"Retouch brushes: clone, heal, red-eye, blur, sharpen, lighten, darken";
         case 487: return L"Gradient fill: drag from where it starts (colour 1) to where it ends (colour 2)";
         case 430: return L"Auto fix: better contrast and colour in one click";
@@ -3677,6 +3756,7 @@ struct DocSlot {
     std::vector<std::wstring> folderFiles;
     int folderIndex = -1;
     LosslessCtx ll;
+    pr::Guides guides;
     RECT tabRc{}, closeRc{};
 };
 static std::vector<std::unique_ptr<DocSlot>> g_docs;   // g_docs[g_activeDoc] is an empty shell
@@ -3713,6 +3793,8 @@ static void StashActive(DocSlot& s) {
     g.folderIndex = -1;
     s.ll = std::move(g_ll);
     g_ll = LosslessCtx{};
+    s.guides = std::move(g_guides);
+    g_guides.Clear();
     g_composite = pr::CompositeCache{};
 }
 
@@ -3733,6 +3815,8 @@ static void ActivateFromSlot(DocSlot& s) {
     g.folderIndex = s.folderIndex;
     g_ll = std::move(s.ll);
     s.ll = LosslessCtx{};
+    g_guides = std::move(s.guides);
+    s.guides.Clear();
     g_composite = pr::CompositeCache{};
     g.cursorX = g.cursorY = -1;
     g.drawing = false;
@@ -5588,6 +5672,18 @@ void DoCommand(WORD id) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }
+    if (id == 493) {
+        if (g_mode != EditorMode::Advanced) return;
+        g_snapOn = !g_snapOn;
+        if (g_snapOn) g_rulerVisible = true;   // guides are made from the rulers
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 494) {
+        g_guides.Clear();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
     if (id == 487) {
         if (g_mode != EditorMode::Advanced) return;
         HMENU m = CreatePopupMenu();
@@ -6897,6 +6993,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (HandleCommandBarClick(x, y, false)) return 0;
             if (HandleAdvancedDocksClick(x, y)) return 0;
             if (HandleLeftPanelClick(x, y)) return 0;
+            if (GuidesAvailable() && !PageFixActive()) {
+                const RECT top = TopRulerRect(), left = LeftRulerRect();
+                const bool onTop = HitRect(top, x, y), onLeft = HitRect(left, x, y);
+                if (onTop || onLeft) {
+                    const RECT canvas = CanvasRect();
+                    // Near an existing marker: move that guide. Otherwise make a new one
+                    // (from the top ruler a horizontal line, from the left ruler a vertical one).
+                    std::vector<int>& same = onTop ? g_guides.vertical : g_guides.horizontal;
+                    int grab = -1;
+                    for (int i = 0; i < static_cast<int>(same.size()); ++i) {
+                        const int at = onTop ? canvas.left + same[i] * g.zoom + (1 * g.zoom) / 2
+                                             : canvas.top + same[i] * g.zoom + (1 * g.zoom) / 2;
+                        if (std::abs((onTop ? x : y) - at) <= 5) grab = i;
+                    }
+                    g_guideDrag.active = true;
+                    g_guideDrag.vertical = grab >= 0 ? onTop : onLeft;
+                    g_guideDrag.index = grab;
+                    const pr::Point p = ToImagePoint(x, y);
+                    g_guideDrag.position = g_guideDrag.vertical ? p.x : p.y;
+                    SetCapture(hwnd);
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
             if (PageFixActive()) {
                 g_pageDrag = HitRect(ViewportRect(), x, y) ? HitPageCorner(x, y) : -1;
                 if (g_pageDrag >= 0) SetCapture(hwnd);
@@ -6922,7 +7042,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 if (BeginSelectionRotate(x, y)) SetCapture(hwnd);
                 return 0;
             }
-            const pr::Point p = ToImagePoint(x, y);
+            const pr::Point p = ToToolPoint(x, y);
             if (p.x < 0 || p.y < 0 || p.x >= g.image->width() || p.y >= g.image->height())
                 return 0;
             if (g_armedSticker >= 0) {                       // armed sticker: this click places it
@@ -7070,6 +7190,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
+            if (g_guideDrag.active) {
+                const pr::Point p = ToImagePoint(x, y);
+                const RECT vp = ViewportRect();
+                // Past the ruler the guide would be dropped, so show it there as removed
+                const bool outside = g_guideDrag.vertical ? (x < vp.left - 12 || x > vp.right)
+                                                          : (y < vp.top - 12 || y > vp.bottom);
+                g_guideDrag.position = outside ? -1 : (g_guideDrag.vertical ? p.x : p.y);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (g_selHandle.active) {
                 ApplySelectionHandleDrag(x, y);
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -7131,7 +7261,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             if (g.drawing && g.tool) {
-                g.tool->OnStylusMove(p);
+                g.tool->OnStylusMove(ToToolPoint(x, y));
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             return 0;
@@ -7234,6 +7364,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 InvalidateRect(hwnd, nullptr, TRUE);
                 return 0;
             }
+            if (g_guideDrag.active) {
+                std::vector<int>& list = g_guideDrag.vertical ? g_guides.vertical : g_guides.horizontal;
+                pr::PlaceGuide(list, g_guideDrag.index, g_guideDrag.position,
+                               g_guideDrag.vertical ? g.image->width() : g.image->height());
+                g_guideDrag = GuideDrag{};
+                ReleaseCapture();
+                InvalidateRect(hwnd, nullptr, TRUE);
+                return 0;
+            }
             if (g_selHandle.active) {
                 g_selHandle.active = false;
                 ReleaseCapture();
@@ -7280,7 +7419,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             if (g.drawing && g.tool) {
-                const pr::Point p = ToImagePoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+                const pr::Point p = ToToolPoint(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
                 g.tool->OnStylusUp(p);
                 FinishCombine();
                 g.drawing = g.tool->IsDrawing();

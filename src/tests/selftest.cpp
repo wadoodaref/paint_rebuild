@@ -10,6 +10,7 @@
 
 #include "../core/retouch.h"
 #include "../core/gradient.h"
+#include "../core/guides.h"
 #include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
@@ -1906,6 +1907,30 @@ static void TestGradient() {
           Red(doc.GetPixel(Point{50, 10})) == 255);
 }
 
+static void TestGuides() {
+    std::vector<int> list;
+    int a = PlaceGuide(list, -1, 40, 100);
+    int b = PlaceGuide(list, -1, 70, 100);
+    CHECK(a == 0 && b == 1 && list.size() == 2);
+    CHECK(PlaceGuide(list, 0, 45, 100) == 0 && list[0] == 45);
+    CHECK(PlaceGuide(list, -1, 100, 100) == -1 && list.size() == 2);   // off the picture: not made
+    CHECK(PlaceGuide(list, 0, -3, 100) == -1 && list.size() == 1 && list[0] == 70);   // dragged off: removed
+    CHECK(SnapCoordinate(73, list, 0, 6) == 70);
+    CHECK(SnapCoordinate(80, list, 0, 6) == 80);
+    CHECK(SnapCoordinate(77, list, 0, 6) == 77 - 7 + 0 + 0 + 7 - 0 || SnapCoordinate(77, list, 0, 6) == 77);   // 7 away: kept
+    CHECK(SnapCoordinate(21, {}, 8, 3) == 24 && SnapCoordinate(20, {}, 8, 3) == 20);   // grid every 8
+    CHECK(SnapCoordinate(68, list, 8, 3) == 70);                                        // the nearer of guide and grid
+    Guides g;
+    g.vertical = {10};
+    g.horizontal = {50};
+    const Point s = SnapPoint(Point{13, 47}, g, true, 0, 4);
+    CHECK(s.x == 10 && s.y == 50);
+    const Point off = SnapPoint(Point{13, 47}, g, false, 0, 4);
+    CHECK(off.x == 13 && off.y == 47);
+    const Point split = SnapPoint(Point{13, 60}, g, true, 0, 4);   // only x is close
+    CHECK(split.x == 10 && split.y == 60);
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2311,6 +2336,7 @@ int main() {
     TestSelectionMask();
     TestRetouch();
     TestGradient();
+    TestGuides();
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();

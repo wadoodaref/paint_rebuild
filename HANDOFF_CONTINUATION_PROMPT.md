@@ -9,10 +9,10 @@ push).
 
 ## Current state (2026-12-09 — Advanced mode A5 started)
 
-- `main` is the only branch in use. Self-test: 735 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
+- `main` is the only branch in use. Self-test: 747 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
 - Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
   the next stage. Retouch is untried on a real photo.
-- A5 Create: gradient fill done; still to do: editable text layers, guides + grid snapping, align.
+- A5 Create: gradient fill and guides + snapping done; still to do: editable text layers, align.
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
 - Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;

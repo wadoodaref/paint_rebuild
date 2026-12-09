@@ -2684,3 +2684,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC build; pr_selftest 735 / 0 FAIL. In the running app (posted mouse messages, synthetic picture): linear 2 / 127 / 253 across the drag and the same in every row; undo restores; radial inside a rectangle selection leaves the outside untouched; the Gradient button and its menu appear on the Image tab.
 - Not verified: real mouse; a gradient with a see-through colour in the app; gradient on a layer under a mask.
 - Not done in A5: editable text layers, guides and grid snapping, align.
+
+## Session 206 – 2026-12-09 – Advanced mode A5, second piece: guides and snapping
+- Request: "Yes, do guides".
+- Added (Advanced mode only): with Rulers on, drag from the left ruler for a vertical guide or from the top ruler for a horizontal one; drag a guide's marker to move it, drag it off the picture to remove it. Guides are per document tab, drawn blue, not saved in the picture. View tab > Guides group: Snap (also turns rulers on) and Clear guides. With Snap on, tool points snap to guides, and to the 8 px grid when the grid is shown (within ~6 screen pixels). Maths in `src/core/guides.*`.
+- Verification: MSVC 0 warnings; pr_selftest 747 / 0 FAIL. In the app (posted mouse messages): vertical and horizontal guides made, markers on rulers, a pencil stroke started 3 px off a guide landed on it.
+- Not verified: moving/removing a guide by mouse, snapping with the grid, guides across several tabs. Guides are not stored in .prproj.
+- Left in A5: editable text layers, align.
