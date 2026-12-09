@@ -13,6 +13,7 @@
 #include "../core/guides.h"
 #include "../core/align.h"
 #include "../core/text_layer.h"
+#include "../core/export_options.h"
 #include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
@@ -2013,6 +2014,24 @@ static void TestTextLayer() {
     CHECK(doc.MergeDown(live) && doc.TextData(doc.Active()).empty());
 }
 
+static void TestExportOptions() {
+    CHECK(ExportSize(Size{1000, 500}, 50).w == 500 && ExportSize(Size{1000, 500}, 50).h == 250);
+    CHECK(ExportSize(Size{3, 3}, 10).w == 1 && ExportSize(Size{100, 100}, 500).w == 100 && ExportSize(Size{100, 100}, -4).w == 1);
+    Image src(Size{40, 20}, MakeColor(200, 100, 50, 255));
+    auto same = ScaleForExport(src, 100);
+    CHECK(same->width() == 40 && same->GetPixel(Point{5, 5}).argb == src.GetPixel(Point{5, 5}).argb);
+    auto half = ScaleForExport(src, 50);
+    CHECK(half->width() == 20 && half->height() == 10 && Red(half->GetPixel(Point{3, 3})) == 200);
+    CHECK(ExportNeedsOpaque(ImageFormat::Jpeg) && ExportNeedsOpaque(ImageFormat::Bmp) && !ExportNeedsOpaque(ImageFormat::Png));
+    Image t(Size{2, 1}, MakeColor(0, 0, 0, 0));
+    t.SetPixel(Point{1, 0}, MakeColor(255, 0, 0, 128));
+    FlattenOnWhite(t);
+    CHECK(t.GetPixel(Point{0, 0}).argb == 0xFFFFFFFFu);
+    CHECK(Alpha(t.GetPixel(Point{1, 0})) == 255 && Red(t.GetPixel(Point{1, 0})) == 255 &&
+          std::abs(static_cast<int>(Green(t.GetPixel(Point{1, 0}))) - 127) <= 1);
+    CHECK(std::wstring(ExportExtension(ImageFormat::Jpeg)) == L".jpg" && std::wstring(ExportExtension(ImageFormat::Tiff)) == L".tif");
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2421,6 +2440,7 @@ int main() {
     TestGuides();
     TestAlign();
     TestTextLayer();
+    TestExportOptions();
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();

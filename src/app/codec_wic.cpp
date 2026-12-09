@@ -7,6 +7,7 @@
 #include <objbase.h>
 #include <wincodec.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -95,7 +96,9 @@ cleanup:
 }
 }  // namespace
 
-bool SaveImageWic(const Image& image, const std::wstring& path) {
+bool SaveImageWic(const Image& image, const std::wstring& path) { return SaveImageWicQuality(image, path, 100); }
+
+bool SaveImageWicQuality(const Image& image, const std::wstring& path, int jpegQuality) {
     CLSID encoderClsid;
     if (!EncoderClsid(path, encoderClsid)) return false;
     IWICImagingFactory* factory = nullptr;
@@ -120,7 +123,7 @@ bool SaveImageWic(const Image& image, const std::wstring& path) {
         prop.pstrName = qualityName;
         VARIANT value{};
         value.vt = VT_R4;
-        value.fltVal = 1.0f;
+        value.fltVal = static_cast<float>(std::max(1, std::min(100, jpegQuality))) / 100.0f;
         properties->Write(1, &prop, &value);
     }
     if (FAILED(frame->Initialize(properties))) goto cleanup;

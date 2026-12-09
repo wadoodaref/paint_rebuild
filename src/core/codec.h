@@ -23,5 +23,7 @@ const wchar_t* FormatName(ImageFormat format);
 // WIC backend implemented in src/app/codec_wic.cpp (windowscodecs.dll).
 std::unique_ptr<Image> LoadImageWic(const std::wstring& path);
 bool SaveImageWic(const Image& image, const std::wstring& path);
+// Same, with the JPEG quality (1..100) chosen instead of always the maximum.
+bool SaveImageWicQuality(const Image& image, const std::wstring& path, int jpegQuality);
 
 }  // namespace pr

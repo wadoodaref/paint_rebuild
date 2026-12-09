@@ -38,6 +38,8 @@
 #include "../core/guides.h"
 #include "../core/align.h"
 #include "../core/text_layer.h"
+#include "../core/export_options.h"
+#include "export_dialog.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -4775,6 +4777,7 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 103, L"Save &As...");
     AppendMenuW(file, MF_STRING, 116, L"Save as pro&ject...");
     AppendMenuW(file, MF_STRING, 117, L"S&hare...");
+    if (g_mode == EditorMode::Advanced) AppendMenuW(file, MF_STRING, 118, L"E&xport with preview...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
@@ -6477,6 +6480,35 @@ void DoCommand(WORD id) {
             const std::wstring file = PrepareShareFile();
             if (file.empty() || !ShareFile(g.hwnd, file))
                 MessageBoxW(g.hwnd, L"Windows sharing could not be opened.", L"PaintRebuild", MB_OK);
+            break;
+        }
+        case 118: {   // Advanced: export a copy with chosen format, quality and size; the open document is untouched
+            if (g_mode != EditorMode::Advanced || !g.image) break;
+            if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            FinishTextEditor(true);
+            auto flat = FlattenedCopy();
+            static pr::ExportOptions options;
+            if (!ShowExportDialog(g.hwnd, *flat, options)) break;
+            wchar_t path[MAX_PATH] = {};
+            std::wstring base = g.filePath.empty() ? L"Untitled" : g.filePath.substr(g.filePath.find_last_of(L'\\') + 1);
+            if (const size_t dot = base.rfind(L'.'); dot != std::wstring::npos && dot > 0) base.resize(dot);
+            wcsncpy_s(path, (base + pr::ExportExtension(options.format)).c_str(), MAX_PATH - 1);
+            OPENFILENAMEW ofn{};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = g.hwnd;
+            ofn.lpstrFile = path;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.lpstrFilter = L"All files\0*.*\0\0";
+            ofn.Flags = OFN_OVERWRITEPROMPT;
+            if (!GetSaveFileNameW(&ofn)) break;
+            std::wstring out(path);
+            const pr::ImageFormat wanted = pr::DetectFormat(out);
+            if (wanted != options.format) out += pr::ExportExtension(options.format);   // the file always matches what was previewed
+            auto scaled = pr::ScaleForExport(*flat, options.scalePercent);
+            if (pr::ExportNeedsOpaque(options.format)) pr::FlattenOnWhite(*scaled);
+            const bool ok = options.format == pr::ImageFormat::Bmp ? pr::SaveBmp(*scaled, out)
+                                                                    : pr::SaveImageWicQuality(*scaled, out, options.quality);
+            if (!ok) MessageBoxW(g.hwnd, L"The picture could not be exported.", L"Export", MB_OK | MB_ICONWARNING);
             break;
         }
         case 116:

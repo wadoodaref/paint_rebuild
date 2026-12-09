@@ -2714,3 +2714,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Small change: reopening a text puts the caret after the old text.
 - Not verified: save + reopen of a .prproj with a text layer in the app (covered by the self-test round trip), colour/effect re-edit, text on a layer with a mask.
 - A5 Create is complete (gradient, guides + snapping, align, editable text layers).
+
+## Session 210 – 2026-12-09 – Advanced mode A6, first piece: Export with preview
+- Request: "Yes, start A6". A6 = export dialog, batch resize/convert/watermark, record and replay. This is the first.
+- Added (File menu > "Export with preview...", Advanced mode only): dialog with format (PNG, JPEG, BMP, GIF, TIFF), JPEG quality 1-100, size 5-100%, a preview of what the settings really produce (encoded and decoded again, so JPEG damage shows) and the resulting size in pixels and KB/MB. Then a Save dialog; the open document is untouched. JPEG/BMP lay see-through areas over white. `SaveImageWicQuality` is new (the old save still uses maximum JPEG quality).
+- Files: `src/core/export_options.*` (size, scaling, white flatten), `src/app/export_dialog.*`.
+- Verification: MSVC 0 warnings; pr_selftest 973 / 0 FAIL. In the app: dialog opens, JPEG at quality 10 shows blocky preview and "About 4 KB" for a 600x400 test picture.
+- Not verified: the final file write through the Save dialog (code path is the same encoder as the preview), a large photo, GIF/TIFF.
+- Left in A6: batch resize/convert/watermark, record and replay steps.
