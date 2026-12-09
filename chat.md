@@ -2756,3 +2756,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Change: in `DrawCmdBtn` (src/app/main.cpp) an icon-only button now limits the icon to the box minus a small margin (`min(bw, bh) - Px(6)`).
 - Verification: MSVC build clean; pr_selftest 1023 / 0 FAIL.
 - Not verified: how it looks on screen in the running app (Advanced mode, Text tab, several DPI scales).
+
+## Session 216 – 2026-12-09 – Faster redraw when a layer setting changes
+- Request: "Speed up redraw" (open item: opacity slider, blend or effects redrew every layer of the picture).
+- Change: `CompositeCache` now keeps the composite of the layers below the active one (`below_`). When only the active layer's or a higher layer's settings change, only the active layer and those above are drawn onto a copy of it, still in bands on several cores. The kept part is rebuilt when any lower layer's pixels, mask, visibility, blend, opacity, effects, adjustment or group change, when the active layer changes, or when a group runs across the boundary. New in `LayerDoc`: `Composite(live, base, from, upTo)`, `CompositeInto(..., from, upTo)`, `PrefixSplittable`, `PrefixSignature`.
+- Cost: one extra picture-sized buffer per open document while layers exist.
+- Verification: MSVC build, 0 warnings; pr_selftest 1024 / 0 FAIL (cached result equals a fresh composite pixel for pixel across opacity, blend, hiding a lower layer, switching the active layer).
+- Not measured: timings on a 12 MP picture; the gain is largest when the active layer is high in the stack, and is small when it is the bottom layer. Effects (shadow/glow) on the active layer are still recomputed on each change.
+- Also: user said (mid-turn) Paint.NET, GIMP or other portable apps in their PortableApps may be used as references for Advanced features; keep them easy to use.

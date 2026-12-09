@@ -574,12 +574,14 @@ void LayerDoc::Render(Image& tile, const Point& at, int i, const Image& live) co
     }
 }
 
-void LayerDoc::CompositeInto(Image& tile, const Point& at, const Image& live) const {
+void LayerDoc::CompositeInto(Image& tile, const Point& at, const Image& live, int from,
+                             int upTo) const {
     const size_t n = static_cast<size_t>(tile.width()) * tile.height();
-    for (int i = 0; i < Count();) {
+    const int stop = upTo < 0 ? Count() : std::min(upTo, Count());
+    for (int i = from; i < stop;) {
         const int id = slots_[static_cast<size_t>(i)].group;
         int end = i + 1;
-        while (id != 0 && end < Count() && slots_[static_cast<size_t>(end)].group == id) ++end;
+        while (id != 0 && end < stop && slots_[static_cast<size_t>(end)].group == id) ++end;
         const LayerGroup* group = id != 0 ? FindGroup(id) : nullptr;
         if (!group || (group->visible && group->opacity == 100)) {
             for (int k = i; k < end; ++k)
@@ -597,20 +599,64 @@ void LayerDoc::CompositeInto(Image& tile, const Point& at, const Image& live) co
     }
 }
 
-std::unique_ptr<Image> LayerDoc::Composite(const Image& live) const {
+bool LayerDoc::PrefixSplittable(int k) const {
+    if (k <= 0 || k >= Count()) return false;
+    const int g = slots_[static_cast<size_t>(k)].group;
+    return g == 0 || slots_[static_cast<size_t>(k - 1)].group != g;
+}
+
+std::uint64_t LayerDoc::PrefixSignature(const Image& live, int k) const {
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](std::uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+    mix(static_cast<std::uint64_t>(k));
+    auto mixImage = [&](const Image& im) {
+        mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&im)));
+        mix(im.revision());
+    };
+    for (int i = 0; i < k && i < Count(); ++i) {
+        const Slot& s = slots_[static_cast<size_t>(i)];
+        mixImage(LayerImage(i, live));
+        if (const Image* m = MaskImage(i, live)) mixImage(*m);
+        mix(s.visible ? 1 : 2);
+        mix(static_cast<std::uint64_t>(s.blend));
+        mix(static_cast<std::uint64_t>(s.opacity));
+        mix(static_cast<std::uint64_t>(s.adjust));
+        mix(static_cast<std::uint64_t>(s.group));
+        mix((s.style.shadow ? 1u : 0u) | (s.style.outline ? 2u : 0u) | (s.style.glow ? 4u : 0u));
+        mix(static_cast<std::uint64_t>(s.style.size));
+        mix(s.style.outlineColor);
+        mix(s.style.glowColor);
+        if (s.group != 0)
+            if (const LayerGroup* g = FindGroup(s.group)) {
+                mix(g->visible ? 1 : 2);
+                mix(static_cast<std::uint64_t>(g->opacity));
+            }
+    }
+    return h;
+}
+
+std::unique_ptr<Image> LayerDoc::Composite(const Image& live, const Image* base, int from,
+                                           int upTo) const {
+    if (base && (base->width() != live.width() || base->height() != live.height())) base = nullptr;
+    if (!base) from = 0;
     auto out = Image::Create(live.size(), MakeColor(0, 0, 0, 0));
     const int w = live.width(), h = live.height();
     // A large picture is split into bands that are composited side by side.
     const int cores = static_cast<int>(std::thread::hardware_concurrency());
     const int bands = static_cast<long long>(w) * h < 1000000 ? 1 : std::max(1, std::min(8, cores));
+    if (base)
+        std::memcpy(out->Bitmap(), base->Bitmap(), static_cast<size_t>(w) * h * sizeof(std::uint32_t));
     if (bands == 1) {
-        CompositeInto(*out, Point{0, 0}, live);
+        CompositeInto(*out, Point{0, 0}, live, from, upTo);
     } else {
         const auto band = [&](int i) {
             const int top = static_cast<int>(static_cast<long long>(h) * i / bands);
             const int bottom = static_cast<int>(static_cast<long long>(h) * (i + 1) / bands);
             auto tile = Image::Create(Size{w, bottom - top}, MakeColor(0, 0, 0, 0));
-            CompositeInto(*tile, Point{0, top}, live);
+            if (base)
+                std::memcpy(tile->Bitmap(), base->Bitmap() + static_cast<size_t>(top) * w,
+                            static_cast<size_t>(w) * (bottom - top) * sizeof(std::uint32_t));
+            CompositeInto(*tile, Point{0, top}, live, from, upTo);
             std::memcpy(out->Bitmap() + static_cast<size_t>(top) * w, tile->Bitmap(),
                         static_cast<size_t>(w) * (bottom - top) * sizeof(std::uint32_t));
         };
@@ -663,7 +709,24 @@ const Image& CompositeCache::Update(const LayerDoc& layers, const Image& live) {
     const std::uint64_t settings = layers.SettingsSignature(live);
     const std::uint32_t* now = live.Bitmap();
     if (!out_ || settings != settings_ || out_->width() != w || out_->height() != h) {
-        out_ = layers.Composite(live);
+        // Layers under the active one are reused when only the active layer's (or a higher
+        // layer's) settings changed, e.g. dragging the opacity slider.
+        const int k = layers.Active();
+        std::uint64_t sig = 0;
+        const bool split = layers.PrefixSplittable(k);
+        if (split) sig = layers.PrefixSignature(live, k);
+        if (split && below_ && belowK_ == k && belowSig_ == sig && below_->width() == w &&
+            below_->height() == h) {
+            out_ = layers.Composite(live, below_.get(), k);
+        } else if (split) {
+            below_ = layers.Composite(live, nullptr, 0, k);
+            belowK_ = k;
+            belowSig_ = sig;
+            out_ = layers.Composite(live, below_.get(), k);
+        } else {
+            below_.reset();
+            out_ = layers.Composite(live);
+        }
         seen_.assign(now, now + static_cast<size_t>(w) * h);
         settings_ = settings;
         revision_ = live.revision();

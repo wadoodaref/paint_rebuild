@@ -1835,6 +1835,22 @@ static void TestCompositeCache() {
     doc.SetOpacity(doc.Active(), 40);     // a setting change redraws everything
     CHECK(same(cache.Update(doc, *live), *doc.Composite(*live)));
     CHECK(cache.TakeChanged().w == size.w);
+    // Setting changes reuse the layers below the active one; the result must stay exact.
+    bool reuse = true;
+    for (int op : {10, 55, 100}) {
+        doc.SetOpacity(doc.Active(), op);
+        reuse = reuse && same(cache.Update(doc, *live), *doc.Composite(*live));
+    }
+    doc.SetBlend(doc.Active(), LayerBlend::Screen);
+    reuse = reuse && same(cache.Update(doc, *live), *doc.Composite(*live));
+    doc.SetVisible(1, false);             // a layer below: the kept part must be rebuilt
+    reuse = reuse && same(cache.Update(doc, *live), *doc.Composite(*live));
+    doc.SetVisible(1, true);
+    doc.Select(1, live);                  // another active layer
+    reuse = reuse && same(cache.Update(doc, *live), *doc.Composite(*live));
+    doc.SetOpacity(doc.Active(), 30);
+    reuse = reuse && same(cache.Update(doc, *live), *doc.Composite(*live));
+    CHECK(reuse);
 
     // A large picture is composited in bands; the seams must not show.
     LayerDoc big;

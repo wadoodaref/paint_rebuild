@@ -154,10 +154,19 @@ public:
 
     // Pixels of layer i (the live image for the active one, unless its mask is being painted).
     const Image& LayerImage(int i, const Image& live) const;
-    std::unique_ptr<Image> Composite(const Image& live) const;   // visible layers, bottom to top
+    // Visible layers, bottom to top. With `base` (the composite of layers below `from`, as
+    // returned by an earlier Composite(live, nullptr, 0, from)-style call) only layers
+    // `from` and up are drawn onto a copy of it. `upTo` stops before that layer (default all).
+    std::unique_ptr<Image> Composite(const Image& live, const Image* base = nullptr, int from = 0,
+                                     int upTo = -1) const;
+    // True when layers [0, k) can be composited alone (no group runs across the boundary).
+    bool PrefixSplittable(int k) const;
+    // Changes whenever the composite of layers [0, k) would.
+    std::uint64_t PrefixSignature(const Image& live, int k) const;
     // The part of the composite that `tile` covers when its top left corner is at `at`.
     // `tile` must start see-through.
-    void CompositeInto(Image& tile, const Point& at, const Image& live) const;
+    void CompositeInto(Image& tile, const Point& at, const Image& live, int from = 0,
+                       int upTo = -1) const;
     // How far a change to the live image can show beyond the changed pixels (layer effects).
     int LiveReach() const;
     // Like Signature, but a change of pixels in the live image alone does not alter it.
@@ -206,6 +215,9 @@ private:
     void Mark(const Rect& area);
     std::unique_ptr<Image> out_;
     std::vector<std::uint32_t> seen_;   // live pixels as last composited
+    std::unique_ptr<Image> below_;      // layers under the active one, kept for setting changes
+    std::uint64_t belowSig_ = 0;
+    int belowK_ = 0;
     std::uint64_t settings_ = 0;
     std::uint64_t revision_ = 0;
     Rect changed_{0, 0, 0, 0};
