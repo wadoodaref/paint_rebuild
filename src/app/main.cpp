@@ -47,6 +47,9 @@
 #include "curves_dialog.h"
 #include "../core/detail.h"
 #include "../core/border.h"
+#include "../core/frame_mask.h"
+#include "../core/lens.h"
+#include "../core/bump_map.h"
 #include "../core/curves.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
@@ -2034,7 +2037,10 @@ CommandLayout BuildCommandLayout() {
             addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
             addBtn(x + 84, top + 4, 76, 72, 495, L"Align", "ms_flip_h.png", false, true, g_layers.Multi());
             addBtn(x + 164, top + 4, 76, 72, 496, L"Border", "border_glyph.png", false, false, !g_layers.Multi() && !g_layers.HasMask(0));
-            x += 248;
+            addBtn(x + 244, top + 4, 76, 72, 497, L"Frame mask", "rounded_rect.png", false, true, !g_layers.Multi() && !g_layers.HasMask(0));
+            addBtn(x + 324, top + 4, 76, 72, 498, L"Lens", "zoom_in.png");
+            addBtn(x + 404, top + 4, 76, 72, 499, L"Bump map", "shape_fill.png");
+            x += 488;
             L.groups.push_back({L"Create", createLeft, x});
             x += 6;
         }
@@ -3298,6 +3304,9 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
         case 496: return L"Border: add a frame around the picture in colour 1";
+        case 497: return L"Frame mask: keep a rounded or oval window and make the rest transparent";
+        case 498: return L"Lens: bulge (or pinch with a minus value) the middle of the picture";
+        case 499: return L"Bump map: light the picture as if its brightness were raised relief";
         case 495: return L"Align the active layer: move its content to an edge or the centre of the picture";
         case 493: return L"Snap to guides, and to the grid when it is shown. Drag from a ruler to make a guide";
         case 494: return L"Remove every guide";
@@ -5885,6 +5894,64 @@ static bool DoPhotoCommand(WORD id) {
                             pr::Step s = MakeStep(pr::StepKind::Border, v[0]);
                             s.p[1] = Red(frame); s.p[2] = Green(frame); s.p[3] = Blue(frame);
                             return s;
+                        });
+        return true;
+    }
+    if (id == 497) {
+        if (g_layers.Multi() || g_layers.HasMask(0)) return true;   // a frame on every layer is not offered
+        SettleBeforePhotoEdit();
+        if (g.tool) g.tool->OnCancel();
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, 1, L"Rounded rectangle");
+        AppendMenuW(m, MF_STRING, 2, L"Oval");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (!sel) return true;
+        const int shape = sel - 1;
+        RunPhotoSliders(L"Frame mask",
+                        {{L"Round corners (%)", 0, 100, 30, 1}, {L"Feather (pixels)", 0, 100, 0, 1}},
+                        OperationKind::Resize,
+                        [shape](const std::vector<int>& v) {
+                            const int radius = v[0], feather = v[1];
+                            return std::function<void(Image&)>([shape, radius, feather](Image& i) {
+                                pr::ApplyFrameMask(i, shape, radius, feather);
+                            });
+                        }, false,
+                        [shape](const std::vector<int>& v) {
+                            return MakeStep(pr::StepKind::FrameMask, shape, v[0], v[1]);
+                        });
+        return true;
+    }
+    if (id == 498) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Lens", {{L"Strength", -100, 100, 50, 1}, {L"Radius (%)", 5, 100, 50, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            const int strength = v[0], radius = v[1];
+                            return std::function<void(Image&)>([strength, radius](Image& i) {
+                                pr::ApplyLens(i, strength, radius);
+                            });
+                        }, false,
+                        [](const std::vector<int>& v) {
+                            return MakeStep(pr::StepKind::Lens, v[0], v[1]);
+                        });
+        return true;
+    }
+    if (id == 499) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Bump map",
+                        {{L"Light angle", 0, 359, 45, 1}, {L"Strength", 0, 200, 100, 1},
+                         {L"Depth", 0, 100, 50, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            const int angle = v[0], strength = v[1], depth = v[2];
+                            return std::function<void(Image&)>([angle, strength, depth](Image& i) {
+                                pr::ApplyBumpMap(i, angle, strength, depth);
+                            });
+                        }, false,
+                        [](const std::vector<int>& v) {
+                            return MakeStep(pr::StepKind::BumpMap, v[0], v[1], v[2]);
                         });
         return true;
     }

@@ -11,6 +11,9 @@
 #include "../core/retouch.h"
 #include "../core/curves.h"
 #include "../core/detail.h"
+#include "../core/frame_mask.h"
+#include "../core/lens.h"
+#include "../core/bump_map.h"
 #include "../core/steps.h"
 #include "../core/gradient.h"
 #include "../core/guides.h"
@@ -2003,6 +2006,97 @@ static void TestDetail() {
     CHECK(std::equal(r1.Bitmap(), r1.Bitmap() + 400, r2.Bitmap()));
 }
 
+static void TestFrameMask() {
+    // Oval mask: the corners go transparent, the centre stays opaque.
+    Image img(Size{100, 80}, MakeColor(120, 60, 30, 255));
+    ApplyFrameMask(img, static_cast<int>(FrameShape::Oval), 0, 0);
+    CHECK(Alpha(img.GetPixel(Point{0, 0})) == 0);
+    CHECK(Alpha(img.GetPixel(Point{50, 40})) == 255);
+    CHECK(Red(img.GetPixel(Point{50, 40})) == 120);   // colours untouched
+
+    // A feathered edge gives partial alpha somewhere on the rim.
+    Image soft(Size{100, 80}, MakeColor(120, 60, 30, 255));
+    ApplyFrameMask(soft, static_cast<int>(FrameShape::Oval), 0, 20);
+    bool partial = false;
+    for (int x = 0; x < 100 && !partial; ++x) {
+        const int a = Alpha(soft.GetPixel(Point{x, 40}));
+        partial = a > 0 && a < 255;
+    }
+    CHECK(partial);
+
+    // Rounded rectangle with radius 0 keeps every pixel.
+    Image full(Size{40, 30}, MakeColor(1, 2, 3, 255));
+    ApplyFrameMask(full, static_cast<int>(FrameShape::RoundedRect), 0, 0);
+    CHECK(Alpha(full.GetPixel(Point{0, 0})) == 255 && Alpha(full.GetPixel(Point{39, 29})) == 255);
+
+    // Recordable round trip.
+    Step st = Step{};
+    st.kind = StepKind::FrameMask;
+    st.p[0] = 1; st.p[1] = 0; st.p[2] = 10;
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1);
+    if (back.size() == 1) {
+        Image r(Size{60, 50}, MakeColor(9, 9, 9, 255));
+        CHECK(ApplyStep(r, back[0], nullptr));
+        CHECK(Alpha(r.GetPixel(Point{0, 0})) == 0);
+    }
+}
+
+static void TestLens() {
+    // A vertical ramp: the bulge moves the middle rows outwards.
+    Image img(Size{101, 101});
+    for (int y = 0; y < 101; ++y)
+        for (int x = 0; x < 101; ++x)
+            img.SetPixel(Point{x, y}, MakeColor(0, y * 255 / 100, 0, 255));
+    Image same(img);
+    ApplyLens(same, 0, 50);
+    CHECK(Green(same.GetPixel(Point{50, 75})) == Green(img.GetPixel(Point{50, 75})));  // strength 0: unchanged
+
+    Image bulged(img);
+    ApplyLens(bulged, 100, 50);
+    CHECK(Green(bulged.GetPixel(Point{50, 50})) == Green(img.GetPixel(Point{50, 50})));  // centre fixed
+    CHECK(Green(bulged.GetPixel(Point{50, 70})) != Green(img.GetPixel(Point{50, 70})));
+    CHECK(Green(bulged.GetPixel(Point{50, 2})) == Green(img.GetPixel(Point{50, 2})));   // outside the lens
+
+    // Recordable round trip.
+    Step st = Step{};
+    st.kind = StepKind::Lens;
+    st.p[0] = 80; st.p[1] = 60;
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1);
+}
+
+static void TestBumpMap() {
+    // Flat brightness has no slope: nothing changes.
+    Image flat(Size{30, 30}, MakeColor(90, 120, 150, 255));
+    Image same(flat);
+    ApplyBumpMap(same, 45, 100, 50);
+    CHECK(Red(same.GetPixel(Point{15, 15})) == 90 && Blue(same.GetPixel(Point{10, 10})) == 150);
+
+    // A step edge is lit on one side and darkened on the other.
+    Image edge(Size{30, 30});
+    for (int y = 0; y < 30; ++y)
+        for (int x = 0; x < 30; ++x)
+            edge.SetPixel(Point{x, y}, MakeColor(x < 15 ? 40 : 200, x < 15 ? 40 : 200, x < 15 ? 40 : 200, 255));
+    Image lit(edge);
+    ApplyBumpMap(lit, 0, 100, 50);   // light from the right
+    const int before = Red(edge.GetPixel(Point{15, 15}));
+    CHECK(Red(lit.GetPixel(Point{15, 15})) != before || Red(lit.GetPixel(Point{14, 15})) != Red(edge.GetPixel(Point{14, 15})));
+
+    // Depth 0 and strength 0 leave the picture alone.
+    Image zero(edge);
+    ApplyBumpMap(zero, 90, 100, 0);
+    CHECK(Red(zero.GetPixel(Point{15, 15})) == Red(edge.GetPixel(Point{15, 15})));
+    CHECK(Alpha(lit.GetPixel(Point{0, 0})) == 255);
+
+    // Recordable round trip.
+    Step st = Step{};
+    st.kind = StepKind::BumpMap;
+    st.p[0] = 120; st.p[1] = 90; st.p[2] = 40;
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1);
+}
+
 static void TestBorder() {
     Image img(Size{4, 3}, MakeColor(10, 20, 30, 255));
     img.SetPixel(Point{0, 0}, MakeColor(200, 0, 0, 255));
@@ -2740,6 +2834,9 @@ int main() {
     TestCurves();
     TestDetail();
     TestBorder();
+    TestFrameMask();
+    TestLens();
+    TestBumpMap();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

@@ -6,6 +6,9 @@
 #include <cstring>
 #include <sstream>
 
+#include "bump_map.h"
+#include "frame_mask.h"
+#include "lens.h"
 #include "photo.h"
 
 namespace pr {
@@ -19,6 +22,7 @@ constexpr Name kNames[] = {
     {StepKind::Rotate, "rotate", 1}, {StepKind::ResizePercent, "resize", 1},
     {StepKind::Curves, "curves", kCurveInts},
     {StepKind::Sharpen, "sharpen", 3}, {StepKind::NoiseReduce, "denoise", 2}, {StepKind::Border, "border", 4},
+    {StepKind::FrameMask, "framemask", 3}, {StepKind::Lens, "lens", 2}, {StepKind::BumpMap, "bumpmap", 3},
 };
 
 const Name* Find(StepKind k) {
@@ -54,6 +58,20 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             for (int k = 1; k <= 3; ++k)
                 if (s.p[k] < 0 || s.p[k] > 255) return false;
             AddBorder(image, s.p[0], MakeColor(s.p[1], s.p[2], s.p[3], 255));
+            return true;
+        case StepKind::FrameMask:
+            if (s.p[0] < 0 || s.p[0] > 1 || s.p[1] < 0 || s.p[1] > 100 ||
+                s.p[2] < 0 || s.p[2] > 100) return false;
+            ApplyFrameMask(image, s.p[0], s.p[1], s.p[2]);
+            return true;
+        case StepKind::Lens:
+            if (s.p[0] < -100 || s.p[0] > 100 || s.p[1] < 5 || s.p[1] > 100) return false;
+            ApplyLens(image, s.p[0], s.p[1]);
+            return true;
+        case StepKind::BumpMap:
+            if (s.p[0] < 0 || s.p[0] > 359 || s.p[1] < 0 || s.p[1] > 200 ||
+                s.p[2] < 0 || s.p[2] > 100) return false;
+            ApplyBumpMap(image, s.p[0], s.p[1], s.p[2]);
             return true;
         case StepKind::Effect: return effect && effect(s.p[0], image);
         case StepKind::Invert: image.InvertColors(); return true;
@@ -136,6 +154,12 @@ std::wstring DescribeStep(const Step& s) {
         case StepKind::Sharpen: swprintf(t, 160, L"Sharpen %d%%, radius %.1f, threshold %d", s.p[0], s.p[1] / 10.0, s.p[2]); return t;
         case StepKind::Border: swprintf(t, 160, L"Border %d px", s.p[0]); return t;
         case StepKind::NoiseReduce: swprintf(t, 160, L"Reduce noise %d, keep detail %d", s.p[0], s.p[1]); return t;
+        case StepKind::FrameMask:
+            swprintf(t, 160, L"Frame mask %s, round %d%%, feather %d",
+                     s.p[0] == 0 ? L"rounded" : L"oval", s.p[1], s.p[2]);
+            return t;
+        case StepKind::Lens: swprintf(t, 160, L"Lens %d, radius %d%%", s.p[0], s.p[1]); return t;
+        case StepKind::BumpMap: swprintf(t, 160, L"Bump map %d degrees, strength %d, depth %d", s.p[0], s.p[1], s.p[2]); return t;
         case StepKind::Invert: return L"Invert colours";
         case StepKind::FlipH: return L"Flip horizontal";
         case StepKind::FlipV: return L"Flip vertical";

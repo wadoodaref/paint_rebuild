@@ -14,13 +14,14 @@
 
 namespace pr {
 
-enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent, Curves, Sharpen, NoiseReduce, Border };
+enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent, Curves, Sharpen, NoiseReduce, Border, FrameMask, Lens, BumpMap };
 
 struct Step {
     StepKind kind = StepKind::AutoFix;
     // Levels: black, midtones(x100), white.  HueSat: hue, saturation, lightness.  Straighten: tenths of a degree.
     // Adjust: brightness, contrast, saturation, temperature, tint, vignette, filter, filter strength.
-    // Border: width in pixels, red, green, blue.
+    // Border: width in pixels, red, green, blue.  FrameMask: shape, radius %, feather.
+    // Lens: strength, radius %.  BumpMap: light angle, strength, depth.
     // Effect: command id of the effect.  Rotate: quarter turns clockwise (1..3).  ResizePercent: 1..1000.
     std::array<int, 52> p{};   // Curves: see CurveToInts
 };

@@ -169,9 +169,12 @@ Sharpen and Reduce noise: DONE 2026-12-09 (Image tab > Detail, `src/core/detail.
 
 Border: DONE 2026-12-09 (Image tab > Create > Border; FastStone's Add border idea; `src/core/border.*`).
 
+Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/frame_mask.*`, `lens.*`, `bump_map.*`; recordable as steps).
+
 Later, only if wanted: RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone
 - `src/core/` includes no `windows.h`, so it can become a library both apps link.
 - First step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
 - Later: a GDI+ bitmap <-> `pr::Image` adapter in FastStone.
+
