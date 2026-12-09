@@ -93,6 +93,8 @@ bool g_handMode = false;
 std::vector<pr::Step> g_steps;
 bool g_recording = false;
 int g_stepsSkipped = 0;   // edits made on a selection while recording
+std::vector<size_t> g_stepDepth;                          // undo-stack size each recorded step left behind
+std::vector<std::pair<pr::Step, size_t>> g_stepRedo;      // recorded steps whose edit was undone, for Redo
 bool g_panning = false;
 POINT g_panLast{};
 bool g_statusBarVisible = true;
@@ -5652,6 +5654,32 @@ static bool RecordThis() {
     return true;
 }
 
+// `extra` is 1 when the edit has not been made yet (it will add one undo entry), else 0.
+static void PushStep(const pr::Step& step, size_t extra = 0) {
+    g_steps.push_back(step);
+    g_stepDepth.push_back(g.stock.UndoCount() + extra);
+    g_stepRedo.clear();
+}
+
+// Undo takes a recorded edit back, so it must leave the recording too; Redo puts it back.
+static void StepsAfterUndo() {
+    if (!g_recording) return;
+    while (!g_steps.empty() && !g_stepDepth.empty() && g.stock.UndoCount() < g_stepDepth.back()) {
+        g_stepRedo.emplace_back(g_steps.back(), g_stepDepth.back());
+        g_steps.pop_back();
+        g_stepDepth.pop_back();
+    }
+}
+
+static void StepsAfterRedo() {
+    if (!g_recording) return;
+    while (!g_stepRedo.empty() && g.stock.UndoCount() >= g_stepRedo.back().second) {
+        g_steps.push_back(g_stepRedo.back().first);
+        g_stepDepth.push_back(g_stepRedo.back().second);
+        g_stepRedo.pop_back();
+    }
+}
+
 static pr::Step MakeStep(pr::StepKind kind, int a = 0, int b = 0, int c = 0) {
     pr::Step s;
     s.kind = kind;
@@ -5673,6 +5701,8 @@ static void DoStepsCommand(WORD id) {
     if (id == 120) {
         if (!g_recording) {
             g_steps.clear();
+            g_stepDepth.clear();
+            g_stepRedo.clear();
             g_stepsSkipped = 0;
             g_recording = true;
             SetTitle();
@@ -5763,7 +5793,7 @@ static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>
     if (ok && changed) {
         const bool record = RecordThis();
         WholeImageOperation(kind, make(values));
-        if (record) g_steps.push_back(stepOf(values));
+        if (record) PushStep(stepOf(values));
     }
     else InvalidateRect(g.hwnd, nullptr, TRUE);
 }
@@ -5804,7 +5834,7 @@ static bool DoPhotoCommand(WORD id) {
         SettleBeforePhotoEdit();
         const bool record = RecordThis();
         WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([](Image& i) { pr::AutoFix(i); }));
-        if (record) g_steps.push_back(MakeStep(pr::StepKind::AutoFix));
+        if (record) PushStep(MakeStep(pr::StepKind::AutoFix));
     } else if (id == 431) {
         SettleBeforePhotoEdit();
         RunPhotoSliders(L"Levels", {{L"Black", 0, 254, 0, 1}, {L"Midtones", 10, 300, 100, 100}, {L"White", 1, 255, 255, 1}},
@@ -5967,7 +5997,7 @@ void DoCommand(WORD id) {
         if (g_features.IsAvailable(id, g_mode) && feature->apply) {
             const bool record = RecordThis();
             WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
-            if (record) g_steps.push_back(MakeStep(pr::StepKind::Effect, id));
+            if (record) PushStep(MakeStep(pr::StepKind::Effect, id));
         }
         return;
     }
@@ -6660,11 +6690,11 @@ void DoCommand(WORD id) {
         case 310: ToggleThumbnail(g.hwnd, g.image.get()); break;
         case 200:
             if (g_selDrag.floatingPending && !g_selDrag.active) { CancelFloatingSelection(); break; }
-            if (g.stock.Undo(*g.image)) { SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
+            if (g.stock.Undo(*g.image)) { StepsAfterUndo(); SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
             break;
         case 201:
             if (g_selDrag.floatingPending && !g_selDrag.active) { CommitFloatingSelection(); }
-            if (g.stock.Redo(*g.image)) { SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
+            if (g.stock.Redo(*g.image)) { StepsAfterRedo(); SetTitle(); InvalidateRect(g.hwnd, nullptr, TRUE); }
             break;
         case 202:
         case 203: {
@@ -6827,13 +6857,13 @@ void DoCommand(WORD id) {
             } else {
                 const bool record = RecordThis();
                 WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.InvertColors(); });
-                if (record) g_steps.push_back(MakeStep(pr::StepKind::Invert));
+                if (record) PushStep(MakeStep(pr::StepKind::Invert));
             }
             break;
         }
         case 401:
             if (TransformSelection([](Image& i) { i.HorizontalFlip(); })) { if (g_recording) ++g_stepsSkipped; break; }
-            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::FlipH));
+            if (g_recording) PushStep(MakeStep(pr::StepKind::FlipH), 1);
             if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
@@ -6857,7 +6887,7 @@ void DoCommand(WORD id) {
                 if (record) {
                     pr::Step s = MakeStep(pr::StepKind::Adjust, adj.brightness, adj.contrast, adj.saturation);
                     s.p[3] = adj.temperature; s.p[4] = adj.tint; s.p[5] = adj.vignette; s.p[6] = adj.filter; s.p[7] = adj.filterStrength;
-                    g_steps.push_back(s);
+                    PushStep(s);
                 }
             } else {
                 InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -6866,13 +6896,13 @@ void DoCommand(WORD id) {
         }
         case 402:
             if (TransformSelection([](Image& i) { i.VerticalFlip(); })) { if (g_recording) ++g_stepsSkipped; break; }
-            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::FlipV));
+            if (g_recording) PushStep(MakeStep(pr::StepKind::FlipV), 1);
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
             break;
         case 403:
             if (TransformSelection([](Image& i) { i.RotateWithFill(1.5707963267948966, g.background); })) { if (g_recording) ++g_stepsSkipped; break; }
-            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::Rotate, 1));
+            if (g_recording) PushStep(MakeStep(pr::StepKind::Rotate, 1), 1);
             if (!TryLosslessJpegTransform(90, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); });
             break;
@@ -6923,7 +6953,7 @@ void DoCommand(WORD id) {
             if (height < 1) height = 1;
             if (g_recording) {
                 if (options.horizontalPercent == options.verticalPercent && !options.skewHorizontal && !options.skewVertical)
-                    g_steps.push_back(MakeStep(pr::StepKind::ResizePercent, options.horizontalPercent));
+                    PushStep(MakeStep(pr::StepKind::ResizePercent, options.horizontalPercent), 1);
                 else
                     ++g_stepsSkipped;
             }

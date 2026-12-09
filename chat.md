@@ -2737,3 +2737,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Files: src/core/steps.* (steps, text form, apply), hooks in src/app/main.cpp, prepare hook in src/app/batch_win.*, new OperationKind::Steps.
 - Verification: MSVC 0 warnings; pr_selftest 1023 / 0 FAIL. Temporary harness 128 / 0 FAIL: recording (4 steps, 1 left out), replay equals the same steps run directly, one undo / redo, file round trip, layered refusal, batch with steps (JPEG 400x300 -> PNG 300x400), unrunnable step fails the file, menu entry.
 - Not verified: real mouse use; Levels / Hue / Straighten / Adjust recorded from their windows in the app (the same code path is shared, covered by the self-test text and apply checks); only one recording is kept (no names); resize to pixel size (Properties) and Crop are not recorded.
+
+## Session 213 – 2026-12-09 – Advanced mode tried end to end on a real photo
+- Request: "Yes, try it". Ran Open, Auto fix, undo/redo, effects, selection refine, six retouch brushes, gradient layer, layer mask, save project / JPEG, reopen, Fix page, export, batch of 3 photos with steps + fit + watermark, all off-screen on a 3840x2160 Windows stock JPEG (copied, originals untouched).
+- Timings (ms): open 59, Auto fix 87, undo 6, Grayscale 32, Blur 273, Oil paint 2122 (slowest effect), feather 294, retouch strokes 65-97, gradient on 4K layer 777, save layered project 2216, reopen it 1543, JPEG save 88, batch of 3 4465. Peak memory 679 MB.
+- Found and fixed: Undo did not remove an undone edit from a recording (replay would have repeated it). Recording now follows Undo and Redo.
+- Verified: untouched JPEG saves byte for byte; saved JPEG same size; export 50% is smaller; batch outputs <= 800 px. Harness 144 checks, 0 FAIL; selftest 1023.
+- Not verified: real mouse use; how it looks on screen (screenshots are blank in the harness for some controls); Oil paint is slow on 4K (2 s, no progress cursor).
