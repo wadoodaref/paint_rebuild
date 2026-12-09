@@ -36,6 +36,7 @@
 #include "../core/selection_mask.h"
 #include "../core/view_scale.h"
 #include "../core/guides.h"
+#include "../core/align.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -1967,7 +1968,8 @@ CommandLayout BuildCommandLayout() {
             x += 6;
             const int createLeft = x;
             addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
-            x += 84;
+            addBtn(x + 84, top + 4, 76, 72, 495, L"Align", "ms_flip_h.png", false, true, g_layers.Multi());
+            x += 168;
             L.groups.push_back({L"Create", createLeft, x});
             x += 6;
         }
@@ -3226,6 +3228,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 495: return L"Align the active layer: move its content to an edge or the centre of the picture";
         case 493: return L"Snap to guides, and to the grid when it is shown. Drag from a ruler to make a guide";
         case 494: return L"Remove every guide";
         case 479: return L"Retouch brushes: clone, heal, red-eye, blur, sharpen, lighten, darken";
@@ -4205,7 +4208,7 @@ static bool PaletteCellSelected(int commandId) {
 // document is at now.
 static std::pair<std::vector<std::wstring>, int> HistoryEntries() {
     static const wchar_t* const kindNames[] = {L"Pixel", L"Fill rectangle", L"Stroke", L"Fill", L"Erase", L"Clear image",
-        L"Crop", L"Resize", L"Rotate", L"Flip horizontal", L"Flip vertical", L"Skew", L"Invert colors", L"Selection", L"Text"};
+        L"Crop", L"Resize", L"Rotate", L"Flip horizontal", L"Flip vertical", L"Skew", L"Invert colors", L"Selection", L"Text", L"Align"};
     std::vector<std::wstring> entries{L"Original"};
     auto nameOf = [&](const Operation& op) {
         if (!op.Label().empty()) return op.Label();
@@ -5681,6 +5684,27 @@ void DoCommand(WORD id) {
     }
     if (id == 494) {
         g_guides.Clear();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 495) {
+        if (g_mode != EditorMode::Advanced || !g_layers.Multi()) return;
+        HMENU m = CreatePopupMenu();
+        const wchar_t* names[] = {L"Left edge", L"Centre across", L"Right edge", L"Top edge", L"Centre down", L"Bottom edge"};
+        for (int i = 0; i < 6; ++i) AppendMenuW(m, MF_STRING, 960 + i, names[i]);
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 960 && id <= 965) {
+        if (g_mode != EditorMode::Advanced || !g_layers.Multi()) return;
+        const auto mode = static_cast<pr::AlignMode>(id - 960);
+        pr::Image probe(*g.image);
+        if (!pr::AlignContent(probe, mode)) return;   // nothing to move
+        WholeImageOperation(OperationKind::Align, [&](Image& image) { pr::AlignContent(image, mode); });
+        g_layersDirty = true;
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;
     }

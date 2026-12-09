@@ -11,6 +11,7 @@
 #include "../core/retouch.h"
 #include "../core/gradient.h"
 #include "../core/guides.h"
+#include "../core/align.h"
 #include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
@@ -1931,6 +1932,30 @@ static void TestGuides() {
     CHECK(split.x == 10 && split.y == 60);
 }
 
+static void TestAlign() {
+    const Color clear = MakeColor(0, 0, 0, 0), red = MakeColor(255, 0, 0, 255);
+    Image im(Size{20, 10}, clear);
+    CHECK(ContentBounds(im).w == 0);
+    CHECK(!AlignContent(im, AlignMode::Left));
+    for (int y = 2; y < 5; ++y)
+        for (int x = 4; x < 8; ++x) im.SetPixel(Point{x, y}, red);   // 4 wide, 3 tall at (4,2)
+    Rect b = ContentBounds(im);
+    CHECK(b.x == 4 && b.y == 2 && b.w == 4 && b.h == 3);
+    Image a(im);
+    CHECK(AlignContent(a, AlignMode::Right));
+    b = ContentBounds(a);
+    CHECK(b.x == 16 && b.w == 4 && b.y == 2);                     // other direction untouched
+    CHECK(Red(a.GetPixel(Point{19, 3})) == 255 && Alpha(a.GetPixel(Point{5, 3})) == 0);
+    Image c(im);
+    CHECK(AlignContent(c, AlignMode::CenterH) && ContentBounds(c).x == 8);
+    CHECK(AlignContent(c, AlignMode::CenterV) && ContentBounds(c).y == 3 && ContentBounds(c).x == 8);
+    Image d(im);
+    CHECK(AlignContent(d, AlignMode::Bottom) && ContentBounds(d).y == 7);
+    CHECK(AlignContent(d, AlignMode::Top) && ContentBounds(d).y == 0);
+    CHECK(AlignContent(d, AlignMode::Left) && ContentBounds(d).x == 0);
+    CHECK(!AlignContent(d, AlignMode::Left));                     // already there
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2337,6 +2362,7 @@ int main() {
     TestRetouch();
     TestGradient();
     TestGuides();
+    TestAlign();
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();

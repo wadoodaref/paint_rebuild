@@ -2691,3 +2691,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC 0 warnings; pr_selftest 747 / 0 FAIL. In the app (posted mouse messages): vertical and horizontal guides made, markers on rulers, a pencil stroke started 3 px off a guide landed on it.
 - Not verified: moving/removing a guide by mouse, snapping with the grid, guides across several tabs. Guides are not stored in .prproj.
 - Left in A5: editable text layers, align.
+
+## Session 207 – 2026-12-09 – Advanced mode A5, third piece: align
+- Request: "Align first".
+- Added (Image tab > Create > Align, Advanced mode, needs 2+ layers): moves the active layer's drawn content (everything not fully transparent) to the left/right/top/bottom edge or the centre across/down of the picture; the other direction stays. One undo step, history says "Align". Maths in `src/core/align.*`; new `OperationKind::Align`.
+- Verification: MSVC 0 warnings; pr_selftest 759 / 0 FAIL. In the app: new layer, 100 px line drawn mid-picture, Align right put it against the right edge, Align top + centre across put it at the top centre; undo entries shown.
+- Not verified: layer with a mask, many shapes at once, aligning to a selection (not offered; align is to the picture only).
+- Left in A5: editable text layers.

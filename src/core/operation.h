@@ -30,7 +30,8 @@ enum class OperationKind {
     Skew,
     InvertColors,
     Selection,
-    Text
+    Text,
+    Align
 };
 
 // Rectangular pixel delta. Exact undo/redo without a full-image snapshot.
