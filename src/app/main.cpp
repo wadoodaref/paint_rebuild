@@ -1936,10 +1936,11 @@ CommandLayout BuildCommandLayout() {
         const int viewLeft = x;
         addBtn(x + 4, top + 4, 66, 34, 326, L"50%", "zoom.png");
         addBtn(x + 4, top + 42, 66, 34, 327, L"25%", "zoom.png");
+        addBtn(x + 4, top + 80, 66, 34, 328, L"12.5%", "zoom.png");
         addBtn(x + 74, top + 4, 66, 34, 300, L"100%", "zoom.png");
         addBtn(x + 74, top + 42, 66, 34, 301, L"200%", "zoom.png");
-        addBtn(x + 144, top + 4, 66, 34, 302, L"400%", "zoom.png");
-        addBtn(x + 144, top + 42, 66, 34, 303, L"800%", "zoom.png");
+        addBtn(x + 74, top + 80, 66, 34, 302, L"400%", "zoom.png");
+        addBtn(x + 144, top + 4, 66, 34, 303, L"800%", "zoom.png");
         addBtn(x + 214, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
         addBtn(x + 214, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
         addBtn(x + 292, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
@@ -3194,6 +3195,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 501: return L"Edit colors";
         case 326: return L"Zoom 50%";
         case 327: return L"Zoom 25%";
+        case 328: return L"Zoom 12.5%";
         case 300: return L"Zoom 100%";
         case 301: return L"Zoom 200%";
         case 302: return L"Zoom 400%";
@@ -6372,6 +6374,7 @@ void DoCommand(WORD id) {
         }
         case 326: g.zoom = pr::Zoom(0.5); InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 327: g.zoom = pr::Zoom(0.25); InvalidateRect(g.hwnd, nullptr, TRUE); break;
+        case 328: g.zoom = pr::Zoom(0.125); InvalidateRect(g.hwnd, nullptr, TRUE); break; // 12.5%
         case 300: g.zoom = 1; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 301: g.zoom = 2; InvalidateRect(g.hwnd, nullptr, TRUE); break;
         case 302: g.zoom = 4; InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -6637,6 +6640,7 @@ static bool ViewModeMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 case VK_UP:    if (larger) g_viewPanY += 60; else { ViewBrowse(-1); return true; } break;
                 case VK_ADD: case VK_OEM_PLUS: ViewZoom(1.25); return true;
                 case VK_SUBTRACT: case VK_OEM_MINUS: ViewZoom(0.8); return true;
+                case 'R': if (GetKeyState(VK_CONTROL) & 0x8000) g_rulerVisible = !g_rulerVisible; break;
                 case '1': g_viewFit = false; g_viewScale = 1.0; g_viewPanX = g_viewPanY = 0; break;
                 case 'F': g_viewFit = true; g_viewPanX = g_viewPanY = 0; break;
                 case 'U': g_viewUpscale = !g_viewUpscale; g_viewFit = true; break;
