@@ -2838,3 +2838,6 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 ## Session 227 - 2026-12-10 - Layered Border verified in the running app
 - Scripted real-app check (posted WM_COMMANDs, scratch script outside the repo): opened a 100x80 red PNG, Border dialog, slider to the maximum (200), **Cancel** -> saved picture still 100x80 (the preview restored every pixel). Then Layers: Add, Border 200, **OK**, Save -> 500x480 with the ring black (Color 1) at the corner and the far corner, and the content red at (200,200) inset by exactly 200.
 - This closes the "not verified by hand" note of Session 224 for the workflow (the posted-message harness still is not a real mouse).
+
+## Session 228 - 2026-12-10 - Windows share sheet opened in a test
+- Scripted real-app check: File > Share (command 117) on an opened picture. `ShowShareUIForWindow` returned success (the failure path would show a "Windows sharing could not be opened." message box; none appeared), then the app was closed. This is the first test of the share path; picking a share target in the sheet is still untried.
