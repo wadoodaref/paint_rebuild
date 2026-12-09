@@ -7,6 +7,8 @@ one coherent change = one commit + one push, `git fetch` before work and before
 every push, regenerate per-machine `GITIGNORED_FILES_<machine>.md` on every
 push).
 
+**Next session: read `NEXT_AI_PROMPT.md` first (precise plan, conventions, test-harness tips).**
+
 ## Current state (2026-12-09 — Advanced mode A5 started)
 
 - `main` is the only branch in use. Self-test: 1023 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).

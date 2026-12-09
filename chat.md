@@ -2786,3 +2786,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Bug found while testing: the step text reader rejected numbers above 100000, so a colour packed in one number could not be read back; the Border step stores red, green and blue separately.
 - Verification: MSVC 0 warnings; pr_selftest 1061 / 0 FAIL. In the app (posted messages): 600x400 + width 200 + OK + Save gave a 1000x800 file with a black frame; Undo + Save returned 600x400.
 - Not verified: real mouse; the button's glyph on screen; picture with several layers (button is disabled there); a border on a picture opened as a JPEG.
+
+## Session 220 – 2026-12-09 – Prompt and plan for the next AI
+- Request: "Prepare precise plan/prompt for another AI to continue the work".
+- Added `NEXT_AI_PROMPT.md`: goals, read-first order, current state, an ordered plan (P1 real-photo pass, P2 FastStone link, P3 Frame mask / Lens / Bump map, P4 known gaps, P5 ask-first items), how features are built here (files, command ids, steps), how to test the real app from a script (what worked and what did not), and rules of conduct. `HANDOFF_CONTINUATION_PROMPT.md` now points to it.
+- No code changed; nothing built.
