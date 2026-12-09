@@ -26,6 +26,7 @@ struct BatchOptions {
     MarkPlace place = MarkPlace::BottomRight;
     int markSizePercent = 4;                     // text height as % of the picture's shorter side
     int markOpacity = 60;                        // 1..100
+    bool applySteps = false;                     // the app runs the recorded steps on each picture first
 };
 
 // Size of the result. Never below 1 x 1 and never larger than the source.

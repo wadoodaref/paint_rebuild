@@ -41,6 +41,7 @@
 #include "../core/export_options.h"
 #include "export_dialog.h"
 #include "batch_win.h"
+#include "../core/steps.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -88,6 +89,10 @@ bool g_ribbonAutoHide = false;   // the ribbon opens from a tab and closes after
 constexpr UINT kHideRibbonMessage = WM_APP + 41;
 // Hand (pan): a view mode, not a paint tool, so the selection and tool stay as they are.
 bool g_handMode = false;
+// Recorded steps (Advanced mode): whole-picture fixes that can be replayed on other pictures.
+std::vector<pr::Step> g_steps;
+bool g_recording = false;
+int g_stepsSkipped = 0;   // edits made on a selection while recording
 bool g_panning = false;
 POINT g_panLast{};
 bool g_statusBarVisible = true;
@@ -927,6 +932,7 @@ void SetTitle() {
                  std::to_wstring(g.folderFiles.size()) + L"]";
     }
     if (DocDirty()) title = L"* " + title;
+    if (g_recording) title += L"   [recording steps]";
     SetWindowTextW(g.hwnd, title.c_str());
 
     // REA: StatusBarViewModel exposes FileSize/SetFileSize.
@@ -4780,6 +4786,11 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 117, L"S&hare...");
     if (g_mode == EditorMode::Advanced) AppendMenuW(file, MF_STRING, 118, L"E&xport with preview...");
     if (g_mode == EditorMode::Advanced) AppendMenuW(file, MF_STRING, 119, L"&Batch convert / resize...");
+    if (g_mode == EditorMode::Advanced) {
+        AppendMenuW(file, MF_STRING, 120, g_recording ? L"Stop recording steps" : L"Record steps");
+        AppendMenuW(file, MF_STRING | ((g_steps.empty() || g_recording) ? MF_GRAYED : 0), 121, L"Replay recorded steps");
+        AppendMenuW(file, MF_STRING | (g_steps.empty() ? MF_GRAYED : 0), 122, L"Recorded steps...");
+    }
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
@@ -5594,6 +5605,112 @@ static std::function<void(Image&)> SelectionAwareEffect(std::function<void(Image
     };
 }
 
+// ---- Record and replay steps ----
+static std::wstring StepsFilePath() {
+    std::wstring p = ModeFilePath();
+    const auto slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? L"" : p.substr(0, slash) + L"\\steps.txt";
+}
+
+static void SaveSteps() {
+    const std::wstring path = StepsFilePath();
+    if (path.empty()) return;
+    const std::string text = pr::StepsToText(g_steps);
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(f);
+}
+
+static void LoadSteps() {
+    const std::wstring path = StepsFilePath();
+    if (path.empty()) return;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    std::string text(65536, '\0');
+    DWORD got = 0;
+    ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &got, nullptr);
+    CloseHandle(f);
+    text.resize(got);
+    std::vector<pr::Step> read;
+    if (pr::StepsFromText(text, read)) g_steps = std::move(read);
+}
+
+static bool RunEffectById(int id, Image& image) {
+    const Feature* f = g_features.Find(id);
+    if (!f || !f->apply) return false;
+    f->apply(image);
+    return true;
+}
+
+// Called before an edit: true when it is a whole-picture edit that should be recorded.
+// An edit on a selection cannot be replayed on another picture, so it is only counted.
+static bool RecordThis() {
+    if (!g_recording) return false;
+    if (HasActiveSelection()) { ++g_stepsSkipped; return false; }
+    return true;
+}
+
+static pr::Step MakeStep(pr::StepKind kind, int a = 0, int b = 0, int c = 0) {
+    pr::Step s;
+    s.kind = kind;
+    s.p[0] = a; s.p[1] = b; s.p[2] = c;
+    return s;
+}
+
+static std::wstring DescribeRecorded(const pr::Step& s) {
+    if (s.kind == pr::StepKind::Effect)
+        if (const Feature* f = g_features.Find(s.p[0])) {
+            std::wstring n = f->tooltip.empty() ? f->name : f->tooltip;
+            n.erase(std::remove(n.begin(), n.end(), L'&'), n.end());
+            return L"Effect: " + n;
+        }
+    return pr::DescribeStep(s);
+}
+
+static void DoStepsCommand(WORD id) {
+    if (id == 120) {
+        if (!g_recording) {
+            g_steps.clear();
+            g_stepsSkipped = 0;
+            g_recording = true;
+            SetTitle();
+            return;
+        }
+        g_recording = false;
+        SaveSteps();
+        SetTitle();
+        wchar_t msg[300];
+        swprintf(msg, 300, L"%d step%ls recorded.%ls", static_cast<int>(g_steps.size()), g_steps.size() == 1 ? L"" : L"s",
+                 g_stepsSkipped ? L"\n\nEdits made on a selection are left out: a selection is not the same on another picture." : L"");
+        MessageBoxW(g.hwnd, msg, L"Record steps", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (id == 122) {
+        std::wstring list = g_steps.empty() ? L"No steps recorded yet.\n\nChoose File > Record steps, make whole-picture fixes (Auto fix, Levels, Hue, Straighten, Adjust, effects, flip, rotate, invert, resize), then Stop recording."
+                                            : L"";
+        int n = 0;
+        for (const pr::Step& s : g_steps) list += std::to_wstring(++n) + L".  " + DescribeRecorded(s) + L"\n";
+        MessageBoxW(g.hwnd, list.c_str(), L"Recorded steps", MB_OK);
+        return;
+    }
+    // 121: replay on the open picture
+    if (g_steps.empty() || g_recording || !g.image) return;
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    FinishTextEditor(true);
+    if (g_layers.Multi()) {
+        MessageBoxW(g.hwnd, L"Replay works on a picture with one layer. Merge the layers first.", L"Replay steps", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    auto work = std::make_unique<Image>(*g.image);
+    if (!pr::ApplySteps(*work, g_steps, RunEffectById)) {
+        MessageBoxW(g.hwnd, L"One of the recorded steps could not be run on this picture, so nothing was changed.", L"Replay steps", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    WholeImageOperation(OperationKind::Steps, [&](Image& image) { image.AssignPixels(*work); });
+}
+
 static const struct { int w, h; const wchar_t* name; } kCropRatios[] = {
     {1, 1, L"Square 1:1"}, {4, 3, L"4:3"}, {3, 4, L"3:4"}, {3, 2, L"3:2 (4x6 photo)"}, {2, 3, L"2:3"},
     {16, 9, L"16:9"}, {9, 16, L"9:16"}, {210, 297, L"A4 upright"}, {297, 210, L"A4 sideways"}};
@@ -5628,7 +5745,7 @@ static void SettleBeforePhotoEdit() {
 // Slider window with live preview: restored exactly on Cancel, one undo step on OK.
 static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>& sliders, OperationKind kind,
                             const std::function<std::function<void(Image&)>(const std::vector<int>&)>& make,
-                            bool histogram) {
+                            bool histogram, const std::function<pr::Step(const std::vector<int>&)>& stepOf) {
     const auto original = std::make_unique<Image>(*g.image);
     std::array<int, 256> bins{};
     if (histogram) bins = pr::LumaHistogram(*original);
@@ -5643,7 +5760,11 @@ static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>
     g.image->AssignPixels(*original);
     bool changed = false;
     for (size_t i = 0; i < values.size(); ++i) changed = changed || values[i] != sliders[i].initial;
-    if (ok && changed) WholeImageOperation(kind, make(values));
+    if (ok && changed) {
+        const bool record = RecordThis();
+        WholeImageOperation(kind, make(values));
+        if (record) g_steps.push_back(stepOf(values));
+    }
     else InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
@@ -5681,14 +5802,16 @@ static bool DoPhotoCommand(WORD id) {
     }
     if (id == 430) {
         SettleBeforePhotoEdit();
+        const bool record = RecordThis();
         WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([](Image& i) { pr::AutoFix(i); }));
+        if (record) g_steps.push_back(MakeStep(pr::StepKind::AutoFix));
     } else if (id == 431) {
         SettleBeforePhotoEdit();
         RunPhotoSliders(L"Levels", {{L"Black", 0, 254, 0, 1}, {L"Midtones", 10, 300, 100, 100}, {L"White", 1, 255, 255, 1}},
                         OperationKind::InvertColors,
                         [](const std::vector<int>& v) {
                             return SelectionAwareEffect([v](Image& i) { pr::ApplyLevels(i, v[0], v[1], v[2]); });
-                        }, true);
+                        }, true, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::Levels, v[0], v[1], v[2]); });
     } else if (id == 432) {
         SettleBeforePhotoEdit();
         RunPhotoSliders(L"Hue and saturation",
@@ -5696,7 +5819,7 @@ static bool DoPhotoCommand(WORD id) {
                         OperationKind::InvertColors,
                         [](const std::vector<int>& v) {
                             return SelectionAwareEffect([v](Image& i) { pr::AdjustHueSaturation(i, v[0], v[1], v[2]); });
-                        }, false);
+                        }, false, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::HueSat, v[0], v[1], v[2]); });
     } else if (id == 433) {
         SettleBeforePhotoEdit();
         if (g.tool) g.tool->OnCancel();
@@ -5704,7 +5827,7 @@ static bool DoPhotoCommand(WORD id) {
                         [](const std::vector<int>& v) {
                             const double degrees = v[0] / 10.0;
                             return std::function<void(Image&)>([degrees](Image& i) { pr::Straighten(i, degrees); });
-                        }, false);
+                        }, false, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::Straighten, v[0]); });
     }
     return true;   // 434, 436 and 437 are handled by the page-fix block in DoCommand
 }
@@ -5731,6 +5854,7 @@ void DoCommand(WORD id) {
         if (id == 434) { StartPageFix(); return; }
     }
     if (DoPhotoCommand(id)) return;
+    if (id >= 120 && id <= 122) { if (g_mode == EditorMode::Advanced) DoStepsCommand(id); return; }
     if (id == 325) {
         g_handMode = !g_handMode;
         InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -5840,8 +5964,11 @@ void DoCommand(WORD id) {
     if (id == kCmdDarkTheme) { ToggleTheme(); return; }
     if (id == kCmdSystemTheme) { ToggleSystemTheme(); return; }
     if (const Feature* feature = g_features.Find(id)) {
-        if (g_features.IsAvailable(id, g_mode) && feature->apply)
+        if (g_features.IsAvailable(id, g_mode) && feature->apply) {
+            const bool record = RecordThis();
             WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
+            if (record) g_steps.push_back(MakeStep(pr::StepKind::Effect, id));
+        }
         return;
     }
     if (id >= kRecentFileCmdBase && id < kRecentFileCmdBase + kMaxRecentFiles) {
@@ -6515,7 +6642,9 @@ void DoCommand(WORD id) {
         }
         case 119:   // Advanced: many pictures to a folder
             if (g_mode != EditorMode::Advanced) break;
-            ShowBatchDialog(g.hwnd, g.filePath);
+            if (g_steps.empty()) LoadSteps();
+            ShowBatchDialog(g.hwnd, g.filePath, static_cast<int>(g_steps.size()),
+                            [](Image& image) { return pr::ApplySteps(image, g_steps, RunEffectById); });
             break;
         case 116:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
@@ -6685,6 +6814,7 @@ void DoCommand(WORD id) {
             Rect r = g.tool ? g.tool->SelectionRect() : Rect{};
             if (r.w > 0 && r.h > 0 && !SelectionIsInverted()) {
                 const bool hasMask = g.tool && g.tool->HasMask();
+                if (g_recording) ++g_stepsSkipped;
                 WholeImageOperation(OperationKind::InvertColors, [&](Image& image) {
                     for (int y = r.y; y < r.y + r.h; ++y)
                         for (int x = r.x; x < r.x + r.w; ++x) {
@@ -6695,12 +6825,15 @@ void DoCommand(WORD id) {
                         }
                 });
             } else {
+                const bool record = RecordThis();
                 WholeImageOperation(OperationKind::InvertColors, [](Image& i) { i.InvertColors(); });
+                if (record) g_steps.push_back(MakeStep(pr::StepKind::Invert));
             }
             break;
         }
         case 401:
-            if (TransformSelection([](Image& i) { i.HorizontalFlip(); })) break;
+            if (TransformSelection([](Image& i) { i.HorizontalFlip(); })) { if (g_recording) ++g_stepsSkipped; break; }
+            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::FlipH));
             if (!TryLosslessJpegTransform(0, true, false, OperationKind::FlipHorizontal))
                 WholeImageOperation(OperationKind::FlipHorizontal, [](Image& i) { i.HorizontalFlip(); });
             break;
@@ -6719,19 +6852,27 @@ void DoCommand(WORD id) {
             const bool ok = ShowAdjustDialog(g.hwnd, adj, preview);
             g.image->AssignPixels(*original);   // back to the untouched pixels either way
             if (ok && !adj.IsIdentity()) {
+                const bool record = RecordThis();
                 WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([adj](Image& i) { i.Adjust(adj); }));
+                if (record) {
+                    pr::Step s = MakeStep(pr::StepKind::Adjust, adj.brightness, adj.contrast, adj.saturation);
+                    s.p[3] = adj.temperature; s.p[4] = adj.tint; s.p[5] = adj.vignette; s.p[6] = adj.filter; s.p[7] = adj.filterStrength;
+                    g_steps.push_back(s);
+                }
             } else {
                 InvalidateRect(g.hwnd, nullptr, TRUE);
             }
             break;
         }
         case 402:
-            if (TransformSelection([](Image& i) { i.VerticalFlip(); })) break;
+            if (TransformSelection([](Image& i) { i.VerticalFlip(); })) { if (g_recording) ++g_stepsSkipped; break; }
+            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::FlipV));
             if (!TryLosslessJpegTransform(0, false, true, OperationKind::FlipVertical))
                 WholeImageOperation(OperationKind::FlipVertical, [](Image& i) { i.VerticalFlip(); });
             break;
         case 403:
-            if (TransformSelection([](Image& i) { i.RotateWithFill(1.5707963267948966, g.background); })) break;
+            if (TransformSelection([](Image& i) { i.RotateWithFill(1.5707963267948966, g.background); })) { if (g_recording) ++g_stepsSkipped; break; }
+            if (g_recording) g_steps.push_back(MakeStep(pr::StepKind::Rotate, 1));
             if (!TryLosslessJpegTransform(90, false, false, OperationKind::Rotate))
                 WholeImageOperation(OperationKind::Rotate, [](Image& i) { i.Rotate(1.5707963267948966); });
             break;
@@ -6780,6 +6921,12 @@ void DoCommand(WORD id) {
             int height = g.image->height() * std::max(1, options.verticalPercent) / 100;
             if (width < 1) width = 1;
             if (height < 1) height = 1;
+            if (g_recording) {
+                if (options.horizontalPercent == options.verticalPercent && !options.skewHorizontal && !options.skewVertical)
+                    g_steps.push_back(MakeStep(pr::StepKind::ResizePercent, options.horizontalPercent));
+                else
+                    ++g_stepsSkipped;
+            }
             WholeImageOperation(OperationKind::Resize, [&](Image& image) {
                 image.Resize(Size{width, height}, ResizeMode::Bilinear, ResizeDirection::Both);
                 if (options.skewHorizontal != 0) image.HorizontalSkew(options.skewHorizontal);

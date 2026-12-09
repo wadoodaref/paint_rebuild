@@ -36,6 +36,7 @@
 #include "../core/photo.h"
 #include "../core/zoom.h"
 #include "../core/batch.h"
+#include "../core/steps.h"
 #include "../core/operation.h"
 #include "../tools/tool.h"
 
@@ -2464,6 +2465,58 @@ static void TestBatch() {
     StampMark(page, mark, Point{18, 18}, 100);   // partly off the picture: clipped, no crash
     CHECK(Red(page.GetPixel(Point{19, 19})) == 255);
 }
+static void TestSteps() {
+    std::vector<Step> steps;
+    auto add = [&](StepKind k, int a = 0, int b = 0, int c = 0) { Step s; s.kind = k; s.p[0] = a; s.p[1] = b; s.p[2] = c; steps.push_back(s); };
+    add(StepKind::AutoFix); add(StepKind::Levels, 10, 120, 240); add(StepKind::HueSat, -30, 5, -5); add(StepKind::Straighten, -25);
+    add(StepKind::Effect, 408); add(StepKind::Invert); add(StepKind::FlipH); add(StepKind::FlipV); add(StepKind::Rotate, 3); add(StepKind::ResizePercent, 50);
+    Step adj; adj.kind = StepKind::Adjust; adj.p = {5, -6, 7, -8, 9, 10, 3, 80}; steps.push_back(adj);
+    const std::string text = StepsToText(steps);
+    std::vector<Step> back;
+    CHECK(StepsFromText(text, back) && back.size() == steps.size());
+    bool same = back.size() == steps.size();
+    for (size_t i = 0; same && i < steps.size(); ++i) same = back[i].kind == steps[i].kind && StepsToText({back[i]}) == StepsToText({steps[i]});
+    CHECK(same);
+    CHECK(back.back().p[7] == 80 && back.back().p[4] == 9);
+    std::vector<Step> junk;
+    CHECK(!StepsFromText("autofix\nbogus 1\n", junk) && junk.empty());
+    CHECK(!StepsFromText("levels 1 2\n", junk));
+    CHECK(!StepsFromText("levels 1 2 3 4\n", junk));
+    CHECK(!StepsFromText("rotate x\n", junk));
+    CHECK(StepsFromText("", junk) && junk.empty());
+    CHECK(StepsFromText("invert\r\n\r\nfliph\r\n", junk) && junk.size() == 2);
+
+    // They really run, in order.
+    Image img(Size{40, 20}, MakeColor(200, 100, 50));
+    img.SetPixel(Point{0, 0}, MakeColor(1, 2, 3));
+    std::vector<Step> run;
+    Step flip; flip.kind = StepKind::FlipH; run.push_back(flip);
+    Step inv; inv.kind = StepKind::Invert; run.push_back(inv);
+    Step rot; rot.kind = StepKind::Rotate; rot.p[0] = 1; run.push_back(rot);
+    CHECK(ApplySteps(img, run, nullptr));
+    CHECK(img.width() == 20 && img.height() == 40);
+    CHECK(img.GetPixel(Point{10, 10}).argb == MakeColor(55, 155, 205).argb);
+    Step half; half.kind = StepKind::ResizePercent; half.p[0] = 50;
+    CHECK(ApplyStep(img, half, nullptr) && img.width() == 10 && img.height() == 20);
+    Step bad; bad.kind = StepKind::ResizePercent; bad.p[0] = 0;
+    CHECK(!ApplyStep(img, bad, nullptr));
+    bad.kind = StepKind::Rotate; bad.p[0] = 4;
+    CHECK(!ApplyStep(img, bad, nullptr));
+    Step fx; fx.kind = StepKind::Effect; fx.p[0] = 7;
+    CHECK(!ApplyStep(img, fx, nullptr));
+    int seen = -1;
+    CHECK(ApplyStep(img, fx, [&](int id, Image&) { seen = id; return true; }) && seen == 7);
+    Step lv; lv.kind = StepKind::Levels; lv.p = {50, 100, 200};
+    Image ramp(Size{3, 1}, MakeColor(50, 50, 50));
+    ramp.SetPixel(Point{2, 0}, MakeColor(200, 200, 200));
+    CHECK(ApplyStep(ramp, lv, nullptr) && Red(ramp.GetPixel(Point{0, 0})) == 0 && Red(ramp.GetPixel(Point{2, 0})) == 255);
+    CHECK(!DescribeStep(steps[1]).empty() && DescribeStep(steps[1]).find(L"1.20") != std::wstring::npos);
+
+    BatchOptions o;
+    CHECK(BatchIsCopyOnly(ImageFormat::Jpeg, Size{10, 10}, o));
+    o.applySteps = true;
+    CHECK(!BatchIsCopyOnly(ImageFormat::Jpeg, Size{10, 10}, o));
+}
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -2524,6 +2577,7 @@ int main() {
     TestZoom();
 
     TestBatch();
+    TestSteps();
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

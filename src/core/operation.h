@@ -31,7 +31,8 @@ enum class OperationKind {
     InvertColors,
     Selection,
     Text,
-    Align
+    Align,
+    Steps
 };
 
 // Rectangular pixel delta. Exact undo/redo without a full-image snapshot.

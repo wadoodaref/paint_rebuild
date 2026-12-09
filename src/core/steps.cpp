@@ -1,0 +1,128 @@
+#include "steps.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+
+#include "photo.h"
+
+namespace pr {
+namespace {
+
+struct Name { StepKind kind; const char* text; int count; };
+constexpr Name kNames[] = {
+    {StepKind::AutoFix, "autofix", 0}, {StepKind::Levels, "levels", 3}, {StepKind::HueSat, "hue", 3},
+    {StepKind::Straighten, "straighten", 1}, {StepKind::Adjust, "adjust", 8}, {StepKind::Effect, "effect", 1},
+    {StepKind::Invert, "invert", 0}, {StepKind::FlipH, "fliph", 0}, {StepKind::FlipV, "flipv", 0},
+    {StepKind::Rotate, "rotate", 1}, {StepKind::ResizePercent, "resize", 1},
+};
+
+const Name* Find(StepKind k) {
+    for (const Name& n : kNames) if (n.kind == k) return &n;
+    return nullptr;
+}
+
+}  // namespace
+
+bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
+    switch (s.kind) {
+        case StepKind::AutoFix: AutoFix(image); return true;
+        case StepKind::Levels: ApplyLevels(image, s.p[0], s.p[1], s.p[2]); return true;
+        case StepKind::HueSat: AdjustHueSaturation(image, s.p[0], s.p[1], s.p[2]); return true;
+        case StepKind::Straighten: Straighten(image, s.p[0] / 10.0); return true;
+        case StepKind::Adjust: {
+            ImageAdjust a;
+            a.brightness = s.p[0]; a.contrast = s.p[1]; a.saturation = s.p[2]; a.temperature = s.p[3];
+            a.tint = s.p[4]; a.vignette = s.p[5]; a.filter = s.p[6]; a.filterStrength = s.p[7];
+            image.Adjust(a);
+            return true;
+        }
+        case StepKind::Effect: return effect && effect(s.p[0], image);
+        case StepKind::Invert: image.InvertColors(); return true;
+        case StepKind::FlipH: image.HorizontalFlip(); return true;
+        case StepKind::FlipV: image.VerticalFlip(); return true;
+        case StepKind::Rotate:
+            if (s.p[0] < 1 || s.p[0] > 3) return false;
+            for (int i = 0; i < s.p[0]; ++i) image.Rotate(1.5707963267948966);
+            return true;
+        case StepKind::ResizePercent: {
+            if (s.p[0] < 1 || s.p[0] > 1000) return false;
+            const int w = std::max(1, static_cast<int>((static_cast<long long>(image.width()) * s.p[0] + 50) / 100));
+            const int h = std::max(1, static_cast<int>((static_cast<long long>(image.height()) * s.p[0] + 50) / 100));
+            if (static_cast<long long>(w) * h > 200000000LL) return false;
+            image.Resize(Size{w, h}, ResizeMode::Bilinear, ResizeDirection::Both);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ApplySteps(Image& image, const std::vector<Step>& steps, const EffectRunner& effect) {
+    for (const Step& s : steps)
+        if (!ApplyStep(image, s, effect)) return false;
+    return true;
+}
+
+std::string StepsToText(const std::vector<Step>& steps) {
+    std::string out;
+    for (const Step& s : steps) {
+        const Name* n = Find(s.kind);
+        if (!n) continue;
+        out += n->text;
+        for (int i = 0; i < n->count; ++i) out += " " + std::to_string(s.p[i]);
+        out += "\n";
+    }
+    return out;
+}
+
+bool StepsFromText(const std::string& text, std::vector<Step>& steps) {
+    std::vector<Step> read;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        std::istringstream words(line);
+        std::string word;
+        words >> word;
+        const Name* match = nullptr;
+        for (const Name& n : kNames) if (word == n.text) match = &n;
+        if (!match) return false;
+        Step s;
+        s.kind = match->kind;
+        for (int i = 0; i < match->count; ++i) {
+            std::string number;
+            if (!(words >> number)) return false;
+            char* end = nullptr;
+            const long v = std::strtol(number.c_str(), &end, 10);
+            if (end == number.c_str() || *end || v < -100000 || v > 100000) return false;
+            s.p[i] = static_cast<int>(v);
+        }
+        if (words >> word) return false;   // extra words
+        read.push_back(s);
+    }
+    steps = std::move(read);
+    return true;
+}
+
+std::wstring DescribeStep(const Step& s) {
+    wchar_t t[160];
+    switch (s.kind) {
+        case StepKind::AutoFix: return L"Auto fix";
+        case StepKind::Levels: swprintf(t, 160, L"Levels %d / %.2f / %d", s.p[0], s.p[1] / 100.0, s.p[2]); return t;
+        case StepKind::HueSat: swprintf(t, 160, L"Hue %d, saturation %d, lightness %d", s.p[0], s.p[1], s.p[2]); return t;
+        case StepKind::Straighten: swprintf(t, 160, L"Straighten %.1f degrees", s.p[0] / 10.0); return t;
+        case StepKind::Adjust: return L"Adjust (brightness, contrast, colour, filter)";
+        case StepKind::Effect: swprintf(t, 160, L"Effect %d", s.p[0]); return t;
+        case StepKind::Invert: return L"Invert colours";
+        case StepKind::FlipH: return L"Flip horizontal";
+        case StepKind::FlipV: return L"Flip vertical";
+        case StepKind::Rotate: swprintf(t, 160, L"Rotate %d degrees", s.p[0] * 90); return t;
+        case StepKind::ResizePercent: swprintf(t, 160, L"Resize to %d%%", s.p[0]); return t;
+    }
+    return L"?";
+}
+
+}  // namespace pr

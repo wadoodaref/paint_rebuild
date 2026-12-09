@@ -28,7 +28,7 @@ ImageFormat BatchOutputFormat(ImageFormat source, const BatchOptions& o) {
 bool BatchIsCopyOnly(ImageFormat source, const Size& sourceSize, const BatchOptions& o) {
     const Size target = BatchSize(sourceSize, o);
     return source == ImageFormat::Jpeg && BatchOutputFormat(source, o) == ImageFormat::Jpeg &&
-           target.w == sourceSize.w && target.h == sourceSize.h && o.watermark.empty();
+           target.w == sourceSize.w && target.h == sourceSize.h && o.watermark.empty() && !o.applySteps;
 }
 
 std::wstring BatchOutputPath(const std::wstring& folder, const std::wstring& sourcePath, ImageFormat format,

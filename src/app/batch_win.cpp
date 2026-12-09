@@ -50,6 +50,9 @@ enum : int {
     kMaxW, kMaxH, kMark, kPlace, kMarkSize, kOpacity, kSuffix, kStatus, kStart = IDOK, kClose = IDCANCEL
 };
 bool g_running = false, g_cancel = false, g_open = false;
+int g_stepCount = 0;
+std::function<bool(pr::Image&)> g_prepare;
+constexpr int kSteps = 29;
 
 HWND Add(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int id, int x, int y, int w, int h,
          DWORD exStyle = 0) {
@@ -160,6 +163,7 @@ void ReadOptions(HWND hwnd) {
     g_options.markSizePercent = Number(hwnd, kMarkSize, 4, 1, 40);
     g_options.markOpacity = Number(hwnd, kOpacity, 60, 1, 100);
     g_options.suffix = Text(hwnd, kSuffix);
+    g_options.applySteps = g_stepCount > 0 && IsDlgButtonChecked(hwnd, kSteps) == BST_CHECKED;
     g_folder = Text(hwnd, kOut);
 }
 
@@ -200,7 +204,7 @@ void Start(HWND hwnd) {
             if (!IsDialogMessageW(hwnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
         }
         return !g_cancel && g_open;
-    });
+    }, g_prepare);
     g_running = false;
     if (!g_open) return;   // window was closed while working
     wchar_t done[300];
@@ -256,10 +260,18 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
             Edit(hwnd, std::to_wstring(g_options.markOpacity).c_str(), kOpacity, 90, 314, 50, ES_NUMBER);
             Label(hwnd, L"Add to name", 170, 314, 80);
             Edit(hwnd, g_options.suffix.c_str(), kSuffix, 256, 314, 120);
-            Add(hwnd, L"Static", L"Nothing is overwritten: a taken name gets (2), (3) ...", 0, 0, 16, 348, 400, 18);
-            Add(hwnd, L"Static", L"", 0, kStatus, 16, 376, 360, 18);
-            Add(hwnd, L"Button", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, kStart, 384, 372, 76, 26);
-            Add(hwnd, L"Button", L"Close", BS_PUSHBUTTON | WS_TABSTOP, kClose, 468, 372, 76, 26);
+            {
+                wchar_t label[100];
+                swprintf(label, 100, L"Apply my %d recorded step%ls first", g_stepCount, g_stepCount == 1 ? L"" : L"s");
+                HWND box = Add(hwnd, L"Button", g_stepCount > 0 ? label : L"Apply recorded steps first (none recorded)",
+                               BS_AUTOCHECKBOX | WS_TABSTOP, kSteps, 16, 344, 400, 20);
+                EnableWindow(box, g_stepCount > 0);
+                if (g_options.applySteps && g_stepCount > 0) CheckDlgButton(hwnd, kSteps, BST_CHECKED);
+            }
+            Add(hwnd, L"Static", L"Nothing is overwritten: a taken name gets (2), (3) ...", 0, 0, 16, 372, 400, 18);
+            Add(hwnd, L"Static", L"", 0, kStatus, 16, 400, 360, 18);
+            Add(hwnd, L"Button", L"Start", BS_DEFPUSHBUTTON | WS_TABSTOP, kStart, 384, 396, 76, 26);
+            Add(hwnd, L"Button", L"Close", BS_PUSHBUTTON | WS_TABSTOP, kClose, 468, 396, 76, 26);
             for (const std::wstring& f : g_files) SendDlgItemMessageW(hwnd, kList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f.c_str()));
             ShowCount(hwnd);
             EnableRows(hwnd);
@@ -296,7 +308,8 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
 }  // namespace
 
 BatchReport RunBatchJob(const std::vector<std::wstring>& files, const std::wstring& folder, const BatchOptions& o,
-                        const std::function<bool(int, bool)>& progress) {
+                        const std::function<bool(int, bool)>& progress,
+                        const std::function<bool(Image&)>& prepare) {
     BatchReport report;
     for (size_t i = 0; i < files.size(); ++i) {
         const std::wstring& src = files[i];
@@ -304,6 +317,7 @@ BatchReport RunBatchJob(const std::vector<std::wstring>& files, const std::wstri
         const ImageFormat in = DetectFormat(src);
         const ImageFormat out = BatchOutputFormat(in, o);
         std::unique_ptr<Image> img = in == ImageFormat::Bmp ? LoadBmp(src) : LoadImageWic(src);
+        if (img && o.applySteps && prepare && !prepare(*img)) img.reset();   // steps that cannot run = failed file
         if (img) {
             const Size target = BatchSize(img->size(), o);
             const std::wstring dest = BatchOutputPath(folder, src, out, o, Exists);
@@ -330,7 +344,10 @@ BatchReport RunBatchJob(const std::vector<std::wstring>& files, const std::wstri
     return report;
 }
 
-void ShowBatchDialog(HWND owner, const std::wstring& startWith) {
+void ShowBatchDialog(HWND owner, const std::wstring& startWith, int stepCount,
+                     const std::function<bool(pr::Image&)>& prepare) {
+    g_stepCount = stepCount;
+    g_prepare = prepare;
     static bool registered = false;
     if (!registered) {
         WNDCLASSW wc{};
@@ -347,7 +364,7 @@ void ShowBatchDialog(HWND owner, const std::wstring& startWith) {
         g_files.push_back(startWith);
         if (g_folder.empty()) g_folder = startWith.substr(0, startWith.find_last_of(L'\\')) + L"\\Batch output";
     }
-    RECT frame{0, 0, 560, 412};
+    RECT frame{0, 0, 560, 436};
     AdjustWindowRectEx(&frame, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
     const int w = frame.right - frame.left, h = frame.bottom - frame.top;
     RECT o{};
