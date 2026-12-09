@@ -5,8 +5,20 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $build = Join-Path $root 'build'
 $exe = Join-Path $build 'paintrebuild.exe'
 # Rules v8: portable output goes to the main projects folder's 1output,
-# resolved from this project's location (no hardcoded drive letter).
+# resolved from this project's location (no hardcoded drive letter). Projects
+# may sit in category subfolders, so walk up to the folder that owns 1output
+# (or carries the shared rules file) instead of assuming the direct parent.
 $mainProjects = Split-Path -Parent $root
+$candidate = $mainProjects
+while ($candidate) {
+    if ((Test-Path -LiteralPath (Join-Path $candidate '1output')) -or
+        (Test-Path -LiteralPath (Join-Path $candidate 'general_rules_read_first_v8.md'))) {
+        $mainProjects = $candidate   # keep the highest match: the main projects folder
+    }
+    $up = Split-Path -Parent $candidate
+    if ($up -eq $candidate -or -not $up) { break }
+    $candidate = $up
+}
 $outputRoot = if ($env:PR_OUTPUT_ROOT) { $env:PR_OUTPUT_ROOT } else { Join-Path $mainProjects '1output' }
 $projectName = Split-Path -Leaf $root
 $app = Join-Path $outputRoot $projectName

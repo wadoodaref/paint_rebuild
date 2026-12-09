@@ -2807,3 +2807,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Tests: `TestFrameMask()`, `TestLens()`, `TestBumpMap()` in selftest.cpp (corners vs centre, feathered rim, strength 0 and depth 0 leave the picture alone, outside-the-lens pixels untouched, text round trip + ApplyStep).
 - Verification: MSVC 0 warnings; pr_selftest 1079 / 0 FAIL. In the app (posted messages, img100.jpg): the Frame mask shape menu opens (`PaintRebuildIconMenu`), the Lens and Bump map dialogs open in ~100 ms and their captures look right.
 - Not verified: real mouse; the buttons' glyphs on screen; Lens/Bump map on a multi-layer picture; a recorded Frame mask replayed through the batch window.
+
+## Session 223 - 2026-11-30/12-09 - Portable output path after the workspace reorg
+- Request: "read .md files, follow the plan" (portable output location, rules v8 section "Portable build output location").
+- Finding: after the projects were moved into category folders (`G:\PROJECTS\Pic editors\paint_rebuild`), `tools/build_portable.ps1` took the direct parent as the main projects folder and wrote the portable to `G:\PROJECTS\Pic editors\1output`. Rules v8 name the folder that contains the project directories, which is still `G:\PROJECTS` (its `1output` is the shared one).
+- Fix: the script walks up to the highest ancestor that owns a `1output` folder or the shared v8 rules file; `PR_OUTPUT_ROOT` still overrides. Documented default unchanged: `<main projects folder>\1output\paint_rebuild\`.
+- Verification: rebuilt - `G:\PROJECTS\1output\paint_rebuild\` and `paint_rebuild.zip` (1,127,520 bytes, 617 icons). The root `PaintRebuild.exe` is the launcher: it exits after starting `app\PaintRebuild.exe`, which stays up as "Untitled - PaintRebuild" (checked by process and window title).
+- Note: the earlier run (before the fix) left a stray `G:\PROJECTS\Pic editors\1output` folder with one portable copy; it is outside the repo and was left in place.
