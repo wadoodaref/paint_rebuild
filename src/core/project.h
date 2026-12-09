@@ -27,6 +27,7 @@ struct LayerMetadata {
     LayerStyle style;
     int adjust = 0;   // pr::LayerAdjust
     int group = 0;
+    std::string text;   // v4: editable-text record
 };
 
 class ImageLayer {

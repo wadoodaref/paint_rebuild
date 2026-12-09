@@ -252,6 +252,7 @@ void LayerDoc::SetAll(std::vector<std::unique_ptr<Image>> images, std::vector<st
             s.style = x.style;
             s.adjust = x.adjust;
             s.group = FindGroup(x.group) ? x.group : 0;
+            s.text = x.text;
             if (s.adjust != LayerAdjust::None && !s.mask)
                 s.mask = Image::Create(s.img->size(), MakeColor(255, 255, 255, 255));
         }
@@ -321,6 +322,7 @@ void LayerDoc::Duplicate(std::unique_ptr<Image>& live) {
     s.style = from.style;
     s.adjust = from.adjust;
     s.group = from.group;
+    s.text = from.text;
     s.img = std::make_unique<Image>(*from.img);
     if (from.mask) s.mask = std::make_unique<Image>(*from.mask);
     slots_.insert(slots_.begin() + active_ + 1, std::move(s));
@@ -358,6 +360,7 @@ bool LayerDoc::MergeDown(std::unique_ptr<Image>& live) {
         for (size_t k = 0; k < n; ++k) d[k] = ScaleAlpha(d[k], MaskCoverage(m[k]));
         under.mask.reset();
     }
+    if (slots_[static_cast<size_t>(active_)].visible) under.text.clear();   // its pixels are now mixed
     // `live` is parked, so every layer is stored and the live argument of Render is unused.
     if (slots_[static_cast<size_t>(active_)].visible) {
         const int top = active_;

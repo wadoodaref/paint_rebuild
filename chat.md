@@ -2698,3 +2698,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC 0 warnings; pr_selftest 759 / 0 FAIL. In the app: new layer, 100 px line drawn mid-picture, Align right put it against the right edge, Align top + centre across put it at the top centre; undo entries shown.
 - Not verified: layer with a mask, many shapes at once, aligning to a selection (not offered; align is to the picture only).
 - Left in A5: editable text layers.
+
+## Session 208 – 2026-12-09 – Advanced mode A5, fourth piece: editable text layers
+- Request: "Yes, start text layers", then "log and push" (pushed before the in-app check, on purpose).
+- Added (Advanced mode): Text tab > "Text layers" toggle (on by default). New text becomes its own layer named "Text: ...". Clicking that text again with the Text tool reopens the box with its text, font, size, style, alignment, effect and colour; committing re-renders the layer. A layer painted over after the text was made is treated as ordinary pixels (it no longer matches its record). Easy mode text is unchanged.
+- The record is a short ASCII string per layer (`src/core/text_layer.*`) carried through Add/Duplicate/project; Merge Down clears it. `.prproj` v4 (`PRPROJ4`) is written only when a layer has text; older files still read.
+- Verification: MSVC 0 warnings; pr_selftest 965 / 0 FAIL (record round trip, bad records, duplicate, project save/load, v2 kept when no text, merge).
+- NOT verified: anything in the running app (creating, re-editing, saving and reopening a text layer). Undo history is cleared by a text-layer commit (same as other layer structure edits).
+- Next: try it in the app and fix what shows up.

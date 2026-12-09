@@ -12,6 +12,7 @@
 #include "../core/gradient.h"
 #include "../core/guides.h"
 #include "../core/align.h"
+#include "../core/text_layer.h"
 #include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
@@ -1956,6 +1957,62 @@ static void TestAlign() {
     CHECK(!AlignContent(d, AlignMode::Left));                     // already there
 }
 
+static void TestTextLayer() {
+    TextLayerData d;
+    d.text = L"Hello\r\nWorld \u0627\u0644\u0639\u0631\u0628";
+    d.x = 12; d.y = 30; d.color = 0xFF112233u; d.font = L"Segoe UI Semibold"; d.heightPx = 24; d.align = 2;
+    d.bold = true; d.underline = true; d.effect = 3; d.effectColor = 0xFFAABBCCu; d.opaqueBackground = true;
+    const std::string s = EncodeTextLayer(d);
+    CHECK(!s.empty());
+    for (char c : s) CHECK(static_cast<unsigned char>(c) >= 32 && static_cast<unsigned char>(c) < 127);
+    TextLayerData r;
+    CHECK(DecodeTextLayer(s, r));
+    CHECK(r.text == d.text && r.x == 12 && r.y == 30 && r.color == 0xFF112233u && r.font == d.font);
+    CHECK(r.heightPx == 24 && r.align == 2 && r.bold && !r.italic && r.underline && !r.strikeOut);
+    CHECK(r.effect == 3 && r.effectColor == 0xFFAABBCCu && r.opaqueBackground);
+    TextLayerData untouched;
+    untouched.x = 77;
+    CHECK(!DecodeTextLayer("", untouched) && !DecodeTextLayer("T2 1 2", untouched) &&
+          !DecodeTextLayer("T1 1 2 3 0 0 0 0 0 0 zz zz", untouched) && untouched.x == 77);
+    d.text.clear();
+    TextLayerData empty;
+    CHECK(DecodeTextLayer(EncodeTextLayer(d), empty) && empty.text.empty());
+
+    // The record follows the layer: copy, project round trip, and merge.
+    LayerDoc doc;
+    std::unique_ptr<Image> live = Image::Create(Size{6, 4}, MakeColor(255, 255, 255, 255));
+    doc.Reset();
+    doc.Add(live);
+    doc.SetTextData(doc.Active(), s);
+    doc.Duplicate(live);
+    CHECK(doc.TextData(doc.Active()) == s && doc.TextData(doc.Active() - 1) == s);
+    LayerDoc other;
+    std::unique_ptr<Image> live2 = Image::Create(Size{6, 4}, MakeColor(255, 255, 255, 255));
+    other.Add(live2);
+    other.SetTextData(other.Active(), s);
+    LayerStack stack(Size{6, 4});
+    for (int i = 0; i < other.Count(); ++i) {
+        stack.InsertLayer(std::make_unique<Image>(other.LayerImage(i, *live2)), other.Name(i));
+        stack.Layers().back().Metadata().text = other.TextData(i);
+    }
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "pr_text_layer_test.prproj";
+    CHECK(SaveProject(stack, path));
+    auto loaded = LoadProject(path);
+    CHECK(loaded && loaded->Layers().size() == 2 && loaded->Layers()[0].Metadata().text.empty() &&
+          loaded->Layers()[1].Metadata().text == s);
+    std::filesystem::remove(path);
+    LayerStack plain(Size{3, 3});
+    plain.InsertLayer(Image::Create(Size{3, 3}), "A");
+    CHECK(SaveProject(plain, path));
+    std::ifstream magic(path, std::ios::binary);
+    char head[8] = {};
+    magic.read(head, 8);
+    CHECK(head[6] == '2');   // no text, still the older format
+    magic.close();
+    std::filesystem::remove(path);
+    CHECK(doc.MergeDown(live) && doc.TextData(doc.Active()).empty());
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2363,6 +2420,7 @@ int main() {
     TestGradient();
     TestGuides();
     TestAlign();
+    TestTextLayer();
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();

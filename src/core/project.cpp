@@ -11,6 +11,13 @@ constexpr char kMagic[8] = {'P', 'R', 'P', 'R', 'O', 'J', '2', 0};
 // v3 adds masks, layer effects, adjustment layers, groups and more blend modes. It is only
 // written when a document uses one of them, so older builds can still open the rest.
 constexpr char kMagicV3[8] = {'P', 'R', 'P', 'R', 'O', 'J', '3', 0};
+// v4 adds, after each layer's v3 data, a length and the editable-text record (empty = none).
+constexpr char kMagicV4[8] = {'P', 'R', 'P', 'R', 'O', 'J', '4', 0};
+bool NeedsV4(const LayerStack& stack) {
+    for (const auto& layer : stack.Layers())
+        if (!layer.Metadata().text.empty()) return true;
+    return false;
+}
 bool NeedsV3(const LayerStack& stack) {
     if (!stack.Groups().empty()) return true;
     for (const auto& layer : stack.Layers()) {
@@ -80,10 +87,11 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
         if (layer.mask && (layer.mask->width() != stack.size().w || layer.mask->height() != stack.size().h))
             return false;
     }
-    const bool v3 = NeedsV3(stack);
+    const bool v4 = NeedsV4(stack);
+    const bool v3 = v4 || NeedsV3(stack);
     std::ofstream file(path, std::ios::binary);
     if (!file) return false;
-    file.write(v3 ? kMagicV3 : kMagic, sizeof(kMagic));
+    file.write(v4 ? kMagicV4 : v3 ? kMagicV3 : kMagic, sizeof(kMagic));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().w));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().h));
     WriteU32(file, stack.GetBackground().color.argb);
@@ -119,6 +127,11 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
                     for (int x = 0; x < layer.mask->width(); ++x)
                         WriteU32(file, layer.mask->GetPixel(Point{x, y}).argb);
         }
+        if (v4) {
+            const std::string& t = layer.Metadata().text;
+            WriteU32(file, static_cast<std::uint32_t>(t.size()));
+            file.write(t.data(), static_cast<std::streamsize>(t.size()));
+        }
     }
     if (v3) {
         WriteU32(file, static_cast<std::uint32_t>(stack.Groups().size()));
@@ -140,7 +153,8 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
     file.read(magic, sizeof(magic));
     const bool isV2 = std::memcmp(magic, kMagic, sizeof(kMagic)) == 0;
     const bool isV1 = std::memcmp(magic, kMagicV1, sizeof(kMagicV1)) == 0;
-    const bool isV3 = std::memcmp(magic, kMagicV3, sizeof(kMagicV3)) == 0;
+    const bool isV4 = std::memcmp(magic, kMagicV4, sizeof(kMagicV4)) == 0;
+    const bool isV3 = isV4 || std::memcmp(magic, kMagicV3, sizeof(kMagicV3)) == 0;
     if (!isV1 && !isV2 && !isV3) return nullptr;
 
     std::uint32_t w = 0;
@@ -212,6 +226,13 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
                     for (std::uint64_t p = 0; p < totalPixels; ++p)
                         if (!ReadU32(file, mask->Bitmap()[p])) return nullptr;
                 }
+            }
+            if (isV4) {
+                std::uint32_t length = 0;
+                if (!ReadU32(file, length) || length > 200000) return nullptr;
+                metadata.text.assign(length, '\0');
+                file.read(metadata.text.data(), static_cast<std::streamsize>(length));
+                if (!file) return nullptr;
             }
             stack->Layers().emplace_back(std::move(bitmap), std::move(metadata));
             stack->Layers().back().mask = std::move(mask);

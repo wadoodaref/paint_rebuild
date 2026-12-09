@@ -78,6 +78,7 @@ struct LayerExtras {
     LayerStyle style;
     LayerAdjust adjust = LayerAdjust::None;
     int group = 0;                             // 0 = not grouped
+    std::string text;                          // editable-text record (see text_layer.h), empty = none
 };
 
 // How much of the layer a mask pixel lets through: white or see-through = all, black = none.
@@ -137,6 +138,9 @@ public:
     void AddAdjustment(LayerAdjust adjust, std::unique_ptr<Image>& live);
     void SetAdjust(int i, LayerAdjust adjust);                          // adjustment layers only
 
+    const std::string& TextData(int i) const { return slots_[static_cast<size_t>(i)].text; }
+    void SetTextData(int i, const std::string& encoded) { slots_[static_cast<size_t>(i)].text = encoded; }
+
     int Group(int i) const { return slots_[static_cast<size_t>(i)].group; }
     const LayerGroup* FindGroup(int id) const;
     const std::vector<LayerGroup>& Groups() const { return groups_; }
@@ -175,6 +179,7 @@ private:
         LayerStyle style;
         LayerAdjust adjust = LayerAdjust::None;
         int group = 0;
+        std::string text;             // editable-text record, empty = ordinary layer
     };
     void Park(std::unique_ptr<Image>& live);       // live goes back into the active slot
     void Take(std::unique_ptr<Image>& live);       // the active slot becomes live

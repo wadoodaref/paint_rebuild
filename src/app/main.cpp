@@ -37,6 +37,7 @@
 #include "../core/view_scale.h"
 #include "../core/guides.h"
 #include "../core/align.h"
+#include "../core/text_layer.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -282,6 +283,8 @@ LRESULT CALLBACK TextEditProc(HWND editor, UINT message, WPARAM wParam, LPARAM l
     return CallWindowProcW(g_originalTextEditProc, editor, message, wParam, lParam);
 }
 pr::Point g_textPos{};
+bool g_textAsLayer = true;   // Advanced mode: new text becomes its own layer that can be edited later
+int g_editTextLayer = -1;    // layer whose text is being edited, -1 = new text
 
 // Text command-bar state (font family, size, B/I/U/S, opaque background).
 std::wstring g_textFontFamily = L"Segoe UI";
@@ -606,6 +609,16 @@ void ApplyTextFormatToEditor() {
     SetFocus(g_textEdit);
 }
 
+// Draws a text layer's record into `image` (which should start see-through).
+void RenderTextLayerData(Image& image, const pr::TextLayerData& d) {
+    pr::TextFormat f;
+    f.fontFamily = d.font; f.heightPx = d.heightPx; f.align = static_cast<pr::TextAlign>(d.align);
+    f.bold = d.bold; f.italic = d.italic; f.underline = d.underline; f.strikeOut = d.strikeOut;
+    f.opaqueBackground = d.opaqueBackground; f.background = pr::Color{d.background};
+    f.effect = static_cast<pr::TextFormat::Effect>(d.effect); f.effectColor = pr::Color{d.effectColor};
+    RenderTextIntoImage(image, pr::Point{d.x, d.y}, d.text, pr::Color{d.color}, f);
+}
+
 void FinishTextEditor(bool commit) {
     HWND editor = g_textEdit;
     g_textEdit = nullptr;  // guard against re-entrant EN_KILLFOCUS
@@ -615,7 +628,29 @@ void FinishTextEditor(bool commit) {
         std::wstring text(static_cast<std::size_t>(std::max(0, length)), L'\0');
         if (!text.empty())
             GetWindowTextW(editor, text.data(), static_cast<int>(text.size()) + 1);
-        if (!text.empty()) {
+        const bool asLayer = g_mode == EditorMode::Advanced && (g_editTextLayer >= 0 || g_textAsLayer) && g.image;
+        if (!text.empty() && asLayer) {
+            pr::TextLayerData d;
+            d.text = text; d.x = g_textPos.x; d.y = g_textPos.y; d.color = g.foreground.argb;
+            d.font = g_textFontFamily; d.heightPx = std::max(8, g_textFontSizePx); d.align = g_textAlign;
+            d.bold = g_textBold; d.italic = g_textItalic; d.underline = g_textUnderline; d.strikeOut = g_textStrikeOut;
+            d.effect = g_textEffect; d.effectColor = g.background.argb;
+            d.opaqueBackground = g_textOpaqueBackground; d.background = g.background.argb;
+            if (g_editTextLayer < 0) {
+                g_layers.Add(g.image);
+                std::string label;   // plain letters only for the layer name
+                for (wchar_t wc : text) label += (wc >= 32 && wc <= 126) ? static_cast<char>(wc) : ' ';
+                if (label.size() > 18) label = label.substr(0, 18);
+                g_layers.SetName(g_layers.Active(), "Text: " + label);
+            }
+            *g.image = pr::Image(g.image->size(), pr::MakeColor(0, 0, 0, 0));
+            RenderTextLayerData(*g.image, d);
+            g.image->RefreshTransparency();
+            g_layers.SetTextData(g_layers.Active(), pr::EncodeTextLayer(d));
+            g.stock.Clear();   // like every layer structure change, history cannot span it
+            g_layersDirty = true;
+            RebuildToolAfterLayerChange();
+        } else if (!text.empty()) {
             const pr::Point at = g_textPos;
             const pr::Color color = g.foreground;
             const pr::TextFormat format = CurrentTextFormat();
@@ -624,6 +659,7 @@ void FinishTextEditor(bool commit) {
             });
         }
     }
+    g_editTextLayer = -1;
     DestroyWindow(editor);
     if (g_textFont) {
         DeleteObject(g_textFont);
@@ -2087,6 +2123,10 @@ CommandLayout BuildCommandLayout() {
         static const wchar_t* const effectLabels[] = {L"Effect: None", L"Effect: Outline", L"Effect: Shadow", L"Effect: Glow"};
         addBtn(x + 142, top + 60, 152, 24, 9340, effectLabels[g_textEffect & 3], nullptr, g_textEffect != 0);
         x += 306;
+        if (g_mode == EditorMode::Advanced) {
+            addBtn(x + 4, top + 4, 110, 34, 9341, L"Text layers", "text.png", g_textAsLayer);
+            x += 118;
+        }
         L.groups.push_back({L"Text", textLeft, x});
         x += 6;
     } else if (tab == 0) {
@@ -3278,6 +3318,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 9323: return L"Strikethrough";
         case 9324: return L"Background";
         case 9325: return L"Done";
+        case 9341: return L"New text becomes its own layer; click that text again to change it";
         case 9340: return L"Text effect (uses Color 2): none, outline, shadow, glow";
         case 9330: return L"Align left";
         case 9331: return L"Center";
@@ -4931,6 +4972,7 @@ static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers,
         stack.Layers().back().Metadata().style = layers.Style(i);
         stack.Layers().back().Metadata().adjust = static_cast<int>(layers.Adjust(i));
         stack.Layers().back().Metadata().group = layers.Group(i);
+        stack.Layers().back().Metadata().text = layers.TextData(i);
         if (const pr::Image* mask = layers.MaskImage(i, live))
             stack.Layers().back().mask = std::make_unique<pr::Image>(*mask);
     }
@@ -4952,6 +4994,7 @@ static bool LoadLayersProject(const std::wstring& p) {
         extra.style = layer.Metadata().style;
         extra.adjust = static_cast<pr::LayerAdjust>(layer.Metadata().adjust);
         extra.group = layer.Metadata().group;
+        extra.text = layer.Metadata().text;
         extras.push_back(std::move(extra));
         images.push_back(std::make_unique<pr::Image>(layer.Bitmap()));
         images.back()->RefreshTransparency();
@@ -5421,6 +5464,56 @@ static void ShowLayerOptionsMenu(const RECT& anchor) {
         item(groups, kGroupOpacityBase + i, kFade[i], group && group->opacity == (i + 1) * 25, group != nullptr);
     submenu(menu, groups, L"Group");
     ShowLayerMenu(menu, anchor);
+}
+
+// Opens the on-canvas text box at picture point p.
+static void StartTextEditor(HWND hwnd, const pr::Point& p, const std::wstring& initial) {
+    const RECT canvas = CanvasRect();
+    const int px = canvas.left + p.x * g.zoom;
+    const int py = canvas.top + p.y * g.zoom;
+    const int canvasRight = static_cast<int>(canvas.right);
+    const int canvasBottom = static_cast<int>(canvas.bottom);
+    const int width = std::max(80, std::min(240 * g.zoom, canvasRight - px));
+    const int height = std::max(24, std::min(28 * g.zoom, canvasBottom - py));
+    g_textPos = p;
+    g_textEdit = CreateWindowExW(
+        0, L"Edit", initial.c_str(),
+        WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_TABSTOP |
+            (g_textAlign == 1 ? ES_CENTER : g_textAlign == 2 ? ES_RIGHT : ES_LEFT),
+        px, py, width, height, hwnd, reinterpret_cast<HMENU>(600), nullptr, nullptr);
+    if (g_textFont) DeleteObject(g_textFont);
+    g_textFont = CreateFontW(std::max(8, g_textFontSizePx * g.zoom), 0, 0, 0,
+                             g_textBold ? FW_BOLD : FW_NORMAL,
+                             g_textItalic ? TRUE : FALSE,
+                             g_textUnderline ? TRUE : FALSE,
+                             g_textStrikeOut ? TRUE : FALSE,
+                             DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             ANTIALIASED_QUALITY, FF_DONTCARE, g_textFontFamily.c_str());
+    SendMessageW(g_textEdit, WM_SETFONT, reinterpret_cast<WPARAM>(g_textFont), TRUE);
+    g_originalTextEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+        g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
+    SetFocus(g_textEdit);
+}
+
+// The topmost text layer whose text is under picture point p and has not been painted over since
+// it was made (the pixels still equal what its record renders), or -1.
+static int FindEditableTextLayer(const pr::Point& p) {
+    for (int i = g_layers.Count() - 1; i >= 0; --i) {
+        if (!g_layers.Visible(i) || g_layers.TextData(i).empty()) continue;
+        pr::TextLayerData d;
+        if (!pr::DecodeTextLayer(g_layers.TextData(i), d)) continue;
+        const Image& pixels = g_layers.LayerImage(i, *g.image);
+        const pr::Rect b = pr::ContentBounds(pixels);
+        if (b.w == 0 || p.x < b.x - 3 || p.y < b.y - 3 || p.x >= b.x + b.w + 3 || p.y >= b.y + b.h + 3) continue;
+        Image expected(pixels.size(), pr::MakeColor(0, 0, 0, 0));
+        RenderTextLayerData(expected, d);
+        bool same = true;
+        for (int y = 0; same && y < pixels.height(); ++y)
+            for (int x = 0; x < pixels.width(); ++x)
+                if (pixels.GetPixel(pr::Point{x, y}).argb != expected.GetPixel(pr::Point{x, y}).argb) { same = false; break; }
+        if (same) return i;
+    }
+    return -1;
 }
 
 // Layer structure edits. The undo history cannot span layers (its snapshots are of one image),
@@ -6471,6 +6564,10 @@ void DoCommand(WORD id) {
             SetFocus(g.hwnd);
             InvalidateRect(g.hwnd, nullptr, TRUE);
             break;
+        case 9341:
+            if (g_mode == EditorMode::Advanced) g_textAsLayer = !g_textAsLayer;
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+            return;
         case 9340:
             g_textEffect = (g_textEffect + 1) % 4;
             InvalidateRect(g.hwnd, nullptr, TRUE); break;
@@ -7128,30 +7225,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             if (g.toolKind == PaintToolKind::Text) {
                 FinishTextEditor(true);
-                const RECT canvas = CanvasRect();
-                const int px = canvas.left + p.x * g.zoom;
-                const int py = canvas.top + p.y * g.zoom;
-                const int canvasRight = static_cast<int>(canvas.right);
-                const int canvasBottom = static_cast<int>(canvas.bottom);
-                const int width = std::max(80, std::min(240 * g.zoom, canvasRight - px));
-                const int height = std::max(24, std::min(28 * g.zoom, canvasBottom - py));
-                g_textPos = p;
-                g_textEdit = CreateWindowExW(
-                    0, L"Edit", L"",
-                    WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_TABSTOP |
-                        (g_textAlign == 1 ? ES_CENTER : g_textAlign == 2 ? ES_RIGHT : ES_LEFT),
-                    px, py, width, height, hwnd, reinterpret_cast<HMENU>(600), nullptr, nullptr);
-                g_textFont = CreateFontW(std::max(8, g_textFontSizePx * g.zoom), 0, 0, 0,
-                                         g_textBold ? FW_BOLD : FW_NORMAL,
-                                         g_textItalic ? TRUE : FALSE,
-                                         g_textUnderline ? TRUE : FALSE,
-                                         g_textStrikeOut ? TRUE : FALSE,
-                                         DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                         ANTIALIASED_QUALITY, FF_DONTCARE, g_textFontFamily.c_str());
-                SendMessageW(g_textEdit, WM_SETFONT, reinterpret_cast<WPARAM>(g_textFont), TRUE);
-                g_originalTextEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
-                    g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
-                SetFocus(g_textEdit);
+                const int hit = g_mode == EditorMode::Advanced ? FindEditableTextLayer(p) : -1;
+                if (hit >= 0) {
+                    pr::TextLayerData d;
+                    pr::DecodeTextLayer(g_layers.TextData(hit), d);
+                    if (hit != g_layers.Active()) { g_layers.Select(hit, g.image); RebuildTool(); }
+                    g_textFontFamily = d.font; g_textFontSizePx = d.heightPx; g_textAlign = d.align;
+                    g_textBold = d.bold; g_textItalic = d.italic; g_textUnderline = d.underline;
+                    g_textStrikeOut = d.strikeOut; g_textEffect = d.effect; g_textOpaqueBackground = d.opaqueBackground;
+                    g.foreground = pr::Color{d.color};
+                    g_editTextLayer = hit;
+                    StartTextEditor(hwnd, pr::Point{d.x, d.y}, d.text);
+                    InvalidateRect(hwnd, nullptr, TRUE);
+                    return 0;
+                }
+                StartTextEditor(hwnd, p, L"");
                 return 0;
             }
             if (!magicRefine) ResumeDrawingTool();
