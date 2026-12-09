@@ -2814,3 +2814,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Fix: the script walks up to the highest ancestor that owns a `1output` folder or the shared v8 rules file; `PR_OUTPUT_ROOT` still overrides. Documented default unchanged: `<main projects folder>\1output\paint_rebuild\`.
 - Verification: rebuilt - `G:\PROJECTS\1output\paint_rebuild\` and `paint_rebuild.zip` (1,127,520 bytes, 617 icons). The root `PaintRebuild.exe` is the launcher: it exits after starting `app\PaintRebuild.exe`, which stays up as "Untitled - PaintRebuild" (checked by process and window title).
 - Note: the earlier run (before the fix) left a stray `G:\PROJECTS\Pic editors\1output` folder with one portable copy; it is outside the repo and was left in place.
+
+## Session 224 - 2026-12-10 - Border works on layered pictures; src/core as a library target
+- Request: "read .md files, follow plan" (NEXT_AI_PROMPT P4 list; no UI changes).
+- Pulled 14 commits from origin (A5/A6, Curves, Sharpen/Reduce noise, Border, Frame mask/Lens/Bump map, packaging fix). Baseline after pull: pr_selftest 1079 / 0 FAIL.
+- Border (id 496, Image tab): no longer disabled when the picture has several layers. `AddBorderToLayers` grows every layer and mask by the border width and paints the frame ring only on the bottom layer (upper layers and masks stay see-through there). The slider preview grows and crops back exactly (`RemoveBorderFromLayers`), so Cancel restores every pixel. The finished border clears the undo history, like every other size change that spans layers. Still not offered while a mask is being edited. New `TestBorderLayers()`: ring colour, moved content, see-through upper ring, mask growth, exact preview undo.
+- `build.ps1 -Only corelib`: builds `src/core` alone as `pr_core.lib` (MSVC) / `libpr_core.a` (MinGW) for the FastStone rebuild. Verified: `src/core` includes nothing from `src/app` and no `windows.h` (only two comments mention the app).
+- Verification: MSVC 0 warnings; pr_selftest 1096 / 0 FAIL.
+- Not verified: the layered Border by hand in the app; corelib target not yet run (next step of this session).

@@ -83,6 +83,13 @@ try {
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib"
         Build-Step 'app' 'launcher.exe' "call `"$vcvars`" >nul && cl $common ..\tools\launcher.cpp /Fe:launcher.exe /link /SUBSYSTEM:WINDOWS user32.lib"
+        # src/core as a static library (no Win32, no UI): what the FastStone rebuild can link.
+        # Opt-in (-Only corelib) so the normal build loop stays fast.
+        if ($want -contains 'corelib') {
+            New-Item -ItemType Directory -Force -Path (Join-Path $build 'core_lib') | Out-Null
+            $coreJoin = $coreSrc -join ' '
+            Build-Step 'corelib' 'pr_core.lib' "call `"$vcvars`" >nul && cl $common /c $coreJoin /Fo:core_lib\ && lib /nologo /OUT:pr_core.lib core_lib\*.obj"
+        }
     } else {
         $common = '-std=c++17 -O2 -Wall -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0602 -DWINVER=0x0602 -static'
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
@@ -90,6 +97,11 @@ try {
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'app' 'paintrebuild.exe' "& `"$mingw`" $common -municode $appAll -o paintrebuild.exe -mwindows -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lshell32 -lole32 -ladvapi32 -lwindowscodecs -lmsimg32 -luuid -lgdiplus"
         Build-Step 'app' 'launcher.exe' "& `"$mingw`" $common -municode ..\tools\launcher.cpp -o launcher.exe -mwindows -luser32"
+        if ($want -contains 'corelib') {
+            New-Item -ItemType Directory -Force -Path (Join-Path $build 'core_lib') | Out-Null
+            $coreJoin = $coreSrc -join ' '
+            Build-Step 'corelib' 'libpr_core.a' "& `"$mingw`" $common -c $coreJoin && ar rcs libpr_core.a (Get-ChildItem -Filter '*.o' | ForEach-Object { `$_.Name })"
+        }
     }
 } finally {
     Pop-Location

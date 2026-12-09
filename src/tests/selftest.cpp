@@ -14,6 +14,7 @@
 #include "../core/frame_mask.h"
 #include "../core/lens.h"
 #include "../core/bump_map.h"
+#include "../core/border.h"
 #include "../core/steps.h"
 #include "../core/gradient.h"
 #include "../core/guides.h"
@@ -2451,6 +2452,46 @@ static void TestLayerBlendOpacity() {
     CHECK(doc2.Blend(1) == LayerBlend::Normal && doc2.Opacity(1) == 100);
 }
 
+static void TestBorderLayers() {
+    // Single picture: the ring is the frame colour, content is unchanged at the offset.
+    Image one(Size{4, 3}, MakeColor(10, 20, 30, 255));
+    AddBorder(one, 2, MakeColor(200, 0, 0, 255));
+    CHECK(one.width() == 8 && one.height() == 7);
+    CHECK(one.GetPixel(Point{0, 0}).argb == MakeColor(200, 0, 0, 255).argb);
+    CHECK(one.GetPixel(Point{2, 2}).argb == MakeColor(10, 20, 30, 255).argb);
+    // Layered: every layer grows, only the bottom layer paints the ring,
+    // upper layers stay see-through, and a mask grows too.
+    auto live = Image::Create(Size{4, 3}, MakeColor(0, 128, 0, 255));
+    LayerDoc doc;
+    doc.Add(live);   // layer 2 (active), transparent
+    live->FillRect(Rect{0, 0, 4, 3}, MakeColor(0, 0, 255, 255));
+    doc.AddMask(nullptr, live);   // white mask on layer 2
+    CHECK(doc.BeginMaskEdit(live));
+    live->FillRect(Rect{0, 0, 4, 3}, MakeColor(0, 0, 0, 255));
+    CHECK(doc.EndMaskEdit(live));
+    const Size before = live->size();
+    AddBorderToLayers(doc, *live, 2, MakeColor(200, 0, 0, 255));
+    CHECK(live->width() == 8 && live->height() == 7);
+    // Bottom layer: red ring, green content moved inwards.
+    doc.Select(0, live);
+    CHECK(live->GetPixel(Point{0, 0}).argb == MakeColor(200, 0, 0, 255).argb);
+    CHECK(live->GetPixel(Point{2, 2}).argb == MakeColor(0, 128, 0, 255).argb);
+    doc.Select(1, live);
+    // Upper layer: see-through ring, blue content moved inwards.
+    CHECK(Alpha(live->GetPixel(Point{0, 0})) == 0);
+    CHECK(live->GetPixel(Point{2, 2}).argb == MakeColor(0, 0, 255, 255).argb);
+    // The mask grew too (still fully black over the old area, see-through ring).
+    CHECK(doc.BeginMaskEdit(live));
+    CHECK(live->width() == 8 && live->height() == 7);
+    CHECK(live->GetPixel(Point{2, 2}).argb == MakeColor(0, 0, 0, 255).argb);
+    CHECK(Alpha(live->GetPixel(Point{0, 0})) == 0);
+    CHECK(doc.EndMaskEdit(live));
+    // The preview undo crops every image back to the exact original pixels.
+    RemoveBorderFromLayers(doc, *live, 2, before);
+    CHECK(live->width() == 4 && live->height() == 3);
+    CHECK(live->GetPixel(Point{0, 0}).argb == MakeColor(0, 0, 255, 255).argb);
+}
+
 static void TestLayerProjectBlendRoundTrip() {
     // .prproj v2 persists blend/opacity; a hand-built v1 file still loads
     // as Normal / 100% (backwards compatibility for old projects).
@@ -2848,6 +2889,7 @@ int main() {
     TestStampsAndTextures();
     TestAdvancedMode();
     TestLayerBlendOpacity();
+    TestBorderLayers();
     TestLayerProjectBlendRoundTrip();
     TestHistoryJump();
     TestSelectAndPanPreserved();

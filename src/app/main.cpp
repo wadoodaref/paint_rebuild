@@ -2036,7 +2036,7 @@ CommandLayout BuildCommandLayout() {
             const int createLeft = x;
             addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
             addBtn(x + 84, top + 4, 76, 72, 495, L"Align", "ms_flip_h.png", false, true, g_layers.Multi());
-            addBtn(x + 164, top + 4, 76, 72, 496, L"Border", "border_glyph.png", false, false, !g_layers.Multi() && !g_layers.HasMask(0));
+            addBtn(x + 164, top + 4, 76, 72, 496, L"Border", "border_glyph.png", false, false, !g_layers.HasMask(0) && !g_layers.EditingMask());
             addBtn(x + 244, top + 4, 76, 72, 497, L"Frame mask", "rounded_rect.png", false, true, !g_layers.Multi() && !g_layers.HasMask(0));
             addBtn(x + 324, top + 4, 76, 72, 498, L"Lens", "zoom_in.png");
             addBtn(x + 404, top + 4, 76, 72, 499, L"Bump map", "shape_fill.png");
@@ -5881,10 +5881,40 @@ static bool DoPhotoCommand(WORD id) {
         return true;
     }
     if (id == 496) {
-        if (g_layers.Multi() || g_layers.HasMask(0)) return true;   // a frame on every layer is not offered
+        if (g_layers.HasMask(0) || g_layers.EditingMask()) return true;   // a frame on every layer is not offered
         SettleBeforePhotoEdit();
         if (g.tool) g.tool->OnCancel();
         const pr::Color frame = g.foreground;
+        if (g_layers.Multi()) {
+            // Layered picture: every layer grows and only the bottom ring shows the frame.
+            // The undo history cannot span layers, so a finished border clears it (as
+            // every other size change on layers does); the preview crops back exactly.
+            const pr::Size before = g.image->size();
+            int applied = 0;
+            const auto preview = [&](const std::vector<int>& v, bool showOriginal) {
+                pr::RemoveBorderFromLayers(g_layers, *g.image, applied, before);
+                applied = 0;
+                if (!showOriginal && v[0] > 0) {
+                    pr::AddBorderToLayers(g_layers, *g.image, v[0], frame);
+                    applied = v[0];
+                }
+                InvalidateRect(g.hwnd, nullptr, TRUE);
+                UpdateWindow(g.hwnd);
+            };
+            std::vector<int> values;
+            const bool ok = ShowPhotoDialog(g.hwnd, L"Border", {{L"Width (pixels)", 0, 200, 0, 1}},
+                                           values, preview, nullptr);
+            pr::RemoveBorderFromLayers(g_layers, *g.image, applied, before);
+            if (ok && values[0] > 0) {
+                pr::AddBorderToLayers(g_layers, *g.image, values[0], frame);
+                g.stock.Clear();
+                g_layersDirty = true;
+                RebuildToolAfterLayerChange();
+                SetTitle();
+            }
+            InvalidateRect(g.hwnd, nullptr, TRUE);
+            return true;
+        }
         RunPhotoSliders(L"Border", {{L"Width (pixels)", 0, 200, 0, 1}}, OperationKind::Resize,
                         [frame](const std::vector<int>& v) {
                             const int width = v[0];
