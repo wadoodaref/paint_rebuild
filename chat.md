@@ -2834,3 +2834,7 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 ## Session 226 - 2026-12-10 - Docs synced after Sessions 224-225
 - `HANDOFF_CONTINUATION_PROMPT.md`: current state updated (1096 checks; Border on layers, corelib target, Sharpen/Reduce-noise speedup with the measured numbers; the 71/52 ms figures from Session 221 noted as dialog-open timings, not filter times).
 - `PROJECT_PLAN.md`: Border and Detail rows note the 2026-12-10 changes.
+
+## Session 227 - 2026-12-10 - Layered Border verified in the running app
+- Scripted real-app check (posted WM_COMMANDs, scratch script outside the repo): opened a 100x80 red PNG, Border dialog, slider to the maximum (200), **Cancel** -> saved picture still 100x80 (the preview restored every pixel). Then Layers: Add, Border 200, **OK**, Save -> 500x480 with the ring black (Color 1) at the corner and the far corner, and the content red at (200,200) inset by exactly 200.
+- This closes the "not verified by hand" note of Session 224 for the workflow (the posted-message harness still is not a real mouse).
