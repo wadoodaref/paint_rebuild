@@ -163,7 +163,9 @@ Easy-to-use rules for every stage:
 | A5 Create (DONE 2026-12-09) | Gradient fill (DONE 2026-12-09: Image tab > Gradient, linear/radial/reflected, limited by a selection, `src/core/gradient.*`); editable text layers (done 2026-12-09, Text tab > Text layers, `src/core/text_layer.*`, .prproj v4; tried in the app: create, click again to edit); guides + snapping (DONE 2026-12-09: View tab > Snap / Clear guides, drag from a rulers, `src/core/guides.*`); align (DONE 2026-12-09: Image tab > Align, active layer to an edge or centre, `src/core/align.*`); perspective crop (exists as Fix page, A1) | |
 | A6 Output and batch (DONE 2026-12-09) | Export dialog with size/quality preview (DONE 2026-12-09: File > Export with preview..., `src/app/export_dialog.*`, `src/core/export_options.*`); batch convert / resize / watermark (DONE 2026-12-09: File > Batch convert / resize..., `src/app/batch_win.*`, `src/core/batch.*`; JPEG in/out with no change is copied byte for byte; nothing overwritten); record and replay steps (DONE 2026-12-09: File > Record steps / Replay recorded steps / Recorded steps..., `src/core/steps.*`, saved to `%LOCALAPPDATA%\PaintRebuild\steps.txt`, option "Apply my recorded steps first" in the batch window) | Shared with FastStone; keeps lossless JPEG paths where possible |
 
-Later, only if wanted: Curves, RAW opening, PSD import, plugins.
+Curves: DONE 2026-12-09 (Image tab > Photo > Curves, `src/core/curves.*`, `src/app/curves_dialog.*`; drag a line, per-colour curves, quick fixes, Show original, Reset; recorded as a step).
+
+Later, only if wanted: RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone
 - `src/core/` includes no `windows.h`, so it can become a library both apps link.

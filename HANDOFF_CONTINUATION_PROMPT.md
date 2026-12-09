@@ -13,6 +13,7 @@ push).
 - Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
   the next stage. Retouch is untried on a real photo.
 - A5 Create: gradient fill, guides + snapping and align done; editable text layers done and tried in the app (create, click the text again to edit). A5 is complete. A6 started: Export with preview done (File menu, Advanced); Batch convert / resize / watermark done (File menu, Advanced); record and replay steps done. A1-A6 are all done; see `PROJECT_PLAN.md` "Later, only if wanted".
+- Curves (Advanced, Image tab > Photo) done 2026-12-09; redraw after a layer-setting change reuses the layers below the active one (Session 216).
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
 - Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;

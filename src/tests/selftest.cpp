@@ -9,6 +9,8 @@
 #include <string>
 
 #include "../core/retouch.h"
+#include "../core/curves.h"
+#include "../core/steps.h"
 #include "../core/gradient.h"
 #include "../core/guides.h"
 #include "../core/align.h"
@@ -1864,6 +1866,86 @@ static void TestCompositeCache() {
     CHECK(same(*whole, *big.Composite(*wide)));
 }
 
+static void TestCurves() {
+    CurveSet c;
+    CHECK(c.IsIdentity());
+    std::uint8_t lut[256];
+    BuildCurveLut(c.channel[0], lut);
+    bool same = true;
+    for (int v = 0; v < 256; ++v) same = same && lut[v] == v;
+    CHECK(same);
+    // A bend through (128, 180) lifts the middle, keeps the ends and never goes down.
+    BuildCurveLut({{0, 0}, {128, 180}, {255, 255}}, lut);
+    CHECK(lut[0] == 0 && lut[255] == 255 && lut[128] == 180);
+    bool rising = true;
+    for (int v = 1; v < 256; ++v) rising = rising && lut[v] >= lut[v - 1];
+    CHECK(rising);
+    // Steep points do not overshoot.
+    BuildCurveLut({{0, 0}, {100, 250}, {110, 255}, {255, 255}}, lut);
+    bool inside = true;
+    for (int v = 0; v < 256; ++v) inside = inside && lut[v] <= 255;
+    CHECK(inside && lut[100] == 250);
+    // Invert curve.
+    BuildCurveLut({{0, 255}, {255, 0}}, lut);
+    CHECK(lut[0] == 255 && lut[255] == 0 && lut[100] == 155);
+    // Bad curves fall back to straight.
+    BuildCurveLut({{0, 0}, {0, 5}, {255, 255}}, lut);
+    CHECK(lut[77] == 77);
+    CHECK(!CurveIsValid({{1, 0}, {255, 255}}) && !CurveIsValid({{0, 0}, {255, 300}}));
+    CHECK(CurveIsValid({{0, 40}, {255, 200}}));
+    CHECK(!CurveIsValid({{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}, {255, 255}}));
+
+    // Applying: master lifts every colour, a colour curve only that colour, alpha kept.
+    Image img(Size{2, 1}, MakeColor(100, 100, 100, 200));
+    CurveSet m;
+    m.channel[0] = {{0, 0}, {100, 150}, {255, 255}};
+    ApplyCurves(img, m);
+    const Color p = img.GetPixel(Point{0, 0});
+    CHECK(Red(p) == 150 && Green(p) == 150 && Blue(p) == 150 && Alpha(p) == 200);
+    CurveSet r;
+    r.channel[1] = {{0, 0}, {100, 30}, {255, 255}};
+    Image img2(Size{1, 1}, MakeColor(100, 100, 100, 255));
+    ApplyCurves(img2, r);
+    const Color q = img2.GetPixel(Point{0, 0});
+    CHECK(Red(q) == 30 && Green(q) == 100 && Blue(q) == 100);
+    Image keep(Size{1, 1}, MakeColor(9, 9, 9, 255));
+    const auto rev = keep.revision();
+    ApplyCurves(keep, CurveSet());
+    CHECK(keep.revision() == rev);   // identity does nothing
+
+    // Presets are valid; the integer form round-trips; bad numbers are refused.
+    bool good = !CurvePresets().empty();
+    for (const CurvePreset& pr : CurvePresets()) {
+        good = good && CurveIsValid(pr.curves.channel[0]);
+        CurveSet back;
+        good = good && CurveFromInts(CurveToInts(pr.curves).data(), back);
+        for (int k = 0; k < kCurveChannels; ++k)
+            good = good && back.channel[k].size() == pr.curves.channel[k].size();
+    }
+    CHECK(good);
+    CurveSet odd;
+    odd.channel[2] = {{0, 5}, {30, 60}, {90, 70}, {255, 250}};
+    auto ints = CurveToInts(odd);
+    CurveSet round;
+    CHECK(CurveFromInts(ints.data(), round));
+    CHECK(round.channel[2].size() == 4 && round.channel[2][2].x == 90 && round.channel[2][2].y == 70 &&
+          round.channel[2][0].y == 5 && round.channel[2][3].y == 250);
+    ints[0] = 9;
+    CHECK(!CurveFromInts(ints.data(), round));
+
+    // As a recorded step: text round trip and replay equal a direct apply.
+    Step st;
+    st.kind = StepKind::Curves;
+    const auto vals = CurveToInts(CurvePresets()[3].curves);
+    for (int k = 0; k < kCurveInts; ++k) st.p[k] = vals[k];
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1 && back[0].kind == StepKind::Curves);
+    Image a(Size{8, 8}, MakeColor(60, 120, 200, 255)), b(a);
+    CHECK(ApplySteps(a, back, nullptr));
+    ApplyCurves(b, CurvePresets()[3].curves);
+    CHECK(std::equal(a.Bitmap(), a.Bitmap() + 64, b.Bitmap()));
+}
+
 static void TestGradient() {
     const Color black = MakeColor(0, 0, 0, 255), white = MakeColor(255, 255, 255, 255);
     auto grey = [](const Image& im, int x, int y) { return static_cast<int>(Red(im.GetPixel(Point{x, y}))); };
@@ -2575,6 +2657,7 @@ int main() {
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();
+    TestCurves();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

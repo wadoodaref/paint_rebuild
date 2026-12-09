@@ -44,6 +44,8 @@
 #include "../core/steps.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
+#include "curves_dialog.h"
+#include "../core/curves.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
 #include "clipboard_win.h"
@@ -2011,7 +2013,8 @@ CommandLayout BuildCommandLayout() {
                 addBtn(x + 212, top + 4, 108, 34, 434, L"Fix page", "page_glyph.png");
                 addBtn(x + 212, top + 42, 108, 34, 435, L"Crop ratio", "crop.png", false, true);
             }
-            x += 326;
+            addBtn(x + 324, top + 4, 100, 34, 438, L"Curves", "curves_glyph.png");
+            x += 430;
             L.groups.push_back({L"Photo", photoLeft, x});
             x += 6;
             const int retouchLeft = x;
@@ -3292,6 +3295,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 487: return L"Gradient fill: drag from where it starts (colour 1) to where it ends (colour 2)";
         case 430: return L"Auto fix: better contrast and colour in one click";
         case 431: return L"Levels: set black, midtones and white";
+        case 438: return L"Curves: drag a line to lighten, darken or add contrast, with ready-made quick fixes";
         case 432: return L"Hue, saturation and lightness";
         case 433: return L"Straighten a tilted picture";
         case 434: return L"Fix page: flatten a page photographed or scanned at an angle";
@@ -5724,7 +5728,7 @@ static void DoStepsCommand(WORD id) {
         return;
     }
     if (id == 122) {
-        std::wstring list = g_steps.empty() ? L"No steps recorded yet.\n\nChoose File > Record steps, make whole-picture fixes (Auto fix, Levels, Hue, Straighten, Adjust, effects, flip, rotate, invert, resize), then Stop recording."
+        std::wstring list = g_steps.empty() ? L"No steps recorded yet.\n\nChoose File > Record steps, make whole-picture fixes (Auto fix, Levels, Curves, Hue, Straighten, Adjust, effects, flip, rotate, invert, resize), then Stop recording."
                                             : L"";
         int n = 0;
         for (const pr::Step& s : g_steps) list += std::to_wstring(++n) + L".  " + DescribeRecorded(s) + L"\n";
@@ -5804,6 +5808,35 @@ static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>
     else InvalidateRect(g.hwnd, nullptr, TRUE);
 }
 
+// Curves window with live preview: restored exactly on Cancel, one undo step on OK.
+static void RunCurves() {
+    const auto original = std::make_unique<Image>(*g.image);
+    const std::array<int, 256> bins = pr::LumaHistogram(*original);
+    const auto preview = [&](const pr::CurveSet& curves, bool showOriginal) {
+        g.image->AssignPixels(*original);
+        if (!showOriginal) SelectionAwareEffect([curves](Image& i) { pr::ApplyCurves(i, curves); })(*g.image);
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        UpdateWindow(g.hwnd);
+    };
+    pr::CurveSet curves;
+    const bool ok = ShowCurvesDialog(g.hwnd, curves, preview, &bins);
+    g.image->AssignPixels(*original);
+    if (ok && !curves.IsIdentity()) {
+        const bool record = RecordThis();
+        WholeImageOperation(OperationKind::InvertColors,
+                            SelectionAwareEffect([curves](Image& i) { pr::ApplyCurves(i, curves); }));
+        if (record) {
+            pr::Step s;
+            s.kind = pr::StepKind::Curves;
+            const auto ints = pr::CurveToInts(curves);
+            for (size_t k = 0; k < ints.size(); ++k) s.p[k] = ints[k];
+            PushStep(s);
+        }
+    } else {
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+    }
+}
+
 static void StartPageFix() {
     SettleBeforePhotoEdit();
     if (g.tool) g.tool->OnCancel();
@@ -5826,7 +5859,7 @@ static bool DoPhotoCommand(WORD id) {
         SelectCropRatio(kCropRatios[id - 440].w, kCropRatios[id - 440].h);
         return true;
     }
-    if (id < 430 || id > 437) return false;
+    if (id < 430 || id > 438) return false;
     if (id == 435) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < 9; ++i) AppendMenuW(m, MF_STRING, 440 + i, kCropRatios[i].name);
@@ -5848,6 +5881,9 @@ static bool DoPhotoCommand(WORD id) {
                         [](const std::vector<int>& v) {
                             return SelectionAwareEffect([v](Image& i) { pr::ApplyLevels(i, v[0], v[1], v[2]); });
                         }, true, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::Levels, v[0], v[1], v[2]); });
+    } else if (id == 438) {
+        SettleBeforePhotoEdit();
+        RunCurves();
     } else if (id == 432) {
         SettleBeforePhotoEdit();
         RunPhotoSliders(L"Hue and saturation",

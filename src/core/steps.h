@@ -7,18 +7,19 @@
 #include <string>
 #include <vector>
 
+#include "curves.h"
 #include "image.h"
 
 namespace pr {
 
-enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent };
+enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent, Curves };
 
 struct Step {
     StepKind kind = StepKind::AutoFix;
     // Levels: black, midtones(x100), white.  HueSat: hue, saturation, lightness.  Straighten: tenths of a degree.
     // Adjust: brightness, contrast, saturation, temperature, tint, vignette, filter, filter strength.
     // Effect: command id of the effect.  Rotate: quarter turns clockwise (1..3).  ResizePercent: 1..1000.
-    std::array<int, 8> p{};
+    std::array<int, 52> p{};   // Curves: see CurveToInts
 };
 
 // Runs the effect with that command id on the picture; false when it does not exist.

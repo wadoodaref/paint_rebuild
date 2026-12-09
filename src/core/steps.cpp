@@ -17,6 +17,7 @@ constexpr Name kNames[] = {
     {StepKind::Straighten, "straighten", 1}, {StepKind::Adjust, "adjust", 8}, {StepKind::Effect, "effect", 1},
     {StepKind::Invert, "invert", 0}, {StepKind::FlipH, "fliph", 0}, {StepKind::FlipV, "flipv", 0},
     {StepKind::Rotate, "rotate", 1}, {StepKind::ResizePercent, "resize", 1},
+    {StepKind::Curves, "curves", kCurveInts},
 };
 
 const Name* Find(StepKind k) {
@@ -37,6 +38,12 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             a.brightness = s.p[0]; a.contrast = s.p[1]; a.saturation = s.p[2]; a.temperature = s.p[3];
             a.tint = s.p[4]; a.vignette = s.p[5]; a.filter = s.p[6]; a.filterStrength = s.p[7];
             image.Adjust(a);
+            return true;
+        }
+        case StepKind::Curves: {
+            CurveSet curves;
+            if (!CurveFromInts(s.p.data(), curves)) return false;
+            ApplyCurves(image, curves);
             return true;
         }
         case StepKind::Effect: return effect && effect(s.p[0], image);
@@ -116,6 +123,7 @@ std::wstring DescribeStep(const Step& s) {
         case StepKind::Straighten: swprintf(t, 160, L"Straighten %.1f degrees", s.p[0] / 10.0); return t;
         case StepKind::Adjust: return L"Adjust (brightness, contrast, colour, filter)";
         case StepKind::Effect: swprintf(t, 160, L"Effect %d", s.p[0]); return t;
+        case StepKind::Curves: return L"Curves";
         case StepKind::Invert: return L"Invert colours";
         case StepKind::FlipH: return L"Flip horizontal";
         case StepKind::FlipV: return L"Flip vertical";
