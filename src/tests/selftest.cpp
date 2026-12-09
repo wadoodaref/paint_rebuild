@@ -35,6 +35,7 @@
 #include "../core/image.h"
 #include "../core/photo.h"
 #include "../core/zoom.h"
+#include "../core/batch.h"
 #include "../core/operation.h"
 #include "../tools/tool.h"
 
@@ -2402,6 +2403,67 @@ static void TestZoom() {
     CHECK(4000 * fit <= 1000 && 3000 * fit == 600);
     CHECK(ZoomToFit(100, 100, 1000, 650) == Zoom(6));
 }
+static void TestBatch() {
+    BatchOptions o;
+    CHECK(BatchSize(Size{4000, 3000}, o).w == 4000);
+    o.resize = BatchResize::Percent; o.percent = 25;
+    CHECK(BatchSize(Size{4000, 3000}, o).w == 1000 && BatchSize(Size{4000, 3000}, o).h == 750);
+    o.resize = BatchResize::Fit; o.maxW = 1000; o.maxH = 1000;
+    CHECK(BatchSize(Size{4000, 3000}, o).w == 1000 && BatchSize(Size{4000, 3000}, o).h == 750);
+    CHECK(BatchSize(Size{3000, 4000}, o).w == 750 && BatchSize(Size{3000, 4000}, o).h == 1000);
+    CHECK(BatchSize(Size{500, 400}, o).w == 500);   // never enlarged
+    CHECK(BatchOutputFormat(ImageFormat::Bmp, o) == ImageFormat::Bmp);
+    CHECK(BatchOutputFormat(ImageFormat::Unknown, o) == ImageFormat::Png);
+    o.format = ImageFormat::Jpeg;
+    CHECK(BatchOutputFormat(ImageFormat::Png, o) == ImageFormat::Jpeg);
+
+    BatchOptions same;
+    CHECK(BatchIsCopyOnly(ImageFormat::Jpeg, Size{100, 80}, same));
+    CHECK(!BatchIsCopyOnly(ImageFormat::Png, Size{100, 80}, same));
+    same.watermark = L"x";
+    CHECK(!BatchIsCopyOnly(ImageFormat::Jpeg, Size{100, 80}, same));
+    same.watermark.clear(); same.resize = BatchResize::Percent; same.percent = 50;
+    CHECK(!BatchIsCopyOnly(ImageFormat::Jpeg, Size{100, 80}, same));
+    same.resize = BatchResize::None; same.format = ImageFormat::Png;
+    CHECK(!BatchIsCopyOnly(ImageFormat::Jpeg, Size{100, 80}, same));
+
+    // Names: suffix, extension of the new format, and nothing is ever taken over.
+    BatchOptions n;
+    std::vector<std::wstring> taken;
+    auto exists = [&](const std::wstring& p) { return std::find(taken.begin(), taken.end(), p) != taken.end(); };
+    CHECK(BatchOutputPath(L"C:\\out\\", L"D:\\pics\\holiday.JPG", ImageFormat::Png, n, exists) == L"C:\\out\\holiday_edit.png");
+    taken.push_back(L"C:\\out\\holiday_edit.png");
+    CHECK(BatchOutputPath(L"C:\\out", L"D:\\pics\\holiday.JPG", ImageFormat::Png, n, exists) == L"C:\\out\\holiday_edit (2).png");
+    taken.push_back(L"C:\\out\\holiday_edit (2).png");
+    CHECK(BatchOutputPath(L"C:\\out", L"D:\\pics\\holiday.JPG", ImageFormat::Png, n, exists) == L"C:\\out\\holiday_edit (3).png");
+    n.suffix.clear();
+    CHECK(BatchOutputPath(L"C:\\out", L"holiday.png", ImageFormat::Jpeg, n, exists) == L"C:\\out\\holiday.jpg");
+
+    // Scaling and marks.
+    Image big(Size{400, 200}, MakeColor(10, 20, 30));
+    auto shrunk = ScaleToSize(big, Size{100, 50});
+    CHECK(shrunk->width() == 100 && shrunk->height() == 50 && shrunk->GetPixel(Point{50, 25}).argb == MakeColor(10, 20, 30).argb);
+    CHECK(ScaleToSize(big, Size{800, 400})->width() == 400);   // never enlarged
+    Image empty(Size{10, 10}, MakeColor(0, 0, 0, 0));
+    CHECK(OpaqueBounds(empty).w == 0);
+    empty.SetPixel(Point{3, 4}, MakeColor(1, 1, 1, 9));
+    empty.SetPixel(Point{6, 7}, MakeColor(1, 1, 1, 255));
+    const Rect ink = OpaqueBounds(empty);
+    CHECK(ink.x == 3 && ink.y == 4 && ink.w == 4 && ink.h == 4);
+    CHECK(MarkPosition(Size{100, 80}, Size{20, 10}, MarkPlace::BottomRight, 5).x == 75);
+    CHECK(MarkPosition(Size{100, 80}, Size{20, 10}, MarkPlace::BottomRight, 5).y == 65);
+    CHECK(MarkPosition(Size{100, 80}, Size{20, 10}, MarkPlace::TopLeft, 5).x == 5);
+    CHECK(MarkPosition(Size{100, 80}, Size{20, 10}, MarkPlace::Center, 5).x == 40);
+    CHECK(MarkPosition(Size{10, 10}, Size{50, 50}, MarkPlace::BottomRight, 5).x == 0);   // too big: stays on the picture
+    Image page(Size{20, 20}, MakeColor(0, 0, 0));
+    Image mark(Size{4, 4}, MakeColor(255, 255, 255));
+    StampMark(page, mark, Point{2, 2}, 100);
+    CHECK(page.GetPixel(Point{3, 3}).argb == MakeColor(255, 255, 255).argb && page.GetPixel(Point{1, 1}).argb == MakeColor(0, 0, 0).argb);
+    StampMark(page, mark, Point{10, 10}, 50);
+    CHECK(Red(page.GetPixel(Point{11, 11})) >= 126 && Red(page.GetPixel(Point{11, 11})) <= 129 && Alpha(page.GetPixel(Point{11, 11})) == 255);
+    StampMark(page, mark, Point{18, 18}, 100);   // partly off the picture: clipped, no crash
+    CHECK(Red(page.GetPixel(Point{19, 19})) == 255);
+}
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -2461,6 +2523,7 @@ int main() {
     TestPhotoFixes();
     TestZoom();
 
+    TestBatch();
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

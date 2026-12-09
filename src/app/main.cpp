@@ -40,6 +40,7 @@
 #include "../core/text_layer.h"
 #include "../core/export_options.h"
 #include "export_dialog.h"
+#include "batch_win.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -4778,6 +4779,7 @@ static HMENU BuildFileMenu() {
     AppendMenuW(file, MF_STRING, 116, L"Save as pro&ject...");
     AppendMenuW(file, MF_STRING, 117, L"S&hare...");
     if (g_mode == EditorMode::Advanced) AppendMenuW(file, MF_STRING, 118, L"E&xport with preview...");
+    if (g_mode == EditorMode::Advanced) AppendMenuW(file, MF_STRING, 119, L"&Batch convert / resize...");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
@@ -6511,6 +6513,10 @@ void DoCommand(WORD id) {
             if (!ok) MessageBoxW(g.hwnd, L"The picture could not be exported.", L"Export", MB_OK | MB_ICONWARNING);
             break;
         }
+        case 119:   // Advanced: many pictures to a folder
+            if (g_mode != EditorMode::Advanced) break;
+            ShowBatchDialog(g.hwnd, g.filePath);
+            break;
         case 116:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
             SelectFile(true, true);

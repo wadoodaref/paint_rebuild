@@ -2722,3 +2722,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC 0 warnings; pr_selftest 973 / 0 FAIL. In the app: dialog opens, JPEG at quality 10 shows blocky preview and "About 4 KB" for a 600x400 test picture.
 - Not verified: the final file write through the Save dialog (code path is the same encoder as the preview), a large photo, GIF/TIFF.
 - Left in A6: batch resize/convert/watermark, record and replay steps.
+
+## Session 211 – 2026-12-09 – Advanced mode A6, second piece: batch convert / resize / watermark
+- Request: "pull, read .md files and proceed" (next piece of A6 from the handoff).
+- Added (File menu > "Batch convert / resize...", Advanced mode only): add pictures or a whole folder, pick a save folder, format (keep each / PNG / JPEG / BMP / GIF / TIFF), JPEG quality, size (keep / percent / fit inside a box, never enlarged), a text watermark (position, size, solidity) and a name ending. Start runs with progress and Stop. The open picture is put in the list to begin with. Nothing is overwritten: a taken name gets (2), (3) ... A JPEG going out as JPEG at the same size with no watermark is copied byte for byte.
+- Files: src/core/batch.* (sizes, names, mark placement and blending; no Win32), src/app/batch_win.* (dialog, folder picker, job runner RunBatchJob).
+- Verification: MSVC 0 warnings; pr_selftest 1002 / 0 FAIL. Temporary harness 115 / 0 FAIL: copy-only JPEG identical bytes, second run keeps the first outputs, JPEG to PNG fitted 600x400 -> 300x200, watermark only bottom right (image viewed), dialog opened with the open file, fields filled, Start made the file.
+- Not verified: real mouse use, the Add pictures / Add folder pickers, many large photos, EXIF-rotated photos, GIF/TIFF, Stop mid-run. The dialog's own look was not captured (the private desktop prints blank edit boxes).
+- Left in A6: record and replay steps.
