@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 namespace pr {
@@ -10,23 +11,77 @@ namespace {
 
 using Plane = std::vector<std::uint8_t>;
 
-// Moving average with edge pixels repeated; one pass along rows (or columns when `down`).
-void BoxPass(const Plane& in, Plane& out, int w, int h, int radius, bool down) {
-    const int lines = down ? w : h, len = down ? h : w;
-    const int stride = down ? w : 1, step = down ? 1 : w;
+// Moving average with edge pixels repeated; one pass along the rows.
+void BoxPassRight(const Plane& in, Plane& out, int w, int h, int radius) {
     const int width = 2 * radius + 1;
-    for (int line = 0; line < lines; ++line) {
-        const std::uint8_t* src = in.data() + static_cast<size_t>(line) * step;
-        std::uint8_t* dst = out.data() + static_cast<size_t>(line) * step;
-        long sum = 0;
-        for (int k = -radius; k <= radius; ++k)
-            sum += src[static_cast<size_t>(std::max(0, std::min(len - 1, k))) * stride];
-        for (int i = 0; i < len; ++i) {
-            dst[static_cast<size_t>(i) * stride] = static_cast<std::uint8_t>((sum + width / 2) / width);
-            const int add = std::min(len - 1, i + radius + 1), drop = std::max(0, i - radius);
-            sum += src[static_cast<size_t>(add) * stride] - src[static_cast<size_t>(drop) * stride];
+    const auto run = [&](int begin, int end) {
+        for (int y = begin; y < end; ++y) {
+            const std::uint8_t* src = in.data() + static_cast<size_t>(y) * w;
+            std::uint8_t* dst = out.data() + static_cast<size_t>(y) * w;
+            long sum = 0;
+            for (int k = -radius; k <= radius; ++k)
+                sum += src[std::max(0, std::min(w - 1, k))];
+            for (int i = 0; i < w; ++i) {
+                dst[i] = static_cast<std::uint8_t>((sum + width / 2) / width);
+                const int add = std::min(w - 1, i + radius + 1), drop = std::max(0, i - radius);
+                sum += src[add] - src[drop];
+            }
         }
+    };
+    // Rows are independent (they read `in`, write their own row of `out`), so split
+    // them over the cores - same pattern as Image::OilPaint.
+    const int workers = std::max(1, std::min(16, static_cast<int>(std::thread::hardware_concurrency())));
+    if (workers == 1 || static_cast<long long>(w) * h < 200000) {
+        run(0, h);
+        return;
     }
+    std::vector<std::thread> pool;
+    for (int i = 0; i < workers; ++i)
+        pool.emplace_back(run, h * i / workers, h * (i + 1) / workers);
+    for (std::thread& t : pool) t.join();
+}
+
+// The same moving average down the columns, but walked in blocks of columns: one
+// block is a cache line wide, so each row's bytes are fetched once and used by
+// every row of the block, and each column keeps its running sum in L1. The plain
+// column walk re-fetched every cache line once per column - that pass did not get
+// faster with more cores because it was memory bound, not compute bound.
+constexpr int kBlock = 64;   // columns per block: one 64-byte cache line
+void BoxPassDown(const Plane& in, Plane& out, int w, int h, int radius) {
+    const int width = 2 * radius + 1;
+    const int blocks = (w + kBlock - 1) / kBlock;
+    const auto run = [&](int b0, int b1) {
+        long sums[kBlock];
+        for (int b = b0; b < b1; ++b) {
+            const int x0 = b * kBlock;
+            const int count = std::min(kBlock, w - x0);
+            for (int i = 0; i < count; ++i) {
+                long s = 0;
+                for (int k = -radius; k <= radius; ++k)
+                    s += in[static_cast<size_t>(std::max(0, std::min(h - 1, k))) * w + x0 + i];
+                sums[i] = s;
+            }
+            for (int y = 0; y < h; ++y) {
+                const int add = std::min(h - 1, y + radius + 1), drop = std::max(0, y - radius);
+                const std::uint8_t* addRow = in.data() + static_cast<size_t>(add) * w + x0;
+                const std::uint8_t* dropRow = in.data() + static_cast<size_t>(drop) * w + x0;
+                std::uint8_t* dst = out.data() + static_cast<size_t>(y) * w + x0;
+                for (int i = 0; i < count; ++i) {
+                    dst[i] = static_cast<std::uint8_t>((sums[i] + width / 2) / width);
+                    sums[i] += addRow[i] - dropRow[i];
+                }
+            }
+        }
+    };
+    const int workers = std::max(1, std::min(16, static_cast<int>(std::thread::hardware_concurrency())));
+    if (workers == 1 || static_cast<long long>(w) * h < 200000) {
+        run(0, blocks);
+        return;
+    }
+    std::vector<std::thread> pool;
+    for (int i = 0; i < workers; ++i)
+        pool.emplace_back(run, blocks * i / workers, blocks * (i + 1) / workers);
+    for (std::thread& t : pool) t.join();
 }
 
 // Three box passes in each direction come very close to a Gaussian blur of that sigma.
@@ -34,8 +89,8 @@ void BlurPlane(Plane& plane, int w, int h, double sigma) {
     const int radius = std::max(1, static_cast<int>(std::lround((std::sqrt(4 * sigma * sigma + 1) - 1) / 2)));
     Plane tmp(plane.size());
     for (int pass = 0; pass < 3; ++pass) {
-        BoxPass(plane, tmp, w, h, radius, false);
-        BoxPass(tmp, plane, w, h, radius, true);
+        BoxPassRight(plane, tmp, w, h, radius);
+        BoxPassDown(tmp, plane, w, h, radius);
     }
 }
 

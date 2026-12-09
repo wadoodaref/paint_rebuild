@@ -2822,3 +2822,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - `build.ps1 -Only corelib`: builds `src/core` alone as `pr_core.lib` (MSVC) / `libpr_core.a` (MinGW) for the FastStone rebuild. Verified: `src/core` includes nothing from `src/app` and no `windows.h` (only two comments mention the app).
 - Verification: MSVC 0 warnings; pr_selftest 1096 / 0 FAIL.
 - Not verified: the layered Border by hand in the app; corelib target not yet run (next step of this session).
+
+## Session 225 - 2026-12-10 - Sharpen and Reduce noise ~3x faster on large photos
+- Request: follow the plan (NEXT_AI_PROMPT P1: time Sharpen / Reduce noise on a 12 MP photo; if slower than ~1 s, split rows over cores like `Image::OilPaint`).
+- Measured first (scratch benchmark in the temp folder, not in the repo): 12 MP (4000x3000) Sharpen 3.4-8.5 s, Reduce noise 3.9-6.6 s on this loaded PC - far over 1 s.
+- Changed `src/core/detail.cpp`: the horizontal box pass is split over the cores (rows are independent), and the vertical pass is rewritten as a column-blocked walk (`BoxPassDown`): each 64-column block is one cache line per row, so the bytes are fetched once instead of once per column, and every column keeps its running sum in L1. The old column walk did not get faster with cores because it was memory bound, not compute bound.
+- A/B in the same session, interleaved, loaded machine, min of 6 runs: Sharpen 4178 -> 1262 ms, Reduce noise 5064 -> 1730 ms (~3x). The output is bit-identical (same pixel checksums for both filters), so this is a pure speedup.
+- Verification: MSVC 0 warnings; pr_selftest 1096 / 0 FAIL (the existing TestDetail checks still pass). `build.ps1 -Only corelib` was run successfully: `build\pr_core.lib` produced.
+- Not verified: timing on an idle PC; the filters by hand in the app.
