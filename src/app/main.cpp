@@ -1701,7 +1701,9 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
             const int isz = ScaledIconSize(20);
             DrawIconAtSize(hdc, icon, r.left + ui_theme::Px(5), r.top + (bh - isz) / 2, isz);
         } else {
-            const int isz = ScaledIconSize(iconOnly ? 28 : 30);
+            int isz = ScaledIconSize(iconOnly ? 28 : 30);
+            // An icon-only button keeps a small margin so the icon never outgrows its box.
+            if (iconOnly) isz = std::max(8, std::min(isz, std::min(bw, bh) - ui_theme::Px(6)));
             const int ix = r.left + (bw - isz) / 2;
             const int iy = r.top + (iconOnly ? (bh - isz) / 2 : ui_theme::Px(12));
             DrawIconFilled(hdc, icon, ix, iy, isz);

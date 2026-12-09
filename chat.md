@@ -2750,3 +2750,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Changes: src/core/project.cpp writes/reads whole pixel blocks (same file format, byte for byte); Image::OilPaint splits rows over the CPU cores (same result); every whole-picture edit shows the hourglass cursor while it runs.
 - Timings on 3840x2160 (before -> after): Oil paint 2122 -> 373 ms; save layered project 2216 -> 112 ms; reopen it 1543 -> 78 ms.
 - Verification: pr_selftest 1023 / 0 FAIL (includes project round trips); harness 144 / 0 FAIL. Not verified: the hourglass on screen.
+
+## Session 215 – 2026-12-09 – Advanced palette icons kept inside their boxes
+- Request: "Paint rebuild is main project, read .md files and proceed" (Paint is main again; the PDF-XChange note from earlier today is superseded). Next open item from the handoff: Advanced tool-palette icons drew larger than their boxes.
+- Change: in `DrawCmdBtn` (src/app/main.cpp) an icon-only button now limits the icon to the box minus a small margin (`min(bw, bh) - Px(6)`).
+- Verification: MSVC build clean; pr_selftest 1023 / 0 FAIL.
+- Not verified: how it looks on screen in the running app (Advanced mode, Text tab, several DPI scales).
