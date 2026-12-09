@@ -2744,3 +2744,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Found and fixed: Undo did not remove an undone edit from a recording (replay would have repeated it). Recording now follows Undo and Redo.
 - Verified: untouched JPEG saves byte for byte; saved JPEG same size; export 50% is smaller; batch outputs <= 800 px. Harness 144 checks, 0 FAIL; selftest 1023.
 - Not verified: real mouse use; how it looks on screen (screenshots are blank in the harness for some controls); Oil paint is slow on 4K (2 s, no progress cursor).
+
+## Session 214 – 2026-12-09 – Speed-up of the slow spots
+- Request: "Yes, speed it up". Cause: project files were written/read one byte at a time; Oil paint ran on one core.
+- Changes: src/core/project.cpp writes/reads whole pixel blocks (same file format, byte for byte); Image::OilPaint splits rows over the CPU cores (same result); every whole-picture edit shows the hourglass cursor while it runs.
+- Timings on 3840x2160 (before -> after): Oil paint 2122 -> 373 ms; save layered project 2216 -> 112 ms; reopen it 1543 -> 78 ms.
+- Verification: pr_selftest 1023 / 0 FAIL (includes project round trips); harness 144 / 0 FAIL. Not verified: the hourglass on screen.

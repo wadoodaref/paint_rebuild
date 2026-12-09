@@ -1,5 +1,6 @@
 #include "project.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <new>
@@ -51,6 +52,17 @@ bool ReadU32(std::ifstream& file, std::uint32_t& value) {
         value |= static_cast<std::uint32_t>(byte) << (8 * i);
     }
     return true;
+}
+// Whole pixel blocks at once: per-byte stream calls made a 4K layer take seconds.
+// Pixels are stored little-endian, which is what the byte-wise writer produced.
+void WritePixels(std::ofstream& file, const Image& image) {
+    const std::size_t n = static_cast<std::size_t>(image.width()) * image.height();
+    file.write(reinterpret_cast<const char*>(image.Bitmap()), static_cast<std::streamsize>(n * 4));
+}
+bool ReadPixels(std::ifstream& file, Image& image) {
+    const std::size_t n = static_cast<std::size_t>(image.width()) * image.height();
+    file.read(reinterpret_cast<char*>(image.Bitmap()), static_cast<std::streamsize>(n * 4));
+    return static_cast<bool>(file);
 }
 }  // namespace
 
@@ -108,11 +120,7 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
         file.put(layer.Metadata().visible ? 1 : 0);
         WriteU32(file, static_cast<std::uint32_t>(std::clamp(layer.Metadata().blend, 0, kLayerBlendCount - 1)));
         WriteU32(file, static_cast<std::uint32_t>(std::clamp(layer.Metadata().opacity, 0, 100)));
-        for (int y = 0; y < layer.Bitmap().height(); ++y) {
-            for (int x = 0; x < layer.Bitmap().width(); ++x) {
-                WriteU32(file, layer.Bitmap().GetPixel(Point{x, y}).argb);
-            }
-        }
+        WritePixels(file, layer.Bitmap());
         if (v3) {
             const LayerMetadata& m = layer.Metadata();
             WriteU32(file, (layer.mask ? 1u : 0u) | (m.style.shadow ? 2u : 0u) |
@@ -122,10 +130,7 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
             WriteU32(file, m.style.glowColor);
             WriteU32(file, static_cast<std::uint32_t>(std::clamp(m.adjust, 0, kLayerAdjustCount - 1)));
             WriteU32(file, static_cast<std::uint32_t>(std::max(0, m.group)));
-            if (layer.mask)
-                for (int y = 0; y < layer.mask->height(); ++y)
-                    for (int x = 0; x < layer.mask->width(); ++x)
-                        WriteU32(file, layer.mask->GetPixel(Point{x, y}).argb);
+            if (layer.mask) WritePixels(file, *layer.mask);
         }
         if (v4) {
             const std::string& t = layer.Metadata().text;
@@ -195,11 +200,7 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
                     return nullptr;
             }
             auto bitmap = Image::Create(Size{static_cast<int>(w), static_cast<int>(h)});
-            for (std::uint64_t p = 0; p < totalPixels; ++p) {
-                std::uint32_t pixel = 0;
-                if (!ReadU32(file, pixel)) return nullptr;
-                bitmap->Bitmap()[p] = pixel;
-            }
+            if (!ReadPixels(file, *bitmap)) return nullptr;
             LayerMetadata metadata;
             metadata.name = name;
             metadata.visible = visible != 0;
@@ -223,8 +224,7 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
                 metadata.group = static_cast<int>(group);
                 if (flags & 1) {
                     mask = Image::Create(Size{static_cast<int>(w), static_cast<int>(h)});
-                    for (std::uint64_t p = 0; p < totalPixels; ++p)
-                        if (!ReadU32(file, mask->Bitmap()[p])) return nullptr;
+                    if (!ReadPixels(file, *mask)) return nullptr;
                 }
             }
             if (isV4) {

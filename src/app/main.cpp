@@ -962,6 +962,10 @@ void SetTitle() {
 }
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
+    struct BusyCursor {   // hourglass while a big picture is processed
+        HCURSOR before = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        ~BusyCursor() { SetCursor(before); }
+    } busy;
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     const bool geometry = (g_layers.Multi() || g_layers.HasMask(0)) &&
         (kind == OperationKind::Crop || kind == OperationKind::Resize || kind == OperationKind::Rotate ||

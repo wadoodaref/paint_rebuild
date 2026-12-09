@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <thread>
+#include <vector>
 
 namespace pr {
 
@@ -681,8 +683,9 @@ void Image::OilPaint(int radius) {
     radius = std::max(1, std::min(8, radius));
     touch();
     const std::vector<std::uint32_t> src = pixels_;
-    constexpr int kLevels = 20;
-    for (int y = 0; y < size_.h; ++y) {
+    static constexpr int kLevels = 20;
+    const auto rows = [&](int yBegin, int yEnd) {
+    for (int y = yBegin; y < yEnd; ++y) {
         for (int x = 0; x < size_.w; ++x) {
             int count[kLevels] = {};
             int sr[kLevels] = {}, sg[kLevels] = {}, sb[kLevels] = {};
@@ -703,6 +706,14 @@ void Image::OilPaint(int radius) {
                           static_cast<std::uint8_t>(sb[best] / count[best]), Alpha(orig)).argb;
         }
     }
+    };
+    // Rows are independent (they read `src`, write their own pixels), so split them over the cores.
+    const int workers = std::max(1, std::min(16, static_cast<int>(std::thread::hardware_concurrency())));
+    if (workers == 1 || static_cast<long long>(size_.w) * size_.h < 200000) { rows(0, size_.h); return; }
+    std::vector<std::thread> pool;
+    for (int i = 0; i < workers; ++i)
+        pool.emplace_back(rows, size_.h * i / workers, size_.h * (i + 1) / workers);
+    for (auto& t : pool) t.join();
 }
 
 int Image::RemoveBackground(int tolerance) {
