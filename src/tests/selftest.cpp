@@ -2003,6 +2003,29 @@ static void TestDetail() {
     CHECK(std::equal(r1.Bitmap(), r1.Bitmap() + 400, r2.Bitmap()));
 }
 
+static void TestBorder() {
+    Image img(Size{4, 3}, MakeColor(10, 20, 30, 255));
+    img.SetPixel(Point{0, 0}, MakeColor(200, 0, 0, 255));
+    AddBorder(img, 2, MakeColor(1, 2, 3, 255));
+    CHECK(img.width() == 8 && img.height() == 7);
+    CHECK(Red(img.GetPixel(Point{2, 2})) == 200 && Green(img.GetPixel(Point{5, 4})) == 20);
+    CHECK(Red(img.GetPixel(Point{0, 0})) == 1 && Blue(img.GetPixel(Point{7, 6})) == 3 && Green(img.GetPixel(Point{3, 1})) == 2);
+    Image same(Size{3, 3}, MakeColor(5, 5, 5, 255));
+    AddBorder(same, 0, MakeColor(0, 0, 0, 255));
+    CHECK(same.width() == 3);
+    Step st;
+    st.kind = StepKind::Border;
+    st.p[0] = 3; st.p[1] = 0x33; st.p[2] = 0x66; st.p[3] = 0x99;
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1);
+    if (back.size() != 1) return;
+    Image r(Size{4, 4}, MakeColor(9, 9, 9, 255));
+    CHECK(ApplySteps(r, back, nullptr) && r.width() == 10 && Red(r.GetPixel(Point{0, 0})) == 0x33 && Blue(r.GetPixel(Point{9, 9})) == 0x99);
+    back[0].p[0] = 900;
+    Image bad(Size{4, 4}, MakeColor(9, 9, 9, 255));
+    CHECK(!ApplySteps(bad, back, nullptr));
+}
+
 static void TestGradient() {
     const Color black = MakeColor(0, 0, 0, 255), white = MakeColor(255, 255, 255, 255);
     auto grey = [](const Image& im, int x, int y) { return static_cast<int>(Red(im.GetPixel(Point{x, y}))); };
@@ -2716,6 +2739,7 @@ int main() {
     TestCompositeCache();
     TestCurves();
     TestDetail();
+    TestBorder();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

@@ -18,7 +18,7 @@ constexpr Name kNames[] = {
     {StepKind::Invert, "invert", 0}, {StepKind::FlipH, "fliph", 0}, {StepKind::FlipV, "flipv", 0},
     {StepKind::Rotate, "rotate", 1}, {StepKind::ResizePercent, "resize", 1},
     {StepKind::Curves, "curves", kCurveInts},
-    {StepKind::Sharpen, "sharpen", 3}, {StepKind::NoiseReduce, "denoise", 2},
+    {StepKind::Sharpen, "sharpen", 3}, {StepKind::NoiseReduce, "denoise", 2}, {StepKind::Border, "border", 4},
 };
 
 const Name* Find(StepKind k) {
@@ -49,6 +49,12 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
         }
         case StepKind::Sharpen: SharpenPhoto(image, s.p[0], s.p[1], s.p[2]); return true;
         case StepKind::NoiseReduce: ReduceNoise(image, s.p[0], s.p[1]); return true;
+        case StepKind::Border:
+            if (s.p[0] < 0 || s.p[0] > 500) return false;
+            for (int k = 1; k <= 3; ++k)
+                if (s.p[k] < 0 || s.p[k] > 255) return false;
+            AddBorder(image, s.p[0], MakeColor(s.p[1], s.p[2], s.p[3], 255));
+            return true;
         case StepKind::Effect: return effect && effect(s.p[0], image);
         case StepKind::Invert: image.InvertColors(); return true;
         case StepKind::FlipH: image.HorizontalFlip(); return true;
@@ -128,6 +134,7 @@ std::wstring DescribeStep(const Step& s) {
         case StepKind::Effect: swprintf(t, 160, L"Effect %d", s.p[0]); return t;
         case StepKind::Curves: return L"Curves";
         case StepKind::Sharpen: swprintf(t, 160, L"Sharpen %d%%, radius %.1f, threshold %d", s.p[0], s.p[1] / 10.0, s.p[2]); return t;
+        case StepKind::Border: swprintf(t, 160, L"Border %d px", s.p[0]); return t;
         case StepKind::NoiseReduce: swprintf(t, 160, L"Reduce noise %d, keep detail %d", s.p[0], s.p[1]); return t;
         case StepKind::Invert: return L"Invert colours";
         case StepKind::FlipH: return L"Flip horizontal";

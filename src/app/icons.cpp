@@ -119,7 +119,7 @@ bool g_iconDisabled = false;
 struct GlyphIcon { const char* file; wchar_t glyph; };
 const GlyphIcon kGlyphIcons[] = {{"layers_glyph.png", 0xE81E}, {"history_glyph.png", 0xE81C},
                                {"hand_glyph.png", 0xE759},    // Windows' pan icon
-                               {"autofix_glyph.png", 0xE706}, {"levels_glyph.png", 0xE9D9}, {"hue_glyph.png", 0xE790}, {"curves_glyph.png", 0xE9D2}, {"sharpen_glyph.png", 0xE890}, {"denoise_glyph.png", 0xE9F9},
+                               {"autofix_glyph.png", 0xE706}, {"levels_glyph.png", 0xE9D9}, {"hue_glyph.png", 0xE790}, {"curves_glyph.png", 0xE9D2}, {"sharpen_glyph.png", 0xE890}, {"border_glyph.png", 0xE739}, {"denoise_glyph.png", 0xE9F9},
                                {"straighten_glyph.png", 0xE7AD}, {"page_glyph.png", 0xE7C3},
                                {"apply_glyph.png", 0xE73E}, {"cancel_glyph.png", 0xE711}};
 

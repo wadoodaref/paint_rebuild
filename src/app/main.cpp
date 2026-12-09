@@ -46,6 +46,7 @@
 #include "photo_dialog.h"
 #include "curves_dialog.h"
 #include "../core/detail.h"
+#include "../core/border.h"
 #include "../core/curves.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
@@ -2032,7 +2033,8 @@ CommandLayout BuildCommandLayout() {
             const int createLeft = x;
             addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
             addBtn(x + 84, top + 4, 76, 72, 495, L"Align", "ms_flip_h.png", false, true, g_layers.Multi());
-            x += 168;
+            addBtn(x + 164, top + 4, 76, 72, 496, L"Border", "border_glyph.png", false, false, !g_layers.Multi() && !g_layers.HasMask(0));
+            x += 248;
             L.groups.push_back({L"Create", createLeft, x});
             x += 6;
         }
@@ -3295,6 +3297,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 102: return L"Save (Ctrl+S)";
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
+        case 496: return L"Border: add a frame around the picture in colour 1";
         case 495: return L"Align the active layer: move its content to an edge or the centre of the picture";
         case 493: return L"Snap to guides, and to the grid when it is shown. Drag from a ruler to make a guide";
         case 494: return L"Remove every guide";
@@ -5866,6 +5869,23 @@ static void StartPageFix() {
 static bool DoPhotoCommand(WORD id) {
     if (id >= 440 && id <= 448) {
         SelectCropRatio(kCropRatios[id - 440].w, kCropRatios[id - 440].h);
+        return true;
+    }
+    if (id == 496) {
+        if (g_layers.Multi() || g_layers.HasMask(0)) return true;   // a frame on every layer is not offered
+        SettleBeforePhotoEdit();
+        if (g.tool) g.tool->OnCancel();
+        const pr::Color frame = g.foreground;
+        RunPhotoSliders(L"Border", {{L"Width (pixels)", 0, 200, 0, 1}}, OperationKind::Resize,
+                        [frame](const std::vector<int>& v) {
+                            const int width = v[0];
+                            return std::function<void(Image&)>([frame, width](Image& i) { pr::AddBorder(i, width, frame); });
+                        }, false,
+                        [frame](const std::vector<int>& v) {
+                            pr::Step s = MakeStep(pr::StepKind::Border, v[0]);
+                            s.p[1] = Red(frame); s.p[2] = Green(frame); s.p[3] = Blue(frame);
+                            return s;
+                        });
         return true;
     }
     if (id < 430 || (id > 439 && id != 449)) return false;

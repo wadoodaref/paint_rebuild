@@ -167,6 +167,8 @@ Curves: DONE 2026-12-09 (Image tab > Photo > Curves, `src/core/curves.*`, `src/a
 
 Sharpen and Reduce noise: DONE 2026-12-09 (Image tab > Detail, `src/core/detail.*`; unsharp mask with amount / radius / threshold; edge-keeping grain smoothing; both recordable).
 
+Border: DONE 2026-12-09 (Image tab > Create > Border; FastStone's Add border idea; `src/core/border.*`).
+
 Later, only if wanted: RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone
