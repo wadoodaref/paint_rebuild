@@ -9,6 +9,7 @@
 #include <string>
 
 #include "../core/retouch.h"
+#include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
 #include "../core/advanced_mode.h"
@@ -1767,6 +1768,79 @@ static void TestLayersA4() {
     std::filesystem::remove(dir / "pr_a4_plain.prproj");
 }
 
+static void TestViewScale() {
+    const int sw = 101, sh = 67, dw = 23, dh = 15;
+    std::vector<std::uint32_t> src(sw * sh, 0xFF204060u), full(dw * dh), part(dw * dh);
+    AverageDown(src.data(), sw, sh, full.data(), dw, dh, Rect{0, 0, dw, dh});
+    CHECK(std::all_of(full.begin(), full.end(), [](std::uint32_t p) { return p == 0xFF204060u; }));
+    part = full;
+    for (int y = 30; y < 41; ++y)
+        for (int x = 50; x < 58; ++x) src[y * sw + x] = 0xFFFFFFFFu;
+    // Redoing only the touched part gives the same view as redoing all of it.
+    AverageDown(src.data(), sw, sh, part.data(), dw, dh, ViewAreaFor(Rect{50, 30, 8, 11}, sw, sh, dw, dh));
+    AverageDown(src.data(), sw, sh, full.data(), dw, dh, Rect{0, 0, dw, dh});
+    CHECK(part == full);
+    CHECK(std::any_of(full.begin(), full.end(), [](std::uint32_t p) { return p != 0xFF204060u; }));
+}
+
+static void TestCompositeCache() {
+    // After painting, the cached composite must equal a fresh one, pixel for pixel.
+    const Size size{160, 120};
+    auto same = [](const Image& a, const Image& b) {
+        return a.width() == b.width() && a.height() == b.height() &&
+               std::equal(a.Bitmap(), a.Bitmap() + a.width() * a.height(), b.Bitmap());
+    };
+    LayerDoc doc;
+    std::unique_ptr<Image> live = Image::Create(size, MakeColor(180, 160, 130, 255));
+    doc.AddAdjustment(LayerAdjust::Warmer, live);
+    doc.Add(live);
+    LayerStyle style;
+    style.shadow = style.outline = style.glow = true;
+    style.size = 9;
+    doc.SetStyle(doc.Active(), style);
+    doc.Add(live);
+    doc.SetBlend(doc.Active(), LayerBlend::Multiply);
+    CHECK(doc.GroupWithBelow());
+    doc.SetGroupOpacity(doc.Group(doc.Active()), 60);
+    doc.Select(2, live);   // the layer with effects
+    CompositeCache cache;
+    CHECK(same(cache.Update(doc, *live), *doc.Composite(*live)));
+    CHECK(cache.TakeChanged().w == size.w);
+    auto dab = [&](int cx, int cy, Color c) {
+        for (int y = cy - 4; y <= cy + 4; ++y)
+            for (int x = cx - 4; x <= cx + 4; ++x) live->SetPixel(Point{x, y}, c);
+    };
+    bool all = true;
+    const int spots[][2] = {{30, 30}, {34, 33}, {120, 90}, {2, 2}, {158, 118}, {60, 40}};
+    for (const auto& p : spots) {
+        dab(p[0], p[1], MakeColor(200, 20, 40, 255));
+        all = all && same(cache.Update(doc, *live), *doc.Composite(*live));
+    }
+    CHECK(all);
+    const Rect area = cache.TakeChanged();
+    CHECK(area.w > 0 && area.h > 0);
+    dab(60, 40, MakeColor(0, 0, 0, 0));   // erasing shrinks the effects again
+    CHECK(same(cache.Update(doc, *live), *doc.Composite(*live)));
+    const Rect patch = cache.TakeChanged();
+    CHECK(patch.w < size.w / 2 && patch.h < size.h / 2);
+    cache.Update(doc, *live);
+    CHECK(cache.TakeChanged().w == 0);
+    doc.SetOpacity(doc.Active(), 40);     // a setting change redraws everything
+    CHECK(same(cache.Update(doc, *live), *doc.Composite(*live)));
+    CHECK(cache.TakeChanged().w == size.w);
+
+    // A large picture is composited in bands; the seams must not show.
+    LayerDoc big;
+    std::unique_ptr<Image> wide = Image::Create(Size{1200, 1000}, MakeColor(255, 255, 255, 255));
+    big.Add(wide);
+    for (int y = 100; y < 900; ++y)
+        for (int x = 500; x < 520; ++x) wide->SetPixel(Point{x, y}, MakeColor(10, 90, 200, 255));
+    big.SetStyle(1, style);
+    auto whole = Image::Create(wide->size(), MakeColor(0, 0, 0, 0));
+    big.CompositeInto(*whole, Point{0, 0}, *wide);
+    CHECK(same(*whole, *big.Composite(*wide)));
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2172,6 +2246,8 @@ int main() {
     TestSelectionMask();
     TestRetouch();
     TestLayersA4();
+    TestViewScale();
+    TestCompositeCache();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

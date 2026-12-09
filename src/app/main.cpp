@@ -34,6 +34,7 @@
 #include "../core/edit_recipe.h"
 #include "../core/photo.h"
 #include "../core/selection_mask.h"
+#include "../core/view_scale.h"
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "aa_draw.h"
@@ -215,20 +216,13 @@ bool DocDirty() { return g.stock.IsDirty() || g_layersDirty || g_floatDirty; }
 
 // What the canvas shows (and what flattened output writes): the composite when there are
 // several layers, otherwise the one image itself.
-static std::unique_ptr<pr::Image> g_composite;
-static std::uint64_t g_compositeSig = 0;
+static pr::CompositeCache g_composite;
 std::uint64_t DisplaySignature() {
     return g_layers.NeedsComposite() ? g_layers.Signature(*g.image) : g.image->revision();
 }
 const pr::Image* DisplayImage() {
     if (!g_layers.NeedsComposite()) return g.image.get();
-    const std::uint64_t sig = g_layers.Signature(*g.image);
-    if (!g_composite || g_compositeSig != sig || g_composite->size().w != g.image->width() ||
-        g_composite->size().h != g.image->height()) {
-        g_composite = g_layers.Composite(*g.image);
-        g_compositeSig = sig;
-    }
-    return g_composite.get();
+    return &g_composite.Update(g_layers, *g.image);
 }
 // An image for save / print / wallpaper / copy-merged: a private flattened copy.
 std::unique_ptr<pr::Image> FlattenedCopy() {
@@ -1239,49 +1233,131 @@ struct CanvasBitmapCache {
 };
 static CanvasBitmapCache g_canvasCache;
 
+// The canvas bitmap shrunk to the size on screen, used below 100% zoom. Rescaling a large
+// photo on every repaint is slow; this redoes only the part that changed.
+struct ScaledViewCache {
+    int w = 0, h = 0;
+    HBITMAP dib = nullptr;
+    void* bits = nullptr;
+    pr::Rect stale{0, 0, 0, 0};   // part of the canvas bitmap not yet shrunk
+};
+static ScaledViewCache g_scaledView;
+
+static void MarkScaledViewStale(const pr::Rect& area) {
+    pr::Rect& s = g_scaledView.stale;
+    if (area.w <= 0 || area.h <= 0) return;
+    if (s.w <= 0) { s = area; return; }
+    const int x0 = std::min(s.x, area.x), y0 = std::min(s.y, area.y);
+    const int x1 = std::max(s.x + s.w, area.x + area.w), y1 = std::max(s.y + s.h, area.y + area.h);
+    s = pr::Rect{x0, y0, x1 - x0, y1 - y0};
+}
+
+static HBITMAP ScaledView(HDC hdc, int dw, int dh) {
+    const int w = g_canvasCache.w, h = g_canvasCache.h;
+    if (!g_scaledView.dib || g_scaledView.w != dw || g_scaledView.h != dh) {
+        if (g_scaledView.dib) DeleteObject(g_scaledView.dib);
+        g_scaledView = ScaledViewCache{};
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = dw;
+        info.bmiHeader.biHeight = -dh;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        g_scaledView.dib = CreateDIBSection(hdc, &info, DIB_RGB_COLORS, &g_scaledView.bits, nullptr, 0);
+        if (!g_scaledView.dib) return nullptr;
+        g_scaledView.w = dw;
+        g_scaledView.h = dh;
+        g_scaledView.stale = pr::Rect{0, 0, w, h};
+    }
+    if (g_scaledView.stale.w > 0) {
+        GdiFlush();
+        pr::AverageDown(static_cast<const std::uint32_t*>(g_canvasCache.bits), w, h,
+                        static_cast<std::uint32_t*>(g_scaledView.bits), dw, dh,
+                        pr::ViewAreaFor(g_scaledView.stale, w, h, dw, dh));
+        g_scaledView.stale = pr::Rect{0, 0, 0, 0};
+    }
+    return g_scaledView.dib;
+}
+
 static void EnsureCanvasBitmap(HDC hdc) {
     if (!g.image) return;
     const pr::Image* img = DisplayImage();
     const std::uint64_t dsig = DisplaySignature();
-    if (g_canvasCache.image == img && g_canvasCache.sig == dsig && g_canvasCache.revision == img->revision() &&
-        g_canvasCache.w == img->width() && g_canvasCache.h == img->height() && g_canvasCache.dib)
-        return;
-    if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
-    g_canvasCache = CanvasBitmapCache{};
+    const bool same = g_canvasCache.image == img && g_canvasCache.w == img->width() &&
+                      g_canvasCache.h == img->height() && g_canvasCache.dib;
+    if (same && g_canvasCache.sig == dsig && g_canvasCache.revision == img->revision()) return;
+    const bool hasAlpha = img->HasTransparentPixels();
+    // With several layers the composite says which part it rewrote; otherwise all of it.
+    pr::Rect area{0, 0, img->width(), img->height()};
+    const pr::Rect changed = g_composite.TakeChanged();
+    const bool keep = same && g_canvasCache.hasAlpha == hasAlpha;
+    if (keep && g_layers.NeedsComposite()) area = changed;
+    // One opaque layer: the bitmap holds the same bytes, so compare to find what was painted.
+    if (keep && !g_layers.NeedsComposite() && !hasAlpha) {
+        const auto* held = static_cast<const std::uint32_t*>(g_canvasCache.bits);
+        const std::uint32_t* now = img->Bitmap();
+        const int w = img->width();
+        int x0 = w, x1 = -1, y0 = -1, y1 = -1;
+        GdiFlush();
+        for (int y = 0; y < img->height(); ++y) {
+            const std::uint32_t* a = now + static_cast<std::size_t>(y) * w;
+            const std::uint32_t* b = held + static_cast<std::size_t>(y) * w;
+            if (std::memcmp(a, b, static_cast<std::size_t>(w) * 4u) == 0) continue;
+            int first = 0, last = w - 1;
+            while (a[first] == b[first]) ++first;
+            while (a[last] == b[last]) --last;
+            x0 = std::min(x0, first);
+            x1 = std::max(x1, last);
+            if (y0 < 0) y0 = y;
+            y1 = y;
+        }
+        area = y0 < 0 ? pr::Rect{0, 0, 0, 0} : pr::Rect{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+    }
+
+    if (!g_canvasCache.dib || g_canvasCache.w != img->width() || g_canvasCache.h != img->height()) {
+        if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
+        g_canvasCache = CanvasBitmapCache{};
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = img->width();
+        info.bmiHeader.biHeight = -img->height();
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        HDC mem = CreateCompatibleDC(hdc);
+        g_canvasCache.dib = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &g_canvasCache.bits,
+                                             nullptr, 0);
+        DeleteDC(mem);
+        area = pr::Rect{0, 0, img->width(), img->height()};
+    }
     g_canvasCache.image = img;
     g_canvasCache.revision = img->revision();
     g_canvasCache.sig = dsig;
     g_canvasCache.w = img->width();
     g_canvasCache.h = img->height();
-    g_canvasCache.hasAlpha = img->HasTransparentPixels();
+    g_canvasCache.hasAlpha = hasAlpha;
+    if (!g_canvasCache.dib || !g_canvasCache.bits || area.w <= 0 || area.h <= 0) return;
+    MarkScaledViewStale(area);
 
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = img->width();
-    info.bmiHeader.biHeight = -img->height();
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    HDC mem = CreateCompatibleDC(hdc);
-    g_canvasCache.dib = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &g_canvasCache.bits,
-                                         nullptr, 0);
-    DeleteDC(mem);
-    if (!g_canvasCache.dib || !g_canvasCache.bits) return;
-
-    const std::size_t count = static_cast<std::size_t>(img->width()) * img->height() * 4u;
-    if (!g_canvasCache.hasAlpha) {
-        // Opaque image: one bulk copy, no per-pixel premultiply.
-        std::memcpy(g_canvasCache.bits, img->Bitmap(), count);
-        return;
-    }
-    const std::uint8_t* src = reinterpret_cast<const std::uint8_t*>(img->Bitmap());
-    std::uint8_t* dst = static_cast<std::uint8_t*>(g_canvasCache.bits);
-    for (std::size_t i = 0; i < count; i += 4) {
-        const std::uint8_t a = src[i + 3];
-        dst[i] = static_cast<std::uint8_t>((src[i] * a + 127) / 255);
-        dst[i + 1] = static_cast<std::uint8_t>((src[i + 1] * a + 127) / 255);
-        dst[i + 2] = static_cast<std::uint8_t>((src[i + 2] * a + 127) / 255);
-        dst[i + 3] = a;
+    GdiFlush();   // GDI may still be reading the bitmap from the last repaint
+    for (int y = area.y; y < area.y + area.h; ++y) {
+        const std::size_t at = (static_cast<std::size_t>(y) * img->width() + area.x) * 4u;
+        const std::uint8_t* src = reinterpret_cast<const std::uint8_t*>(img->Bitmap()) + at;
+        std::uint8_t* dst = static_cast<std::uint8_t*>(g_canvasCache.bits) + at;
+        const std::size_t count = static_cast<std::size_t>(area.w) * 4u;
+        if (!hasAlpha) {
+            // Opaque image: bulk copy, no per-pixel premultiply.
+            std::memcpy(dst, src, count);
+            continue;
+        }
+        for (std::size_t i = 0; i < count; i += 4) {
+            const std::uint8_t a = src[i + 3];
+            dst[i] = static_cast<std::uint8_t>((src[i] * a + 127) / 255);
+            dst[i + 1] = static_cast<std::uint8_t>((src[i + 1] * a + 127) / 255);
+            dst[i + 2] = static_cast<std::uint8_t>((src[i + 2] * a + 127) / 255);
+            dst[i + 3] = a;
+        }
     }
 }
 
@@ -1319,11 +1395,14 @@ void DrawCanvas(HDC hdc, const RECT& canvas) {
     }
 
     if (g_canvasCache.dib) {
+        const HBITMAP shrunk = dw > 0 && dh > 0 && dw < w && dh < h ? ScaledView(hdc, dw, dh) : nullptr;
         HDC mem = CreateCompatibleDC(hdc);
-        HGDIOBJ old = SelectObject(mem, g_canvasCache.dib);
+        HGDIOBJ old = SelectObject(mem, shrunk ? shrunk : g_canvasCache.dib);
         if (g_canvasCache.hasAlpha) {
             BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-            AlphaBlend(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, w, h, bf);
+            AlphaBlend(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, shrunk ? dw : w, shrunk ? dh : h, bf);
+        } else if (shrunk) {
+            BitBlt(hdc, canvas.left, canvas.top, dw, dh, mem, 0, 0, SRCCOPY);
         } else if (g.zoom == 1) {
             BitBlt(hdc, canvas.left, canvas.top, w, h, mem, 0, 0, SRCCOPY);
         } else {
@@ -3624,7 +3703,7 @@ static void StashActive(DocSlot& s) {
     g.folderIndex = -1;
     s.ll = std::move(g_ll);
     g_ll = LosslessCtx{};
-    g_composite.reset();
+    g_composite = pr::CompositeCache{};
 }
 
 static void ActivateFromSlot(DocSlot& s) {
@@ -3644,7 +3723,7 @@ static void ActivateFromSlot(DocSlot& s) {
     g.folderIndex = s.folderIndex;
     g_ll = std::move(s.ll);
     s.ll = LosslessCtx{};
-    g_composite.reset();
+    g_composite = pr::CompositeCache{};
     g.cursorX = g.cursorY = -1;
     g.drawing = false;
     RebuildTool();
@@ -4846,7 +4925,7 @@ static bool RestoreRecovery(const RecoveryEntry& entry) {
     g.folderIndex = -1;
     g_scrollX = g_scrollY = 0;
     g.zoom = 1;
-    g_composite.reset();
+    g_composite = pr::CompositeCache{};
     RebuildTool();
     UpdateThumbnailImage(g.image.get());
     UpdatePrintPreviewImage(g.image.get());
@@ -7361,6 +7440,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             StopPrefetch();
             if (g_canvasCache.dib) DeleteObject(g_canvasCache.dib);
             g_canvasCache.dib = nullptr;
+            if (g_scaledView.dib) DeleteObject(g_scaledView.dib);
+            g_scaledView.dib = nullptr;
             if (g_hwndTip) DestroyWindow(g_hwndTip);
             PostQuitMessage(0);
             return 0;

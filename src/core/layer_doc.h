@@ -151,6 +151,13 @@ public:
     // Pixels of layer i (the live image for the active one, unless its mask is being painted).
     const Image& LayerImage(int i, const Image& live) const;
     std::unique_ptr<Image> Composite(const Image& live) const;   // visible layers, bottom to top
+    // The part of the composite that `tile` covers when its top left corner is at `at`.
+    // `tile` must start see-through.
+    void CompositeInto(Image& tile, const Point& at, const Image& live) const;
+    // How far a change to the live image can show beyond the changed pixels (layer effects).
+    int LiveReach() const;
+    // Like Signature, but a change of pixels in the live image alone does not alter it.
+    std::uint64_t SettingsSignature(const Image& live) const;
     std::uint64_t Signature(const Image& live) const;            // changes whenever Composite would
     // Runs `fn` on every inactive layer (geometry operations that must hit all layers).
     void ForEachInactive(const std::function<void(Image&)>& fn);
@@ -171,7 +178,7 @@ private:
     };
     void Park(std::unique_ptr<Image>& live);       // live goes back into the active slot
     void Take(std::unique_ptr<Image>& live);       // the active slot becomes live
-    void Render(Image& out, int i, const Image& live) const;
+    void Render(Image& tile, const Point& at, int i, const Image& live) const;
     void PruneGroups();
     std::vector<Slot> slots_;
     std::vector<LayerGroup> groups_;
@@ -180,6 +187,23 @@ private:
     int active_ = 0;
     std::uint64_t epoch_ = 0;         // bumped on visibility/structure changes
     int nextNumber_ = 2;
+};
+
+// Keeps the composite between redraws and recomputes only what was painted since the last
+// call, so drawing on a large picture does not rebuild every pixel of every layer.
+class CompositeCache {
+public:
+    const Image& Update(const LayerDoc& layers, const Image& live);
+    // Area rewritten since the last TakeChanged (zero width: nothing).
+    Rect TakeChanged();
+
+private:
+    void Mark(const Rect& area);
+    std::unique_ptr<Image> out_;
+    std::vector<std::uint32_t> seen_;   // live pixels as last composited
+    std::uint64_t settings_ = 0;
+    std::uint64_t revision_ = 0;
+    Rect changed_{0, 0, 0, 0};
 };
 
 }  // namespace pr

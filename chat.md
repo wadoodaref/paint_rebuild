@@ -2659,3 +2659,12 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC build; pr_selftest 706 / 0 FAIL. In the running app (posted messages, synthetic picture): shadow, outline, mask from selection, mask painting, adjustment layer and its mask, group with 50% opacity, blend list value, flip with masks, save as project and reopen (sampled canvas identical), layer list follows, Easy mode ignores the new commands, Options menu opens.
 - Not verified: a real mouse; the sub-menus opened by hand (commands were sent directly); Glow in the app (self-test only); a real photo.
 - Open: redraw on a 12 MP picture takes about 0.25-0.6 s with two plain layers and 1.6-2.3 s with all effects on a large shape (measured on a fully loaded CPU).
+
+## Session 203 – 2026-12-09 – Faster painting on large pictures
+- Request: "Yes, fix it first" (large-photo slowness before A5).
+- Causes: every mouse move recomposited all layers over the whole picture, rebuilt the canvas bitmap, and below 100% zoom rescaled the whole picture.
+- Fix: `CompositeCache` recomposites only the painted area (widened for layer effects); full composites run in bands on several cores; the canvas bitmap is kept and patched; a shrunk copy for zoom below 100% is patched the same way (`src/core/view_scale.*`, replaces HALFTONE stretching).
+- Measured on this PC with other builds running (CPU 60-100%), 4000x3000 picture at 21.6%, ms per mouse move, previous build -> new: one layer 246-317 -> 101-215; two layers 438-2413 -> 101-201; all effects 512-1976 -> 113-246; adjustment layer mask 3915-5753 -> 88-286. A 600x400 picture measured 34-130, so most of what is left is not picture size.
+- Verification: MSVC build; pr_selftest 720 / 0 FAIL (cached composite equals a fresh one pixel for pixel, with effects, group, blend, adjustment; banded equals single pass). In the app, canvas after painting equals a forced full redraw (242222 samples, 0 differ).
+- Not verified: real mouse; timing on an idle PC.
+- Still slow: changing a layer setting (opacity slider drag, effects on/off) redraws the whole picture.

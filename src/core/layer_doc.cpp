@@ -1,6 +1,8 @@
 #include "layer_doc.h"
 
 #include <algorithm>
+#include <cstring>
+#include <thread>
 
 #include "photo.h"
 
@@ -129,29 +131,40 @@ std::uint32_t ScaleAlpha(std::uint32_t pixel, int coverage) {
     return (pixel & 0x00FFFFFFu) | (a << 24);
 }
 
-// Paints `color` over the box of `out` at (left, top) wherever `shape` is set.
-void PaintShape(Image& out, const Mask8& shape, int left, int top, int width, std::uint32_t color,
-                int strength) {
-    std::uint32_t* d = out.Bitmap();
-    for (size_t k = 0; k < shape.size(); ++k) {
-        if (!shape[k]) continue;
-        const size_t at = (top + k / width) * out.width() + left + k % width;
-        d[at] = BlendLayerPixel(d[at], ScaleAlpha(color, shape[k]), LayerBlend::Normal, strength);
+// Paints `color` over `tile` (whose corner is `at` in the picture) wherever `shape`, placed at
+// (left, top) in the picture, is set.
+void PaintShape(Image& tile, const Point& at, const Mask8& shape, int left, int top, int width,
+                std::uint32_t color, int strength) {
+    const int height = static_cast<int>(shape.size()) / width;
+    const int x0 = std::max(left, at.x), x1 = std::min(left + width, at.x + tile.width());
+    const int y0 = std::max(top, at.y), y1 = std::min(top + height, at.y + tile.height());
+    std::uint32_t* d = tile.Bitmap();
+    for (int y = y0; y < y1; ++y) {
+        const std::uint8_t* row = shape.data() + static_cast<size_t>(y - top) * width;
+        std::uint32_t* out = d + static_cast<size_t>(y - at.y) * tile.width();
+        for (int x = x0; x < x1; ++x)
+            if (row[x - left])
+                out[x - at.x] = BlendLayerPixel(out[x - at.x], ScaleAlpha(color, row[x - left]),
+                                                LayerBlend::Normal, strength);
     }
 }
 
-// Shadow, glow and outline of the pixels `s` (limited by mask `m`). Only the box the effects
-// can reach is worked on, so a small drawing on a large canvas stays quick.
-void DrawStyle(Image& out, const std::uint32_t* s, const std::uint32_t* m, const LayerStyle& style,
-               int opacity) {
-    const int w = out.width(), h = out.height();
+int StyleReach(const LayerStyle& style) { return style.Any() ? 2 * style.size + 2 : 0; }
+
+// Shadow, glow and outline of the pixels `s` (limited by mask `m`) of a `w` x `h` picture, as
+// far as they fall on `tile`. Only the box the effects can reach is worked on.
+void DrawStyle(Image& tile, const Point& at, const std::uint32_t* s, const std::uint32_t* m, int w,
+               int h, const LayerStyle& style, int opacity) {
     const auto alphaAt = [&](int x, int y) {
         const size_t k = static_cast<size_t>(y) * w + x;
         return static_cast<std::uint8_t>(ScaleAlpha(s[k], m ? MaskCoverage(m[k]) : 255) >> 24);
     };
+    const int margin = StyleReach(style);
+    const int left = std::max(0, at.x - margin), right = std::min(w, at.x + tile.width() + margin);
+    const int top = std::max(0, at.y - margin), bottom = std::min(h, at.y + tile.height() + margin);
     int x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x)
             if ((s[static_cast<size_t>(y) * w + x] >> 24) && alphaAt(x, y)) {
                 x0 = std::min(x0, x);
                 x1 = std::max(x1, x);
@@ -159,11 +172,10 @@ void DrawStyle(Image& out, const std::uint32_t* s, const std::uint32_t* m, const
                 y1 = std::max(y1, y);
             }
     if (x1 < 0) return;
-    const int margin = 2 * style.size + 2;
-    x0 = std::max(0, x0 - margin);
-    y0 = std::max(0, y0 - margin);
-    x1 = std::min(w - 1, x1 + margin);
-    y1 = std::min(h - 1, y1 + margin);
+    x0 = std::max(left, x0 - margin);
+    y0 = std::max(top, y0 - margin);
+    x1 = std::min(right - 1, x1 + margin);
+    y1 = std::min(bottom - 1, y1 + margin);
     const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
     Mask8 shape(static_cast<size_t>(bw) * bh);
     for (int y = 0; y < bh; ++y)
@@ -175,14 +187,14 @@ void DrawStyle(Image& out, const std::uint32_t* s, const std::uint32_t* m, const
         for (int y = off; y < bh; ++y)
             for (int x = off; x < bw; ++x)
                 moved[static_cast<size_t>(y) * bw + x] = shape[static_cast<size_t>(y - off) * bw + x - off];
-        PaintShape(out, FeatherMask(moved, bw, bh, std::max(1, style.size / 2)), x0, y0, bw, 0xFF000000u,
-                   opacity * 55 / 100);
+        PaintShape(tile, at, FeatherMask(moved, bw, bh, std::max(1, style.size / 2)), x0, y0, bw,
+                   0xFF000000u, opacity * 55 / 100);
     }
     if (style.glow)
-        PaintShape(out, FeatherMask(GrowMask(shape, bw, bh, style.size), bw, bh, style.size), x0, y0, bw,
-                   style.glowColor, opacity);
+        PaintShape(tile, at, FeatherMask(GrowMask(shape, bw, bh, style.size), bw, bh, style.size), x0,
+                   y0, bw, style.glowColor, opacity);
     if (style.outline)
-        PaintShape(out, GrowMask(shape, bw, bh, std::max(1, style.size / 2)), x0, y0, bw,
+        PaintShape(tile, at, GrowMask(shape, bw, bh, std::max(1, style.size / 2)), x0, y0, bw,
                    style.outlineColor, opacity);
 }
 }  // namespace
@@ -350,7 +362,7 @@ bool LayerDoc::MergeDown(std::unique_ptr<Image>& live) {
     if (slots_[static_cast<size_t>(active_)].visible) {
         const int top = active_;
         active_ = -1;
-        Render(*under.img, top, *under.img);
+        Render(*under.img, Point{0, 0}, top, *under.img);
         active_ = top;
     }
     under.img->RefreshTransparency();
@@ -521,22 +533,26 @@ const Image& LayerDoc::LayerImage(int i, const Image& live) const {
     return i == active_ && !editingMask_ ? live : *slots_[static_cast<size_t>(i)].img;
 }
 
-void LayerDoc::Render(Image& out, int i, const Image& live) const {
+void LayerDoc::Render(Image& tile, const Point& at, int i, const Image& live) const {
     const Slot& slot = slots_[static_cast<size_t>(i)];
+    const int w = live.width(), h = live.height();
     const Image* mask = MaskImage(i, live);
-    if (mask && (mask->width() != out.width() || mask->height() != out.height())) mask = nullptr;
-    std::uint32_t* d = out.Bitmap();
-    const int w = out.width(), h = out.height();
-    const size_t n = static_cast<size_t>(w) * h;
+    if (mask && (mask->width() != w || mask->height() != h)) mask = nullptr;
     const std::uint32_t* m = mask ? mask->Bitmap() : nullptr;
+    std::uint32_t* d = tile.Bitmap();
+    const int tw = tile.width(), th = tile.height();
 
     if (slot.adjust != LayerAdjust::None) {
-        Image changed(out);
+        Image changed(tile);
         ApplyLayerAdjust(changed, slot.adjust);
         const std::uint32_t* c = changed.Bitmap();
-        for (size_t k = 0; k < n; ++k) {
-            const int coverage = (m ? MaskCoverage(m[k]) : 255) * slot.opacity / 100;
-            if (coverage) d[k] = MixByCoverage(Color{d[k]}, Color{c[k]}, coverage).argb;
+        for (int y = 0; y < th; ++y) {
+            const size_t row = static_cast<size_t>(y) * tw;
+            const size_t from = static_cast<size_t>(at.y + y) * w + at.x;
+            for (int x = 0; x < tw; ++x) {
+                const int coverage = (m ? MaskCoverage(m[from + x]) : 255) * slot.opacity / 100;
+                if (coverage) d[row + x] = MixByCoverage(Color{d[row + x]}, Color{c[row + x]}, coverage).argb;
+            }
         }
         return;
     }
@@ -544,16 +560,19 @@ void LayerDoc::Render(Image& out, int i, const Image& live) const {
     const Image& src = LayerImage(i, live);
     if (src.width() != w || src.height() != h) return;
     const std::uint32_t* s = src.Bitmap();
-    const LayerStyle& style = slot.style;
-    if (style.Any()) DrawStyle(out, s, m, style, slot.opacity);
-    for (size_t k = 0; k < n; ++k)
-        d[k] = BlendLayerPixel(d[k], m ? ScaleAlpha(s[k], MaskCoverage(m[k])) : s[k], slot.blend,
-                               slot.opacity);
+    if (slot.style.Any()) DrawStyle(tile, at, s, m, w, h, slot.style, slot.opacity);
+    for (int y = 0; y < th; ++y) {
+        const size_t row = static_cast<size_t>(y) * tw;
+        const size_t from = static_cast<size_t>(at.y + y) * w + at.x;
+        for (int x = 0; x < tw; ++x)
+            d[row + x] = BlendLayerPixel(
+                d[row + x], m ? ScaleAlpha(s[from + x], MaskCoverage(m[from + x])) : s[from + x],
+                slot.blend, slot.opacity);
+    }
 }
 
-std::unique_ptr<Image> LayerDoc::Composite(const Image& live) const {
-    auto out = Image::Create(live.size(), MakeColor(0, 0, 0, 0));
-    const size_t n = static_cast<size_t>(live.width()) * live.height();
+void LayerDoc::CompositeInto(Image& tile, const Point& at, const Image& live) const {
+    const size_t n = static_cast<size_t>(tile.width()) * tile.height();
     for (int i = 0; i < Count();) {
         const int id = slots_[static_cast<size_t>(i)].group;
         int end = i + 1;
@@ -561,20 +580,134 @@ std::unique_ptr<Image> LayerDoc::Composite(const Image& live) const {
         const LayerGroup* group = id != 0 ? FindGroup(id) : nullptr;
         if (!group || (group->visible && group->opacity == 100)) {
             for (int k = i; k < end; ++k)
-                if (slots_[static_cast<size_t>(k)].visible) Render(*out, k, live);
+                if (slots_[static_cast<size_t>(k)].visible) Render(tile, at, k, live);
         } else if (group->visible && group->opacity > 0) {
-            Image with(*out);
+            Image with(tile);
             for (int k = i; k < end; ++k)
-                if (slots_[static_cast<size_t>(k)].visible) Render(with, k, live);
-            std::uint32_t* d = out->Bitmap();
+                if (slots_[static_cast<size_t>(k)].visible) Render(with, at, k, live);
+            std::uint32_t* d = tile.Bitmap();
             const std::uint32_t* s = with.Bitmap();
             const int coverage = group->opacity * 255 / 100;
             for (size_t k = 0; k < n; ++k) d[k] = MixByCoverage(Color{d[k]}, Color{s[k]}, coverage).argb;
         }
         i = end;
     }
+}
+
+std::unique_ptr<Image> LayerDoc::Composite(const Image& live) const {
+    auto out = Image::Create(live.size(), MakeColor(0, 0, 0, 0));
+    const int w = live.width(), h = live.height();
+    // A large picture is split into bands that are composited side by side.
+    const int cores = static_cast<int>(std::thread::hardware_concurrency());
+    const int bands = static_cast<long long>(w) * h < 1000000 ? 1 : std::max(1, std::min(8, cores));
+    if (bands == 1) {
+        CompositeInto(*out, Point{0, 0}, live);
+    } else {
+        const auto band = [&](int i) {
+            const int top = static_cast<int>(static_cast<long long>(h) * i / bands);
+            const int bottom = static_cast<int>(static_cast<long long>(h) * (i + 1) / bands);
+            auto tile = Image::Create(Size{w, bottom - top}, MakeColor(0, 0, 0, 0));
+            CompositeInto(*tile, Point{0, top}, live);
+            std::memcpy(out->Bitmap() + static_cast<size_t>(top) * w, tile->Bitmap(),
+                        static_cast<size_t>(w) * (bottom - top) * sizeof(std::uint32_t));
+        };
+        std::vector<std::thread> workers;
+        for (int i = 1; i < bands; ++i) workers.emplace_back(band, i);
+        band(0);
+        for (std::thread& t : workers) t.join();
+    }
     out->RefreshTransparency();
     return out;
+}
+
+int LayerDoc::LiveReach() const { return StyleReach(slots_[static_cast<size_t>(active_)].style); }
+
+std::uint64_t LayerDoc::SettingsSignature(const Image& live) const {
+    std::uint64_t h = 1469598103934665603ull;
+    auto mix = [&](std::uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+    mix(epoch_);
+    mix(static_cast<std::uint64_t>(active_));
+    auto mixImage = [&](const Image& im) {
+        mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&im)));
+        if (&im != &live) mix(im.revision());
+    };
+    for (int i = 0; i < Count(); ++i) {
+        mixImage(LayerImage(i, live));
+        if (const Image* m = MaskImage(i, live)) mixImage(*m);
+    }
+    return h;
+}
+
+void CompositeCache::Mark(const Rect& area) {
+    if (changed_.w <= 0) {
+        changed_ = area;
+        return;
+    }
+    const int x0 = std::min(changed_.x, area.x), y0 = std::min(changed_.y, area.y);
+    const int x1 = std::max(changed_.x + changed_.w, area.x + area.w);
+    const int y1 = std::max(changed_.y + changed_.h, area.y + area.h);
+    changed_ = Rect{x0, y0, x1 - x0, y1 - y0};
+}
+
+Rect CompositeCache::TakeChanged() {
+    const Rect area = changed_;
+    changed_ = Rect{0, 0, 0, 0};
+    return area;
+}
+
+const Image& CompositeCache::Update(const LayerDoc& layers, const Image& live) {
+    const int w = live.width(), h = live.height();
+    const std::uint64_t settings = layers.SettingsSignature(live);
+    const std::uint32_t* now = live.Bitmap();
+    if (!out_ || settings != settings_ || out_->width() != w || out_->height() != h) {
+        out_ = layers.Composite(live);
+        seen_.assign(now, now + static_cast<size_t>(w) * h);
+        settings_ = settings;
+        revision_ = live.revision();
+        changed_ = Rect{0, 0, w, h};
+        return *out_;
+    }
+    if (live.revision() == revision_) return *out_;
+    revision_ = live.revision();
+
+    // The box of pixels that differ from what was composited last time.
+    const size_t bytes = static_cast<size_t>(w) * sizeof(std::uint32_t);
+    int x0 = w, x1 = -1, y0 = -1, y1 = -1;
+    for (int y = 0; y < h; ++y) {
+        const std::uint32_t* a = now + static_cast<size_t>(y) * w;
+        std::uint32_t* b = seen_.data() + static_cast<size_t>(y) * w;
+        if (std::memcmp(a, b, bytes) == 0) continue;
+        int first = 0, last = w - 1;
+        while (a[first] == b[first]) ++first;
+        while (a[last] == b[last]) --last;
+        x0 = std::min(x0, first);
+        x1 = std::max(x1, last);
+        if (y0 < 0) y0 = y;
+        y1 = y;
+        std::memcpy(b, a, bytes);
+    }
+    if (y0 < 0) return *out_;
+    const int reach = layers.LiveReach();
+    x0 = std::max(0, x0 - reach);
+    y0 = std::max(0, y0 - reach);
+    x1 = std::min(w - 1, x1 + reach);
+    y1 = std::min(h - 1, y1 + reach);
+    const Rect area{x0, y0, x1 - x0 + 1, y1 - y0 + 1};
+    auto tile = Image::Create(Size{area.w, area.h}, MakeColor(0, 0, 0, 0));
+    layers.CompositeInto(*tile, Point{area.x, area.y}, live);
+    for (int y = 0; y < area.h; ++y)
+        std::memcpy(out_->Bitmap() + static_cast<size_t>(area.y + y) * w + area.x,
+                    tile->Bitmap() + static_cast<size_t>(y) * area.w,
+                    static_cast<size_t>(area.w) * sizeof(std::uint32_t));
+    if (!out_->HasTransparentPixels()) {   // SetPixel records that the picture now has holes
+        for (int k = 0; k < area.w * area.h; ++k)
+            if ((tile->Bitmap()[k] >> 24) != 255) {
+                out_->SetPixel(Point{area.x + k % area.w, area.y + k / area.w}, Color{tile->Bitmap()[k]});
+                break;
+            }
+    }
+    Mark(area);
+    return *out_;
 }
 
 std::uint64_t LayerDoc::Signature(const Image& live) const {

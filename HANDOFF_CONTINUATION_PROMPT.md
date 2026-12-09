@@ -9,11 +9,11 @@ push).
 
 ## Current state (2026-12-09 — Advanced mode A4)
 
-- `main` is the only branch in use. Self-test: 706 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
+- `main` is the only branch in use. Self-test: 720 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
 - Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
   the next stage. Retouch is untried on a real photo.
-- Open: the composite is rebuilt on every stroke move; on a 12 MP picture that is noticeably slow, more so
-  with layer effects.
+- Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
+  (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
 - Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;
   Windows share sheet never opened in a test; on the Text tab the Advanced tool-palette icons draw larger than their boxes.
 - Older sections below are history.
