@@ -165,6 +165,8 @@ Easy-to-use rules for every stage:
 
 Curves: DONE 2026-12-09 (Image tab > Photo > Curves, `src/core/curves.*`, `src/app/curves_dialog.*`; drag a line, per-colour curves, quick fixes, Show original, Reset; recorded as a step).
 
+Sharpen and Reduce noise: DONE 2026-12-09 (Image tab > Detail, `src/core/detail.*`; unsharp mask with amount / radius / threshold; edge-keeping grain smoothing; both recordable).
+
 Later, only if wanted: RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone

@@ -10,6 +10,7 @@
 
 #include "../core/retouch.h"
 #include "../core/curves.h"
+#include "../core/detail.h"
 #include "../core/steps.h"
 #include "../core/gradient.h"
 #include "../core/guides.h"
@@ -1946,6 +1947,62 @@ static void TestCurves() {
     CHECK(std::equal(a.Bitmap(), a.Bitmap() + 64, b.Bitmap()));
 }
 
+static void TestDetail() {
+    // A flat picture stays flat under both tools.
+    Image flat(Size{40, 30}, MakeColor(90, 120, 150, 255));
+    Image a(flat);
+    SharpenPhoto(a, 200, 15, 0);
+    CHECK(std::equal(a.Bitmap(), a.Bitmap() + 1200, flat.Bitmap()));
+    ReduceNoise(a, 80, 20);
+    CHECK(std::equal(a.Bitmap(), a.Bitmap() + 1200, flat.Bitmap()));
+    // Sharpening steepens an edge: the dark side gets darker, the light side lighter, alpha kept.
+    Image edge(Size{40, 10}, MakeColor(100, 100, 100, 200));
+    for (int y = 0; y < 10; ++y)
+        for (int x = 20; x < 40; ++x) edge.SetPixel(Point{x, y}, MakeColor(160, 160, 160, 200));
+    Image sharp(edge);
+    SharpenPhoto(sharp, 150, 15, 0);
+    CHECK(Red(sharp.GetPixel(Point{19, 5})) < 100 && Red(sharp.GetPixel(Point{20, 5})) > 160);
+    CHECK(Red(sharp.GetPixel(Point{2, 5})) == 100 && Alpha(sharp.GetPixel(Point{19, 5})) == 200);
+    // A threshold above the edge's height leaves it alone; amount 0 does nothing.
+    Image held(edge);
+    SharpenPhoto(held, 150, 15, 50);
+    SharpenPhoto(held, 0, 15, 0);
+    CHECK(Red(held.GetPixel(Point{19, 5})) >= 100);
+    // Noise: random grain on grey loses most of its spread; a strong black/white edge survives.
+    Image grain(Size{64, 64}, MakeColor(128, 128, 128, 255));
+    unsigned seed = 12345;
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            seed = seed * 1664525u + 1013904223u;
+            const int g = 128 + static_cast<int>((seed >> 24) % 21) - 10;
+            grain.SetPixel(Point{x, y}, MakeColor(g, g, g, 255));
+        }
+    auto spread = [](const Image& im) {
+        int lo = 255, hi = 0;
+        for (int y = 8; y < 56; ++y)
+            for (int x = 8; x < 56; ++x) { const int r = Red(im.GetPixel(Point{x, y})); lo = std::min(lo, r); hi = std::max(hi, r); }
+        return hi - lo;
+    };
+    Image clean(grain);
+    ReduceNoise(clean, 60, 30);
+    CHECK(spread(clean) < spread(grain) / 2);
+    Image bw(Size{40, 10}, MakeColor(0, 0, 0, 255));
+    for (int y = 0; y < 10; ++y)
+        for (int x = 20; x < 40; ++x) bw.SetPixel(Point{x, y}, MakeColor(255, 255, 255, 255));
+    ReduceNoise(bw, 100, 100);
+    CHECK(Red(bw.GetPixel(Point{19, 5})) < 40 && Red(bw.GetPixel(Point{20, 5})) > 215);
+    // Recorded steps replay the same maths.
+    Step st;
+    st.kind = StepKind::Sharpen;
+    st.p[0] = 120; st.p[1] = 20; st.p[2] = 2;
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1 && back[0].kind == StepKind::Sharpen);
+    Image r1(edge), r2(edge);
+    CHECK(ApplySteps(r1, back, nullptr));
+    SharpenPhoto(r2, 120, 20, 2);
+    CHECK(std::equal(r1.Bitmap(), r1.Bitmap() + 400, r2.Bitmap()));
+}
+
 static void TestGradient() {
     const Color black = MakeColor(0, 0, 0, 255), white = MakeColor(255, 255, 255, 255);
     auto grey = [](const Image& im, int x, int y) { return static_cast<int>(Red(im.GetPixel(Point{x, y}))); };
@@ -2658,6 +2715,7 @@ int main() {
     TestViewScale();
     TestCompositeCache();
     TestCurves();
+    TestDetail();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

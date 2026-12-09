@@ -45,6 +45,7 @@
 #include "../core/zoom.h"
 #include "photo_dialog.h"
 #include "curves_dialog.h"
+#include "../core/detail.h"
 #include "../core/curves.h"
 #include "aa_draw.h"
 #include "../core/feature_registry.h"
@@ -2017,6 +2018,12 @@ CommandLayout BuildCommandLayout() {
             x += 430;
             L.groups.push_back({L"Photo", photoLeft, x});
             x += 6;
+            const int detailLeft = x;
+            addBtn(x + 4, top + 4, 124, 34, 439, L"Sharpen", "sharpen_glyph.png");
+            addBtn(x + 4, top + 42, 124, 34, 449, L"Reduce noise", "denoise_glyph.png");
+            x += 136;
+            L.groups.push_back({L"Detail", detailLeft, x});
+            x += 6;
             const int retouchLeft = x;
             addBtn(x + 4, top + 4, 76, 72, 479, L"Retouch", "brush.png", pr::RetouchTool::Handles(g.toolKind), true);
             x += 84;
@@ -3295,6 +3302,8 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 487: return L"Gradient fill: drag from where it starts (colour 1) to where it ends (colour 2)";
         case 430: return L"Auto fix: better contrast and colour in one click";
         case 431: return L"Levels: set black, midtones and white";
+        case 439: return L"Sharpen: make edges and fine detail crisper";
+        case 449: return L"Reduce noise: smooth grain in photos but keep edges";
         case 438: return L"Curves: drag a line to lighten, darken or add contrast, with ready-made quick fixes";
         case 432: return L"Hue, saturation and lightness";
         case 433: return L"Straighten a tilted picture";
@@ -5859,7 +5868,7 @@ static bool DoPhotoCommand(WORD id) {
         SelectCropRatio(kCropRatios[id - 440].w, kCropRatios[id - 440].h);
         return true;
     }
-    if (id < 430 || id > 438) return false;
+    if (id < 430 || (id > 439 && id != 449)) return false;
     if (id == 435) {
         HMENU m = CreatePopupMenu();
         for (int i = 0; i < 9; ++i) AppendMenuW(m, MF_STRING, 440 + i, kCropRatios[i].name);
@@ -5884,6 +5893,20 @@ static bool DoPhotoCommand(WORD id) {
     } else if (id == 438) {
         SettleBeforePhotoEdit();
         RunCurves();
+    } else if (id == 439) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Sharpen", {{L"Amount", 0, 300, 0, 1}, {L"Radius", 3, 100, 10, 10}, {L"Threshold", 0, 50, 0, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            return SelectionAwareEffect([v](Image& i) { pr::SharpenPhoto(i, v[0], v[1], v[2]); });
+                        }, false, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::Sharpen, v[0], v[1], v[2]); });
+    } else if (id == 449) {
+        SettleBeforePhotoEdit();
+        RunPhotoSliders(L"Reduce noise", {{L"Strength", 0, 100, 0, 1}, {L"Keep detail", 0, 100, 50, 1}},
+                        OperationKind::InvertColors,
+                        [](const std::vector<int>& v) {
+                            return SelectionAwareEffect([v](Image& i) { pr::ReduceNoise(i, v[0], v[1]); });
+                        }, false, [](const std::vector<int>& v) { return MakeStep(pr::StepKind::NoiseReduce, v[0], v[1]); });
     } else if (id == 432) {
         SettleBeforePhotoEdit();
         RunPhotoSliders(L"Hue and saturation",

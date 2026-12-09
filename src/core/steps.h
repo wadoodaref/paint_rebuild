@@ -8,11 +8,12 @@
 #include <vector>
 
 #include "curves.h"
+#include "detail.h"
 #include "image.h"
 
 namespace pr {
 
-enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent, Curves };
+enum class StepKind { AutoFix, Levels, HueSat, Straighten, Adjust, Effect, Invert, FlipH, FlipV, Rotate, ResizePercent, Curves, Sharpen, NoiseReduce };
 
 struct Step {
     StepKind kind = StepKind::AutoFix;
