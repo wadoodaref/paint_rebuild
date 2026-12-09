@@ -5492,6 +5492,7 @@ static void StartTextEditor(HWND hwnd, const pr::Point& p, const std::wstring& i
     SendMessageW(g_textEdit, WM_SETFONT, reinterpret_cast<WPARAM>(g_textFont), TRUE);
     g_originalTextEditProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
         g_textEdit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(TextEditProc)));
+    SendMessageW(g_textEdit, EM_SETSEL, initial.size(), initial.size());   // typing continues after the old text
     SetFocus(g_textEdit);
 }
 
@@ -7095,6 +7096,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 FinishTextEditor(true);
                 return 0;
             }
+            if (LOWORD(wParam) == 600 && HIWORD(wParam) != 0) return 0;   // other text-box notifications (typing) are not a command
             DoCommand(LOWORD(wParam));
             return 0;
         case WM_LBUTTONDOWN: {

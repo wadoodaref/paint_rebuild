@@ -2706,3 +2706,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC 0 warnings; pr_selftest 965 / 0 FAIL (record round trip, bad records, duplicate, project save/load, v2 kept when no text, merge).
 - NOT verified: anything in the running app (creating, re-editing, saving and reopening a text layer). Undo history is cleared by a text-layer commit (same as other layer structure edits).
 - Next: try it in the app and fix what shows up.
+
+## Session 209 – 2026-12-09 – A5 text layers checked in the app, one old bug fixed
+- Request: "try again / proceed" after the usage limit; the text layers from Session 208 are now tried in the running app.
+- Verified in the app (posted mouse and character messages, Advanced mode): Text tool, click, type "Hello", click elsewhere -> a new layer "Text: Hello" with the text; click the text again -> box reopens with the old text, typing and clicking away re-renders the same layer (no second layer). Text tab shows the "Text layers" toggle.
+- Bug found and fixed (older than this work): the text box sent its change notifications to the command handler as command 600, which switched the tool to Auto shape while typing. They are now ignored (only losing focus commits).
+- Small change: reopening a text puts the caret after the old text.
+- Not verified: save + reopen of a .prproj with a text layer in the app (covered by the self-test round trip), colour/effect re-edit, text on a layer with a mask.
+- A5 Create is complete (gradient, guides + snapping, align, editable text layers).
