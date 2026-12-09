@@ -2791,3 +2791,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Request: "Prepare precise plan/prompt for another AI to continue the work".
 - Added `NEXT_AI_PROMPT.md`: goals, read-first order, current state, an ordered plan (P1 real-photo pass, P2 FastStone link, P3 Frame mask / Lens / Bump map, P4 known gaps, P5 ask-first items), how features are built here (files, command ids, steps), how to test the real app from a script (what worked and what did not), and rules of conduct. `HANDOFF_CONTINUATION_PROMPT.md` now points to it.
 - No code changed; nothing built.
+
+## Session 221 - 2026-11-30/12-09 - P1 real-use pass (automated part)
+- Request: "read .md files, follow the plan" (NEXT_AI_PROMPT.md P1).
+- Build first: build.ps1 clean, pr_selftest 1061 checks / 0 FAIL (matches the expected number).
+- Real photo used: C:\Windows\Web\4K\Wallpaper\Windows\img0_3840x2160.jpg (3840x2160, 8.3 MP) plus C:\Windows\Web\Screen\img100.jpg, driven with posted WM_COMMAND messages after Advanced mode (320) and an Image-tab click.
+- Verified: Auto fix runs as a one-click command (no dialog, by design); Levels, Curves, Sharpen, Reduce noise and Border all open their dialogs (PrintWindow captures of the dialogs kept). Apply time on 8.3 MP: Sharpen 71 ms, Reduce noise 52 ms - far below the ~1 s threshold, so no row-splitting over cores is needed. Narrow window 900x700: every ribbon group fits, labels ellipsize, no control is cut off (window-DC BitBlt capture, because PrintWindow of the resized main window returned a blank picture).
+- Not verified: the human-eye interactive checks (retouch brushes, feather/grow selections, layer masks/adjustments/effects, text layers, Export preview, Batch with recorded steps); those need a person looking at the screen. No defect was found, so no code changed.
+- No code changed; the log entry is the only change.
