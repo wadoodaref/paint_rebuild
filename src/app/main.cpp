@@ -234,6 +234,7 @@ bool g_transparentSelection = false;
 bool g_magicAutofill = true;   // Magic select: fill the hole left by a lifted cutout
                                // (neighbour diffusion, NOT content-aware fill)
 bool g_transparentCanvas = false;
+pr::Mask8 g_gradientLimit;   // selection that the gradient tools stay inside (empty = whole layer)
 pr::CloneState g_clone;
 const Image* g_cloneImage = nullptr;   // picture the clone source belongs to
 POINT g_retouchMouse{-1, -1};          // client position, for the brush ring
@@ -650,6 +651,7 @@ void RebuildTool() {
     g.context->stamp = g_stampImage;
     if (g_cloneImage != g.image.get()) { g_clone = pr::CloneState{}; g_cloneImage = g.image.get(); }
     g.context->clone = &g_clone;
+    g.context->limit = g_gradientLimit.empty() ? nullptr : &g_gradientLimit;
     g.context->fillTexture = g.toolKind == PaintToolKind::FloodFill ? g_fillTexture : nullptr;
     g.tool = g.toolKind == PaintToolKind::AutoShape
                  ? CreateAutoShapeTool(*g.context, g_shapeKind, g_shapeFilled)
@@ -1913,6 +1915,11 @@ CommandLayout BuildCommandLayout() {
             x += 84;
             L.groups.push_back({L"Retouch", retouchLeft, x});
             x += 6;
+            const int createLeft = x;
+            addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
+            x += 84;
+            L.groups.push_back({L"Create", createLeft, x});
+            x += 6;
         }
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
@@ -3143,6 +3150,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 110: return L"Next file (PgDn)";
         case 111: return L"Previous file (PgUp)";
         case 479: return L"Retouch brushes: clone, heal, red-eye, blur, sharpen, lighten, darken";
+        case 487: return L"Gradient fill: drag from where it starts (colour 1) to where it ends (colour 2)";
         case 430: return L"Auto fix: better contrast and colour in one click";
         case 431: return L"Levels: set black, midtones and white";
         case 432: return L"Hue, saturation and lightness";
@@ -4548,7 +4556,7 @@ static void ToggleEditorMode() {
     // clear, no layer change — only the layout changes, so work in progress
     // (including a floating selection) survives the switch.
     g_mode = (g_mode == EditorMode::Easy) ? EditorMode::Advanced : EditorMode::Easy;
-    if (g_mode == EditorMode::Easy && pr::RetouchTool::Handles(g.toolKind)) {
+    if (g_mode == EditorMode::Easy && (pr::RetouchTool::Handles(g.toolKind) || pr::GradientTool::Handles(g.toolKind))) {
         g.toolKind = PaintToolKind::Pencil;
         RebuildTool();
     }
@@ -5576,6 +5584,31 @@ void DoCommand(WORD id) {
         FinishTextEditor(true);
         g_handMode = false;
         g.toolKind = static_cast<PaintToolKind>(static_cast<int>(PaintToolKind::CloneStamp) + id - 480);
+        RebuildTool();
+        InvalidateRect(g.hwnd, nullptr, TRUE);
+        return;
+    }
+    if (id == 487) {
+        if (g_mode != EditorMode::Advanced) return;
+        HMENU m = CreatePopupMenu();
+        const wchar_t* names[] = {L"Linear gradient", L"Radial gradient", L"Reflected gradient"};
+        for (int i = 0; i < 3; ++i) {
+            const auto kind = static_cast<PaintToolKind>(static_cast<int>(PaintToolKind::GradientLinear) + i);
+            AppendMenuW(m, MF_STRING | (g.toolKind == kind ? MF_CHECKED : 0), 488 + i, names[i]);
+        }
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return;
+    }
+    if (id >= 488 && id <= 490) {
+        if (g_mode != EditorMode::Advanced) return;
+        if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+        FinishTextEditor(true);
+        g_gradientLimit = CurrentSelectionMask();   // a selection limits the gradient; none = whole layer
+        g_handMode = false;
+        g.toolKind = static_cast<PaintToolKind>(static_cast<int>(PaintToolKind::GradientLinear) + id - 488);
         RebuildTool();
         InvalidateRect(g.hwnd, nullptr, TRUE);
         return;

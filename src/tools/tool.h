@@ -53,6 +53,9 @@ enum class PaintToolKind {
     SharpenBrush,
     LightenBrush,
     DarkenBrush,
+    GradientLinear,     // gradient tools (Advanced mode), keep these together
+    GradientRadial,
+    GradientReflected,
     Inactive
 };
 
@@ -74,6 +77,7 @@ struct ToolContext {
     Color background = palette::White();
     bool eraseToClear = false;   // eraser makes pixels see-through (upper layer, transparent canvas)
     CloneState* clone = nullptr;
+    const std::vector<std::uint8_t>* limit = nullptr;   // gradient: area it may touch, one value per pixel
     std::shared_ptr<const Image> stamp;   // picture stamp / texture tile used by PictureStamp, TextureBrush
     std::shared_ptr<const Image> fillTexture;   // when set, the Fill tool repeats this tile instead of the colour
 
@@ -292,6 +296,23 @@ private:
 // Round soft brush that changes the pixels already there. Every result is computed from
 // the picture as it was when the stroke began, so going over a pixel twice in one
 // stroke does not stack. Strength follows the tool opacity.
+// Drag from where the gradient starts to where it ends; the picture shows it live and a
+// release makes it permanent (one undo step). Colour 1 is the start, colour 2 the end.
+class GradientTool : public CPaintTool {
+public:
+    GradientTool(ToolContext& context, PaintToolKind kind) : CPaintTool(context, kind) {}
+    static bool Handles(PaintToolKind kind) {
+        return kind >= PaintToolKind::GradientLinear && kind <= PaintToolKind::GradientReflected;
+    }
+    void OnStylusDown(const Point& p) override;
+    void OnStylusMove(const Point& p) override;
+    void OnStylusUp(const Point& p) override;
+
+private:
+    void Paint(const Point& to);
+    Point start_{};
+};
+
 class RetouchTool : public CPaintTool {
 public:
     RetouchTool(ToolContext& context, PaintToolKind kind) : CPaintTool(context, kind) {}

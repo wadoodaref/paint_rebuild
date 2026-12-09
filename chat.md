@@ -2676,3 +2676,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 ### Entries from the other PC (copied from 7dbc9cc / 0eb0d18)
 - 2026-12-09 – Extra features: zoom 12.5% level (command 328, View tab), Ctrl+R rulers shortcut in view mode (code change in `src/app/main.cpp`).
 - 2026-12-09 – Final status note from that PC: 720 self-test checks, 0 FAIL; portable output at `E:\projects\Pic editorsoutput\paint_rebuild\` (zip 1037086 bytes, 617 icons); no Microsoft source, licence, cloud, AI or telemetry modules included.
+
+## Session 205 – 2026-12-09 – Advanced mode A5, first piece: gradient fill
+- Request: "read .md files to catch up and proceed" (next in `PROJECT_PLAN.md`: A5 Create). A5 is done piece by piece; this is the first.
+- Added (Image tab > Create > Gradient, Advanced mode only): linear, radial and reflected gradient from colour 1 to colour 2. Drag from the start to the end; the picture follows the drag, a release is one undo step ("Linear gradient" in History). Opacity setting is the strength. A selection that exists when the gradient is chosen limits where it paints. Maths in `src/core/gradient.*` (dithered so wide gradients show no bands); tool `GradientTool` in `src/tools`.
+- Easy mode: leaving Advanced switches a gradient tool back to the Pencil, like the retouch tools.
+- Verification: MSVC build; pr_selftest 735 / 0 FAIL. In the running app (posted mouse messages, synthetic picture): linear 2 / 127 / 253 across the drag and the same in every row; undo restores; radial inside a rectangle selection leaves the outside untouched; the Gradient button and its menu appear on the Image tab.
+- Not verified: real mouse; a gradient with a see-through colour in the app; gradient on a layer under a mask.
+- Not done in A5: editable text layers, guides and grid snapping, align.

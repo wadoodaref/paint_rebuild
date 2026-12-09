@@ -9,6 +9,7 @@
 #include <string>
 
 #include "../core/retouch.h"
+#include "../core/gradient.h"
 #include "../core/view_scale.h"
 #include "../core/selection_mask.h"
 #include "../app/ui_theme.h"
@@ -1841,6 +1842,70 @@ static void TestCompositeCache() {
     CHECK(same(*whole, *big.Composite(*wide)));
 }
 
+static void TestGradient() {
+    const Color black = MakeColor(0, 0, 0, 255), white = MakeColor(255, 255, 255, 255);
+    auto grey = [](const Image& im, int x, int y) { return static_cast<int>(Red(im.GetPixel(Point{x, y}))); };
+    // Linear: start colour at the start, end colour at the end, middle between.
+    Image a(Size{101, 11}, MakeColor(255, 0, 0, 255));
+    FillGradient(a, Point{0, 5}, Point{100, 5}, black, white, GradientShape::Linear, 1.0, nullptr);
+    CHECK(grey(a, 0, 5) <= 1 && grey(a, 100, 5) >= 254);
+    CHECK(std::abs(grey(a, 50, 5) - 128) <= 2);
+    CHECK(grey(a, 50, 0) == grey(a, 50, 10) || std::abs(grey(a, 50, 0) - grey(a, 50, 10)) <= 1);   // constant across the drag
+    bool rises = true;
+    for (int x = 1; x < 101; ++x) rises = rises && grey(a, x, 5) + 2 >= grey(a, x - 1, 5);
+    CHECK(rises);
+    // Radial: same value at the same distance from the centre.
+    Image r(Size{41, 41}, black);
+    FillGradient(r, Point{20, 20}, Point{40, 20}, black, white, GradientShape::Radial, 1.0, nullptr);
+    CHECK(std::abs(grey(r, 30, 20) - grey(r, 20, 30)) <= 2 && std::abs(grey(r, 30, 20) - 128) <= 3);
+    CHECK(grey(r, 20, 20) <= 1);
+    // Reflected: both sides of the start look alike.
+    Image f(Size{101, 3}, black);
+    FillGradient(f, Point{50, 1}, Point{100, 1}, black, white, GradientShape::Reflected, 1.0, nullptr);
+    CHECK(std::abs(grey(f, 25, 1) - grey(f, 75, 1)) <= 2);
+    // Opacity and limit.
+    Image o(Size{20, 4}, black);
+    FillGradient(o, Point{0, 0}, Point{19, 0}, white, white, GradientShape::Linear, 0.5, nullptr);
+    CHECK(std::abs(grey(o, 10, 2) - 128) <= 2);
+    Image l(Size{20, 4}, black);
+    Mask8 half(20 * 4, 0);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 10; ++x) half[y * 20 + x] = 255;
+    FillGradient(l, Point{0, 0}, Point{19, 0}, white, white, GradientShape::Linear, 1.0, &half);
+    CHECK(grey(l, 5, 2) == 255 && grey(l, 15, 2) == 0);
+    Mask8 wrong(5, 255);
+    Image w(Size{20, 4}, black);
+    FillGradient(w, Point{0, 0}, Point{19, 0}, white, white, GradientShape::Linear, 1.0, &wrong);   // bad size: ignored
+    CHECK(grey(w, 15, 2) == 255);
+    Image none(Size{8, 8}, black);
+    FillGradient(none, Point{3, 3}, Point{3, 3}, white, white, GradientShape::Linear, 1.0, nullptr);
+    CHECK(grey(none, 3, 3) == 0);
+
+    // The tool: live while dragging, one undo step, and a selection limit.
+    Image doc(Size{60, 20}, MakeColor(255, 0, 0, 255));
+    COperationStock stock;
+    CAttributeStore attributes;
+    ToolContext context(doc, stock, attributes, black, white);
+    auto tool = CreatePaintTool(context, PaintToolKind::GradientLinear);
+    tool->OnStylusDown(Point{0, 10});
+    tool->OnStylusMove(Point{30, 10});
+    const int midway = grey(doc, 30, 10);
+    tool->OnStylusMove(Point{59, 10});
+    CHECK(grey(doc, 30, 10) < midway && grey(doc, 59, 10) >= 254);   // follows the drag, not stacked
+    tool->OnStylusUp(Point{59, 10});
+    CHECK(stock.CanUndo());
+    stock.Undo(doc);
+    CHECK(Red(doc.GetPixel(Point{30, 10})) == 255 && Green(doc.GetPixel(Point{30, 10})) == 0);
+    Mask8 left(60 * 20, 0);
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 30; ++x) left[y * 60 + x] = 255;
+    context.limit = &left;
+    tool->OnStylusDown(Point{0, 10});
+    tool->OnStylusUp(Point{59, 10});
+    CHECK(Green(doc.GetPixel(Point{10, 10})) < 255 && Green(doc.GetPixel(Point{50, 10})) == 0 &&
+          Red(doc.GetPixel(Point{50, 10})) == 255);
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2245,6 +2310,7 @@ int main() {
     TestMagicSelectEdge();
     TestSelectionMask();
     TestRetouch();
+    TestGradient();
     TestLayersA4();
     TestViewScale();
     TestCompositeCache();

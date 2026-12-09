@@ -1,4 +1,5 @@
 #include "../core/retouch.h"
+#include "../core/gradient.h"
 #include "tool.h"
 
 #include <algorithm>
@@ -263,6 +264,30 @@ void RetouchTool::OnCancel() {
     CPaintTool::OnCancel();
     before_.reset();
     cover_.clear();
+}
+
+void GradientTool::Paint(const Point& to) {
+    RestoreOriginal();
+    const GradientShape shape = kind_ == PaintToolKind::GradientRadial ? GradientShape::Radial
+                                : kind_ == PaintToolKind::GradientReflected ? GradientShape::Reflected
+                                                                            : GradientShape::Linear;
+    FillGradient(context_.image, start_, to, context_.foreground, context_.background, shape, opacity_,
+                 context_.limit);
+}
+
+void GradientTool::OnStylusDown(const Point& p) {
+    BeginStroke();
+    start_ = p;
+}
+
+void GradientTool::OnStylusMove(const Point& p) {
+    if (drawing_) Paint(p);
+}
+
+void GradientTool::OnStylusUp(const Point& p) {
+    if (!drawing_) return;
+    Paint(p);
+    EndStroke(OperationKind::Stroke);
 }
 
 void StampTool::Place(const Point& p) {
@@ -1327,6 +1352,10 @@ std::unique_ptr<CPaintTool> CreatePaintTool(ToolContext& context, PaintToolKind 
         case PaintToolKind::LightenBrush:
         case PaintToolKind::DarkenBrush:
             return std::make_unique<RetouchTool>(context, kind);
+        case PaintToolKind::GradientLinear:
+        case PaintToolKind::GradientRadial:
+        case PaintToolKind::GradientReflected:
+            return std::make_unique<GradientTool>(context, kind);
         case PaintToolKind::FloodFill:
             return std::make_unique<FloodTool>(context);
         case PaintToolKind::PickColor:
@@ -1385,6 +1414,9 @@ const char* ToolName(PaintToolKind kind) {
         case PaintToolKind::SharpenBrush: return "Sharpen brush";
         case PaintToolKind::LightenBrush: return "Lighten brush";
         case PaintToolKind::DarkenBrush: return "Darken brush";
+        case PaintToolKind::GradientLinear: return "Linear gradient";
+        case PaintToolKind::GradientRadial: return "Radial gradient";
+        case PaintToolKind::GradientReflected: return "Reflected gradient";
         case PaintToolKind::FloodFill: return "Fill with color";
         case PaintToolKind::PickColor: return "Color picker";
         case PaintToolKind::Line: return "Line";
