@@ -22,28 +22,44 @@ Mask8 TwoPass(const Mask8& mask, int width, int height, Fn line) {
         line(in, res);
         std::copy(res.begin(), res.end(), rows.begin() + at);
     }
-    in.resize(height);
+    // Columns are copied out several at a time: reading a large mask one column at a time
+    // misses the cache on every pixel.
+    constexpr int kBlock = 32;
+    std::vector<std::vector<std::uint8_t>> cols(kBlock, std::vector<std::uint8_t>(height));
     res.resize(height);
-    for (int x = 0; x < width; ++x) {
-        for (int y = 0; y < height; ++y) in[y] = rows[static_cast<std::size_t>(y) * width + x];
-        line(in, res);
-        for (int y = 0; y < height; ++y) out[static_cast<std::size_t>(y) * width + x] = res[y];
+    for (int x0 = 0; x0 < width; x0 += kBlock) {
+        const int count = std::min(kBlock, width - x0);
+        for (int y = 0; y < height; ++y)
+            for (int c = 0; c < count; ++c) cols[c][y] = rows[static_cast<std::size_t>(y) * width + x0 + c];
+        for (int c = 0; c < count; ++c) {
+            line(cols[c], res);
+            cols[c] = res;
+        }
+        for (int y = 0; y < height; ++y)
+            for (int c = 0; c < count; ++c) out[static_cast<std::size_t>(y) * width + x0 + c] = cols[c][y];
     }
     return out;
 }
 
+// Sliding maximum / minimum in constant time per pixel (van Herk / Gil-Werman). The padding
+// is the neutral value, so the window is simply cut off at the canvas edge.
 Mask8 Extreme(const Mask8& mask, int width, int height, int radius, bool grow) {
     if (!Valid(mask, width, height) || radius <= 0) return mask;
+    std::vector<std::uint8_t> pad, ahead, behind;
     return TwoPass(mask, width, height,
-                   [radius, grow](const std::vector<std::uint8_t>& in, std::vector<std::uint8_t>& out) {
+                   [&, radius, grow](const std::vector<std::uint8_t>& in, std::vector<std::uint8_t>& out) {
         const int n = static_cast<int>(in.size());
-        for (int i = 0; i < n; ++i) {
-            std::uint8_t v = in[i];
-            const int to = std::min(n - 1, i + radius);
-            for (int j = std::max(0, i - radius); j <= to; ++j)
-                v = grow ? std::max(v, in[j]) : std::min(v, in[j]);
-            out[i] = v;
-        }
+        const int r = std::min(radius, n);
+        const int span = 2 * r + 1, total = n + 2 * r;
+        pad.assign(static_cast<std::size_t>(total), grow ? 0 : 255);
+        std::copy(in.begin(), in.end(), pad.begin() + r);
+        ahead.resize(pad.size());
+        behind.resize(pad.size());
+        const auto pick = [grow](std::uint8_t a, std::uint8_t b) { return grow ? std::max(a, b) : std::min(a, b); };
+        for (int i = 0; i < total; ++i) ahead[i] = i % span == 0 ? pad[i] : pick(ahead[i - 1], pad[i]);
+        for (int i = total - 1; i >= 0; --i)
+            behind[i] = (i == total - 1 || i % span == span - 1) ? pad[i] : pick(behind[i + 1], pad[i]);
+        for (int i = 0; i < n; ++i) out[i] = pick(behind[i], ahead[i + 2 * r]);
     });
 }
 

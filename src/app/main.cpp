@@ -159,6 +159,8 @@ int g_activeDoc = 0;
 void DrawDocTabs(HDC hdc);
 static void DrawAdvancedDocks(HDC hdc);  // Advanced mode docks (defined below, after the feature registry)
 static bool HandleAdvancedDocksClick(int x, int y);
+static void ShowBlendMenu(const RECT& anchor);
+static void ShowLayerOptionsMenu(const RECT& anchor);
 bool HandleDocTabClick(int x, int y);
 bool UpdateDocTabHover(int x, int y);
 
@@ -216,10 +218,10 @@ bool DocDirty() { return g.stock.IsDirty() || g_layersDirty || g_floatDirty; }
 static std::unique_ptr<pr::Image> g_composite;
 static std::uint64_t g_compositeSig = 0;
 std::uint64_t DisplaySignature() {
-    return g_layers.Multi() ? g_layers.Signature(*g.image) : g.image->revision();
+    return g_layers.NeedsComposite() ? g_layers.Signature(*g.image) : g.image->revision();
 }
 const pr::Image* DisplayImage() {
-    if (!g_layers.Multi()) return g.image.get();
+    if (!g_layers.NeedsComposite()) return g.image.get();
     const std::uint64_t sig = g_layers.Signature(*g.image);
     if (!g_composite || g_compositeSig != sig || g_composite->size().w != g.image->width() ||
         g_composite->size().h != g.image->height()) {
@@ -230,7 +232,7 @@ const pr::Image* DisplayImage() {
 }
 // An image for save / print / wallpaper / copy-merged: a private flattened copy.
 std::unique_ptr<pr::Image> FlattenedCopy() {
-    return g_layers.Multi() ? g_layers.Composite(*g.image) : std::make_unique<pr::Image>(*g.image);
+    return g_layers.NeedsComposite() ? g_layers.Composite(*g.image) : std::make_unique<pr::Image>(*g.image);
 }
 ShapeKind g_shapeKind = ShapeKind::Rectangle;
 bool g_shapeFilled = false;
@@ -374,7 +376,8 @@ bool LiftSelection(const Rect& sel);
 // What a cut, delete or move leaves behind: see-through on a transparent canvas and on
 // layers above the bottom one, otherwise Color 2.
 Color HoleColor() {
-    return (g_transparentCanvas || (g_layers.Multi() && g_layers.Active() > 0)) ? MakeColor(0, 0, 0, 0)
+    return (g_transparentCanvas || g_layers.EditingMask() || (g_layers.Multi() && g_layers.Active() > 0))
+               ? MakeColor(0, 0, 0, 0)
                                                                                : g.background;
 }
 
@@ -465,7 +468,7 @@ bool StartFloatingPaste(std::unique_ptr<Image> pasted, Point origin = Point{0, 0
     if (nw != g.image->width() || nh != g.image->height()) {
         // A bigger paste enlarges the canvas (existing pixels are not stretched). With several
         // layers all of them grow and the single-image undo history is dropped.
-        if (g_layers.Multi()) {
+        if (g_layers.Multi() || g_layers.HasMask(0)) {
             const Color fill = g_transparentCanvas ? MakeColor(0, 0, 0, 0) : g.background;
             ApplyToAllLayers([&](Image& i) { i.ResizeCanvas(Size{nw, nh}, fill); });
             g.stock.Clear();
@@ -910,7 +913,7 @@ void SetTitle() {
 
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-    const bool geometry = g_layers.Multi() &&
+    const bool geometry = (g_layers.Multi() || g_layers.HasMask(0)) &&
         (kind == OperationKind::Crop || kind == OperationKind::Resize || kind == OperationKind::Rotate ||
          kind == OperationKind::FlipHorizontal || kind == OperationKind::FlipVertical ||
          kind == OperationKind::Skew);
@@ -3702,7 +3705,7 @@ void NewDocTab() {
 }
 
 static bool BlankActiveDoc() {
-    return g.image && g.filePath.empty() && !DocDirty() && !g_layers.Multi() &&
+    return g.image && g.filePath.empty() && !DocDirty() && !g_layers.NeedsComposite() &&
            !g.stock.CanUndo() && !g.stock.CanRedo();
 }
 
@@ -4050,7 +4053,8 @@ struct AdvancedDockGeom {
     RECT layerRows[64]{};       // one per layer, top layer first
     int layerFirst = 0;         // first layer row shown (wheel scrolls)
     int layerRowCount = 0;
-    RECT blendRect{};           // blend-mode button (click cycles the mode)
+    RECT blendRect{};           // blend-mode button (opens the list of modes)
+    RECT optionsRect{};         // mask, effects, adjustment and group menu
     RECT opacityTrack{};        // opacity slider track for the active layer
     RECT layerBtns[6]{};        // Add / Duplicate / Up / Down / Merge / Delete
     RECT historyBox{};
@@ -4110,6 +4114,14 @@ static AdvancedDockGeom AdvancedDockLayout() {
     const int detailH = headH + btnH + 2 * ui_theme::Px(4);  // blend row + opacity row
     const int rowsAvail = std::max(0, static_cast<int>(G.layersBox.bottom) - detailH - 2 * btnH - 3 * ui_theme::Px(4) - rowsTop);
     const int maxLayerRows = std::max(0, rowsAvail / rowH);
+    // After the active layer changes bring it into view; the wheel can still scroll away.
+    static std::pair<int, int> seenLayers{0, -1};
+    const std::pair<int, int> nowLayers{g_layers.Count(), g_layers.Active()};
+    if (nowLayers != seenLayers && maxLayerRows > 0) {
+        seenLayers = nowLayers;
+        const int row = g_layers.Count() - 1 - g_layers.Active();   // top layer is row 0
+        g_layerDockTop = std::max(0, std::min(std::max(g_layerDockTop, row - maxLayerRows + 1), row));
+    }
     G.layerFirst = std::max(0, std::min(g_layerDockTop, std::max(0, g_layers.Count() - maxLayerRows)));
     G.layerRowCount = std::min(g_layers.Count() - G.layerFirst, maxLayerRows);
     for (int i = 0; i < G.layerRowCount; ++i) {
@@ -4117,7 +4129,9 @@ static AdvancedDockGeom AdvancedDockLayout() {
         G.layerRows[i] = RECT{G.layersBox.left + pad, y, G.layersBox.right - pad, y + rowH};
     }
     const int detailTop = G.layersBox.bottom - detailH - 2 * btnH - 2 * ui_theme::Px(4);
-    G.blendRect = RECT{G.layersBox.left + pad, detailTop, G.layersBox.right - pad, detailTop + btnH};
+    const int blendW = innerW * 62 / 100;
+    G.blendRect = RECT{G.layersBox.left + pad, detailTop, G.layersBox.left + pad + blendW, detailTop + btnH};
+    G.optionsRect = RECT{G.blendRect.right + gap, detailTop, G.layersBox.right - pad, detailTop + btnH};
     G.opacityTrack = RECT{G.layersBox.left + pad + ui_theme::Px(52), detailTop + btnH + ui_theme::Px(4),
                           G.layersBox.right - pad, detailTop + 2 * btnH + ui_theme::Px(4)};
     for (int b = 0; b < 6; ++b) {
@@ -4212,7 +4226,8 @@ static void DrawAdvancedDocks(HDC hdc) {
     }
 
     // Layers section.
-    DrawDockHeader(hdc, G.layersBox, L"Layers");
+    DrawDockHeader(hdc, G.layersBox,
+                   g_layers.EditingMask() ? L"Layers - painting the mask (black hides)" : L"Layers");
     const int n = g_layers.Count();
     for (int i = 0; i < G.layerRowCount; ++i) {
         const int li = n - 1 - (G.layerFirst + i);  // row 0 on screen is the top layer
@@ -4245,15 +4260,27 @@ static void DrawAdvancedDocks(HDC hdc) {
             name += std::wstring(bn, bn + std::strlen(bn));
             name += L" " + std::to_wstring(g_layers.Opacity(li)) + L"%)";
         }
-        RECT nr{r.left + ui_theme::Px(26), r.top, r.right - ui_theme::Px(4), r.bottom};
+        if (g_layers.HasMask(li) && g_layers.Adjust(li) == pr::LayerAdjust::None) name += L"  [mask]";
+        if (g_layers.Style(li).Any()) name += L"  [fx]";
+        int indent = 0;
+        if (const pr::LayerGroup* group = g_layers.FindGroup(g_layers.Group(li))) {
+            indent = ui_theme::Px(12);
+            name += L"  G" + std::to_wstring(group->id);
+            if (!group->visible) name += L" hidden";
+            else if (group->opacity != 100) name += L" " + std::to_wstring(group->opacity) + L"%";
+        }
+        RECT nr{r.left + ui_theme::Px(26) + indent, r.top, r.right - ui_theme::Px(4), r.bottom};
         DrawTextW(hdc, name.c_str(), -1, &nr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     // Active layer detail: blend button (click cycles) + opacity slider.
     if (n > 0) {
         const int ai = g_layers.Active();
         const char* bn = LayerBlendName(g_layers.Blend(ai));
-        std::wstring blendLabel = L"Blend: " + std::wstring(bn, bn + std::strlen(bn));
+        std::wstring blendLabel = g_layers.Adjust(ai) != pr::LayerAdjust::None
+                                      ? std::wstring(L"Adjustment")
+                                      : L"Blend: " + std::wstring(bn, bn + std::strlen(bn));
         DrawCmdBtn(hdc, G.blendRect, nullptr, blendLabel.c_str(), false, false, false);
+        DrawCmdBtn(hdc, G.optionsRect, nullptr, L"Options...", false, false, false);
         SetTextColor(hdc, ui_theme::ActiveTokens().kGroupText);
         RECT ol{G.layersBox.left + ui_theme::Px(6), G.opacityTrack.top - ui_theme::Px(2),
                 G.layersBox.left + ui_theme::Px(52), G.opacityTrack.bottom};
@@ -4346,12 +4373,12 @@ static bool HandleAdvancedDocksClick(int x, int y) {
             return true;
         }
         if (HitRect(G.blendRect, x, y) && n > 0) {
-            const int ai = g_layers.Active();
-            const int next = (static_cast<int>(g_layers.Blend(ai)) + 1) % kLayerBlendCount;
-            g_layers.SetBlend(ai, static_cast<LayerBlend>(next));
-            g_layersDirty = true;
-            RefreshLayersPanel();
-            InvalidateRect(g.hwnd, nullptr, TRUE);
+            if (g_layers.Adjust(g_layers.Active()) == pr::LayerAdjust::None) ShowBlendMenu(G.blendRect);
+            else ShowLayerOptionsMenu(G.blendRect);
+            return true;
+        }
+        if (HitRect(G.optionsRect, x, y) && n > 0) {
+            ShowLayerOptionsMenu(G.optionsRect);
             return true;
         }
         if (HitRect(G.opacityTrack, x, y) && n > 0) {
@@ -4628,7 +4655,7 @@ void SelectFile(bool save, bool project = false) {
 // lossless against the source). Returns false when the document no longer
 // matches the recipe chain (pixel edits happened) so callers fall back.
 static bool TryRecipeEdit(OperationKind kind, const std::function<bool(EditRecipe&)>& edit) {
-    if (g_layers.Multi()) return false;   // layered documents edit through the layer-aware path
+    if (g_layers.NeedsComposite()) return false;   // layered documents edit through the layer-aware path
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     const int idx = MatchLosslessState();
     if (idx < 0) return false;
@@ -4725,7 +4752,13 @@ static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers,
         stack.Layers().back().Metadata().visible = layers.Visible(i);
         stack.Layers().back().Metadata().blend = static_cast<int>(layers.Blend(i));
         stack.Layers().back().Metadata().opacity = layers.Opacity(i);
+        stack.Layers().back().Metadata().style = layers.Style(i);
+        stack.Layers().back().Metadata().adjust = static_cast<int>(layers.Adjust(i));
+        stack.Layers().back().Metadata().group = layers.Group(i);
+        if (const pr::Image* mask = layers.MaskImage(i, live))
+            stack.Layers().back().mask = std::make_unique<pr::Image>(*mask);
     }
+    stack.Groups() = layers.Groups();
     return pr::SaveProject(stack, std::filesystem::path(p));
 }
 static bool LoadLayersProject(const std::wstring& p) {
@@ -4736,7 +4769,14 @@ static bool LoadLayersProject(const std::wstring& p) {
     std::vector<bool> vis;
     std::vector<pr::LayerBlend> blends;
     std::vector<int> opacities;
+    std::vector<pr::LayerExtras> extras;
     for (auto& layer : stack->Layers()) {
+        pr::LayerExtras extra;
+        extra.mask = std::move(layer.mask);
+        extra.style = layer.Metadata().style;
+        extra.adjust = static_cast<pr::LayerAdjust>(layer.Metadata().adjust);
+        extra.group = layer.Metadata().group;
+        extras.push_back(std::move(extra));
         images.push_back(std::make_unique<pr::Image>(layer.Bitmap()));
         images.back()->RefreshTransparency();
         names.push_back(layer.Metadata().name);
@@ -4748,7 +4788,8 @@ static bool LoadLayersProject(const std::wstring& p) {
     }
     const int top = static_cast<int>(images.size()) - 1;
     g_layers.SetAll(std::move(images), std::move(names), std::move(vis), top, g.image,
-                    std::move(blends), std::move(opacities));
+                    std::move(blends), std::move(opacities),
+                    std::move(extras), stack->Groups());
     return true;
 }
 
@@ -4840,7 +4881,7 @@ static void OfferRecovery(HWND hwnd) {
 
 static bool SaveDocumentTo(const std::wstring& p) {
     if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image);
-    if (g_layers.Multi()) {   // flattened export of the visible layers
+    if (g_layers.NeedsComposite()) {   // flattened export of the visible layers
         auto flat = g_layers.Composite(*g.image);
         return DetectFormat(p) == ImageFormat::Bmp ? SaveBmp(*flat, p) : SaveImageWic(*flat, p);
     }
@@ -5032,6 +5073,180 @@ static void PlaceStickerAt(int index, Point center) {
         StartFloatingPaste(std::move(st), Point{center.x - side / 2, center.y - side / 2});
 }
 
+// Advanced mode layer commands (the Layers dock's Blend and Options menus).
+constexpr int kMaskShowAll = 520, kMaskFromSelection = 521, kMaskHideSelection = 522, kMaskPaint = 523,
+              kMaskInvert = 524, kMaskApply = 525, kMaskDelete = 526, kStyleShadow = 527,
+              kStyleOutline = 528, kStyleGlow = 529, kStyleSmall = 530, kStyleMedium = 531,
+              kStyleLarge = 532, kStyleOutlineColor = 533, kStyleGlowColor = 534, kGroupBelow = 535,
+              kGroupRemove = 536, kGroupShow = 537, kGroupOpacityBase = 538 /* ..541 */,
+              kAdjustNewBase = 545 /* + LayerAdjust */, kBlendBase = 560 /* + LayerBlend */,
+              kAdjustChangeBase = 580 /* + LayerAdjust */, kLayerOptionsEnd = 592;
+
+static void AfterLayerSetting() {
+    g_layersDirty = true;
+    SetTitle();
+    RefreshLayersPanel();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+}
+
+// The live image was swapped or rewritten, which the one-image history cannot undo.
+static void AfterLiveImageChange() {
+    g.stock.Clear();
+    RebuildTool();
+    UpdateThumbnailImage(g.image.get());
+    AfterLayerSetting();
+}
+
+static void HandleLayerOption(int id) {
+    const pr::Mask8 selection = (id == kMaskFromSelection || id == kMaskHideSelection)
+                                    ? CurrentSelectionMask() : pr::Mask8{};
+    if ((id == kMaskFromSelection || id == kMaskHideSelection) && selection.empty()) {
+        MessageBoxW(g.hwnd, L"Select an area first.", L"Layer mask", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    FinishTextEditor(true);
+    const int a = g_layers.Active();
+    if (id >= kMaskShowAll && id <= kMaskDelete) {
+        const bool wasDirty = DocDirty();
+        bool changed = true;
+        if (id == kMaskShowAll) g_layers.AddMask(nullptr, g.image);
+        else if (id == kMaskFromSelection) g_layers.AddMask(&selection, g.image);
+        else if (id == kMaskHideSelection) {
+            pr::Mask8 outside = selection;
+            for (auto& v : outside) v = static_cast<std::uint8_t>(255 - v);
+            g_layers.AddMask(&outside, g.image);
+        } else if (id == kMaskPaint)
+            changed = g_layers.EditingMask() ? g_layers.EndMaskEdit(g.image) : g_layers.BeginMaskEdit(g.image);
+        else if (id == kMaskInvert) changed = g_layers.InvertMask(g.image);
+        else if (id == kMaskApply) changed = g_layers.ApplyMask(g.image);
+        else changed = g_layers.DeleteMask(g.image);
+        if (!changed) return;
+        g_layersDirty = g_layersDirty || wasDirty;
+        AfterLiveImageChange();
+        return;
+    }
+    if (id >= kStyleShadow && id <= kStyleGlowColor) {
+        pr::LayerStyle style = g_layers.Style(a);
+        if (id == kStyleShadow) style.shadow = !style.shadow;
+        else if (id == kStyleOutline) style.outline = !style.outline;
+        else if (id == kStyleGlow) style.glow = !style.glow;
+        else if (id == kStyleSmall) style.size = 4;
+        else if (id == kStyleMedium) style.size = 8;
+        else if (id == kStyleLarge) style.size = 16;
+        else if (id == kStyleOutlineColor) { style.outlineColor = g.foreground.argb; style.outline = true; }
+        else { style.glowColor = g.foreground.argb; style.glow = true; }
+        g_layers.SetStyle(a, style);
+    } else if (id == kGroupBelow) {
+        if (!g_layers.GroupWithBelow()) return;
+    } else if (id == kGroupRemove) {
+        if (!g_layers.Ungroup()) return;
+    } else if (id >= kGroupShow && id < kGroupOpacityBase + 4) {
+        const pr::LayerGroup* group = g_layers.FindGroup(g_layers.Group(a));
+        if (!group) return;
+        if (id == kGroupShow) g_layers.SetGroupVisible(group->id, !group->visible);
+        else g_layers.SetGroupOpacity(group->id, (id - kGroupOpacityBase + 1) * 25);
+    } else if (id > kAdjustNewBase && id < kAdjustNewBase + pr::kLayerAdjustCount) {
+        g_layers.AddAdjustment(static_cast<pr::LayerAdjust>(id - kAdjustNewBase), g.image);
+        AfterLiveImageChange();
+        return;
+    } else if (id >= kBlendBase && id < kBlendBase + pr::kLayerBlendCount) {
+        g_layers.SetBlend(a, static_cast<pr::LayerBlend>(id - kBlendBase));
+    } else if (id > kAdjustChangeBase && id < kAdjustChangeBase + pr::kLayerAdjustCount) {
+        g_layers.SetAdjust(a, static_cast<pr::LayerAdjust>(id - kAdjustChangeBase));
+    } else {
+        return;
+    }
+    AfterLayerSetting();
+}
+
+static std::wstring Wide(const char* text) { return std::wstring(text, text + std::strlen(text)); }
+
+static void ShowLayerMenu(HMENU menu, const RECT& anchor) {
+    POINT at{anchor.left, anchor.bottom};
+    ClientToScreen(g.hwnd, &at);
+    const int sel = PanelMenu(menu, at.x, at.y);
+    DestroyMenu(menu);
+    if (sel) HandleLayerOption(sel);
+}
+
+static void ShowBlendMenu(const RECT& anchor) {
+    HMENU menu = CreatePopupMenu();
+    for (int i = 0; i < pr::kLayerBlendCount; ++i) {
+        const auto blend = static_cast<pr::LayerBlend>(i);
+        AppendMenuW(menu, MF_STRING | (g_layers.Blend(g_layers.Active()) == blend ? MF_CHECKED : 0u),
+                    static_cast<UINT_PTR>(kBlendBase + i), Wide(pr::LayerBlendName(blend)).c_str());
+    }
+    ShowLayerMenu(menu, anchor);
+}
+
+static void ShowLayerOptionsMenu(const RECT& anchor) {
+    const int a = g_layers.Active();
+    const pr::LayerAdjust adjust = g_layers.Adjust(a);
+    const bool adjustment = adjust != pr::LayerAdjust::None;
+    auto item = [](HMENU m, int id, const wchar_t* text, bool checked = false, bool enabled = true) {
+        AppendMenuW(m, MF_STRING | (checked ? MF_CHECKED : 0u) | (enabled ? 0u : MF_GRAYED),
+                    static_cast<UINT_PTR>(id), text);
+    };
+    auto submenu = [](HMENU m, HMENU sub, const wchar_t* text) {
+        AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), text);
+    };
+    HMENU menu = CreatePopupMenu();
+
+    HMENU mask = CreatePopupMenu();
+    const bool has = g_layers.HasMask(a);
+    item(mask, kMaskShowAll, L"New mask (shows everything)");
+    item(mask, kMaskFromSelection, L"New mask showing the selection");
+    item(mask, kMaskHideSelection, L"New mask hiding the selection");
+    AppendMenuW(mask, MF_SEPARATOR, 0, nullptr);
+    item(mask, kMaskPaint, L"Paint on the mask (black hides)", g_layers.EditingMask(), has && !adjustment);
+    item(mask, kMaskInvert, L"Invert mask", false, has);
+    item(mask, kMaskApply, L"Apply mask to the layer", false, has && !adjustment);
+    item(mask, kMaskDelete, L"Delete mask", false, has && !adjustment);
+    submenu(menu, mask, L"Mask");
+
+    if (!adjustment) {
+        const pr::LayerStyle& style = g_layers.Style(a);
+        HMENU effects = CreatePopupMenu();
+        item(effects, kStyleShadow, L"Drop shadow", style.shadow);
+        item(effects, kStyleOutline, L"Outline", style.outline);
+        item(effects, kStyleGlow, L"Glow", style.glow);
+        AppendMenuW(effects, MF_SEPARATOR, 0, nullptr);
+        item(effects, kStyleSmall, L"Small", style.size == 4);
+        item(effects, kStyleMedium, L"Medium", style.size == 8);
+        item(effects, kStyleLarge, L"Large", style.size == 16);
+        AppendMenuW(effects, MF_SEPARATOR, 0, nullptr);
+        item(effects, kStyleOutlineColor, L"Outline in the current colour");
+        item(effects, kStyleGlowColor, L"Glow in the current colour");
+        submenu(menu, effects, L"Shadow, outline, glow");
+    }
+
+    HMENU added = CreatePopupMenu();
+    for (int i = 1; i < pr::kLayerAdjustCount; ++i)
+        item(added, kAdjustNewBase + i, Wide(pr::LayerAdjustName(static_cast<pr::LayerAdjust>(i))).c_str());
+    submenu(menu, added, L"New adjustment layer");
+    if (adjustment) {
+        HMENU change = CreatePopupMenu();
+        for (int i = 1; i < pr::kLayerAdjustCount; ++i)
+            item(change, kAdjustChangeBase + i,
+                 Wide(pr::LayerAdjustName(static_cast<pr::LayerAdjust>(i))).c_str(),
+                 adjust == static_cast<pr::LayerAdjust>(i));
+        submenu(menu, change, L"Change this adjustment");
+    }
+
+    HMENU groups = CreatePopupMenu();
+    const pr::LayerGroup* group = g_layers.FindGroup(g_layers.Group(a));
+    item(groups, kGroupBelow, L"Group with the layer below", false, a > 0);
+    item(groups, kGroupRemove, L"Ungroup", false, group != nullptr);
+    item(groups, kGroupShow, L"Show the group", group && group->visible, group != nullptr);
+    static const wchar_t* const kFade[4] = {L"Group opacity 25%", L"Group opacity 50%",
+                                            L"Group opacity 75%", L"Group opacity 100%"};
+    for (int i = 0; i < 4; ++i)
+        item(groups, kGroupOpacityBase + i, kFade[i], group && group->opacity == (i + 1) * 25, group != nullptr);
+    submenu(menu, groups, L"Group");
+    ShowLayerMenu(menu, anchor);
+}
+
 // Layer structure edits. The undo history cannot span layers (its snapshots are of one image),
 // so it is cleared; the document is flagged dirty through g_layersDirty instead.
 static void HandleLayerCommand(WORD id) {
@@ -5052,7 +5267,13 @@ static void HandleLayerCommand(WORD id) {
         else if (id == kLayerDown) changed = g_layers.MoveActive(-1);
         else if (id == kLayerMergeDown) changed = g_layers.MergeDown(g.image);
         else if (id == kLayerDelete) changed = g_layers.Delete(g.image);
-        if (!changed) return;
+        if (!changed) {
+            if (id == kLayerMergeDown && g_layers.Active() > 0)
+                MessageBoxW(g.hwnd, L"An adjustment layer has no pixels to merge into.", L"Layers",
+                            MB_OK | MB_ICONINFORMATION);
+            return;
+        }
+        g_layersDirty = g_layersDirty || g.stock.IsDirty();   // clearing history must not forget edits
         g.stock.Clear();
         if (!(id >= kLayerSelectBase && id < kLayerSelectBase + kLayerMax)) g_layersDirty = true;
         RebuildTool();
@@ -5584,6 +5805,10 @@ void DoCommand(WORD id) {
         // (no duplicated panel).
         if (DockedPanelsVisible(g_mode)) return;
         ToggleLayersPanel(g.hwnd);
+        return;
+    }
+    if (id >= kMaskShowAll && id < kLayerOptionsEnd) {
+        if (DockedPanelsVisible(g_mode)) HandleLayerOption(id);
         return;
     }
     if ((id >= kLayerAdd && id <= kLayerMergeDown) ||

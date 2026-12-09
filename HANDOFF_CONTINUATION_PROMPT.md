@@ -7,11 +7,13 @@ one coherent change = one commit + one push, `git fetch` before work and before
 every push, regenerate per-machine `GITIGNORED_FILES_<machine>.md` on every
 push).
 
-## Current state (2026-12-09 — Advanced mode A3)
+## Current state (2026-12-09 — Advanced mode A4)
 
-- `main` is the only branch in use. Self-test: 651 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
-- Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch). Next in `PROJECT_PLAN.md`: A4 Layers
-  (needs a new `.prproj` version that still reads the old one). Retouch is untried on a real photo.
+- `main` is the only branch in use. Self-test: 706 checks, 0 FAIL (MSVC, DR-WADOOD-HP15).
+- Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
+  the next stage. Retouch is untried on a real photo.
+- Open: the composite is rebuilt on every stroke move; on a 12 MP picture that is noticeably slow, more so
+  with layer effects.
 - Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;
   Windows share sheet never opened in a test; on the Text tab the Advanced tool-palette icons draw larger than their boxes.
 - Older sections below are history.

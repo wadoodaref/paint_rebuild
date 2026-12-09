@@ -8,6 +8,17 @@
 namespace pr {
 namespace {
 constexpr char kMagic[8] = {'P', 'R', 'P', 'R', 'O', 'J', '2', 0};
+// v3 adds masks, layer effects, adjustment layers, groups and more blend modes. It is only
+// written when a document uses one of them, so older builds can still open the rest.
+constexpr char kMagicV3[8] = {'P', 'R', 'P', 'R', 'O', 'J', '3', 0};
+bool NeedsV3(const LayerStack& stack) {
+    if (!stack.Groups().empty()) return true;
+    for (const auto& layer : stack.Layers()) {
+        const LayerMetadata& m = layer.Metadata();
+        if (layer.mask || m.style.Any() || m.adjust != 0 || m.group != 0 || m.blend > 5) return true;
+    }
+    return false;
+}
 // v1 files ("PRPROJ1") have no per-layer blend/opacity and load as
 // Normal / 100%; v2 ("PRPROJ2") writes, after each layer's visibility byte,
 // one u32 blend (0..5) and one u32 opacity (0..100). The loader accepts
@@ -66,10 +77,13 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
     for (const auto& layer : stack.Layers()) {
         if (layer.Bitmap().width() != stack.size().w || layer.Bitmap().height() != stack.size().h)
             return false;
+        if (layer.mask && (layer.mask->width() != stack.size().w || layer.mask->height() != stack.size().h))
+            return false;
     }
+    const bool v3 = NeedsV3(stack);
     std::ofstream file(path, std::ios::binary);
     if (!file) return false;
-    file.write(kMagic, sizeof(kMagic));
+    file.write(v3 ? kMagicV3 : kMagic, sizeof(kMagic));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().w));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().h));
     WriteU32(file, stack.GetBackground().color.argb);
@@ -84,12 +98,36 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
         WriteU32(file, static_cast<std::uint32_t>(name.size()));
         file.write(name.data(), static_cast<std::streamsize>(name.size()));
         file.put(layer.Metadata().visible ? 1 : 0);
-        WriteU32(file, static_cast<std::uint32_t>(std::clamp(layer.Metadata().blend, 0, 5)));
+        WriteU32(file, static_cast<std::uint32_t>(std::clamp(layer.Metadata().blend, 0, kLayerBlendCount - 1)));
         WriteU32(file, static_cast<std::uint32_t>(std::clamp(layer.Metadata().opacity, 0, 100)));
         for (int y = 0; y < layer.Bitmap().height(); ++y) {
             for (int x = 0; x < layer.Bitmap().width(); ++x) {
                 WriteU32(file, layer.Bitmap().GetPixel(Point{x, y}).argb);
             }
+        }
+        if (v3) {
+            const LayerMetadata& m = layer.Metadata();
+            WriteU32(file, (layer.mask ? 1u : 0u) | (m.style.shadow ? 2u : 0u) |
+                               (m.style.outline ? 4u : 0u) | (m.style.glow ? 8u : 0u));
+            WriteU32(file, static_cast<std::uint32_t>(std::clamp(m.style.size, 1, 100)));
+            WriteU32(file, m.style.outlineColor);
+            WriteU32(file, m.style.glowColor);
+            WriteU32(file, static_cast<std::uint32_t>(std::clamp(m.adjust, 0, kLayerAdjustCount - 1)));
+            WriteU32(file, static_cast<std::uint32_t>(std::max(0, m.group)));
+            if (layer.mask)
+                for (int y = 0; y < layer.mask->height(); ++y)
+                    for (int x = 0; x < layer.mask->width(); ++x)
+                        WriteU32(file, layer.mask->GetPixel(Point{x, y}).argb);
+        }
+    }
+    if (v3) {
+        WriteU32(file, static_cast<std::uint32_t>(stack.Groups().size()));
+        for (const LayerGroup& g : stack.Groups()) {
+            WriteU32(file, static_cast<std::uint32_t>(g.id));
+            file.put(g.visible ? 1 : 0);
+            WriteU32(file, static_cast<std::uint32_t>(std::clamp(g.opacity, 0, 100)));
+            WriteU32(file, static_cast<std::uint32_t>(g.name.size()));
+            file.write(g.name.data(), static_cast<std::streamsize>(g.name.size()));
         }
     }
     return static_cast<bool>(file);
@@ -102,7 +140,8 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
     file.read(magic, sizeof(magic));
     const bool isV2 = std::memcmp(magic, kMagic, sizeof(kMagic)) == 0;
     const bool isV1 = std::memcmp(magic, kMagicV1, sizeof(kMagicV1)) == 0;
-    if (!isV1 && !isV2) return nullptr;
+    const bool isV3 = std::memcmp(magic, kMagicV3, sizeof(kMagicV3)) == 0;
+    if (!isV1 && !isV2 && !isV3) return nullptr;
 
     std::uint32_t w = 0;
     std::uint32_t h = 0;
@@ -136,9 +175,10 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
             const int visible = file.get();
             if (visible < 0) return nullptr;
             std::uint32_t blend = 0, opacity = 100;  // v1 files: Normal, 100%
-            if (isV2) {
+            if (isV2 || isV3) {
                 if (!ReadU32(file, blend) || !ReadU32(file, opacity)) return nullptr;
-                if (blend > 5 || opacity > 100) return nullptr;
+                if (blend >= static_cast<std::uint32_t>(isV3 ? kLayerBlendCount : 6) || opacity > 100)
+                    return nullptr;
             }
             auto bitmap = Image::Create(Size{static_cast<int>(w), static_cast<int>(h)});
             for (std::uint64_t p = 0; p < totalPixels; ++p) {
@@ -151,7 +191,50 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
             metadata.visible = visible != 0;
             metadata.blend = static_cast<int>(blend);
             metadata.opacity = static_cast<int>(opacity);
+            std::unique_ptr<Image> mask;
+            if (isV3) {
+                std::uint32_t flags = 0, size = 0, adjust = 0, group = 0;
+                if (!ReadU32(file, flags) || !ReadU32(file, size) ||
+                    !ReadU32(file, metadata.style.outlineColor) || !ReadU32(file, metadata.style.glowColor) ||
+                    !ReadU32(file, adjust) || !ReadU32(file, group))
+                    return nullptr;
+                if (flags > 15 || size < 1 || size > 100 || group > 1000000 ||
+                    adjust >= static_cast<std::uint32_t>(kLayerAdjustCount))
+                    return nullptr;
+                metadata.style.shadow = (flags & 2) != 0;
+                metadata.style.outline = (flags & 4) != 0;
+                metadata.style.glow = (flags & 8) != 0;
+                metadata.style.size = static_cast<int>(size);
+                metadata.adjust = static_cast<int>(adjust);
+                metadata.group = static_cast<int>(group);
+                if (flags & 1) {
+                    mask = Image::Create(Size{static_cast<int>(w), static_cast<int>(h)});
+                    for (std::uint64_t p = 0; p < totalPixels; ++p)
+                        if (!ReadU32(file, mask->Bitmap()[p])) return nullptr;
+                }
+            }
             stack->Layers().emplace_back(std::move(bitmap), std::move(metadata));
+            stack->Layers().back().mask = std::move(mask);
+        }
+        if (isV3) {
+            std::uint32_t groupCount = 0;
+            if (!ReadU32(file, groupCount) || groupCount > kMaxProjectLayers) return nullptr;
+            for (std::uint32_t i = 0; i < groupCount; ++i) {
+                LayerGroup g;
+                std::uint32_t id = 0, opacity = 0, length = 0;
+                if (!ReadU32(file, id) || id == 0 || id > 1000000) return nullptr;
+                const int shown = file.get();
+                if (shown < 0 || !ReadU32(file, opacity) || opacity > 100 || !ReadU32(file, length) ||
+                    length > 4096)
+                    return nullptr;
+                g.name.assign(length, '\0');
+                file.read(g.name.data(), static_cast<std::streamsize>(length));
+                if (!file) return nullptr;
+                g.id = static_cast<int>(id);
+                g.visible = shown != 0;
+                g.opacity = static_cast<int>(opacity);
+                stack->Groups().push_back(g);
+            }
         }
     } catch (const std::bad_alloc&) {
         return nullptr;  // hostile dimensions that passed the caps on a small-memory machine

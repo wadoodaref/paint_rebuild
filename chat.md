@@ -2649,3 +2649,13 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Also fixed: the docked History panel did not scroll to the current step.
 - Verification: MSVC build; pr_selftest 651 / 0 FAIL. In the running app (posted clicks, synthetic picture): all seven brushes, aligned clone, Retouch menu, leaving Advanced mode returns to the Pencil, History follows.
 - Not verified: a real photo (blemish on skin, real flash red-eye); a real mouse; Size and Opacity changes with a retouch brush active.
+
+## Session 202 – 2026-12-09 – Advanced mode A4: layers
+- Request: "Yes, start A4".
+- Added (Layers dock, Advanced mode): Blend list with 14 modes; Options menu with layer masks (new / from selection / hiding selection / paint on the mask / invert / apply / delete), drop shadow, outline and glow, 11 adjustment layers, groups (show/hide, opacity). Painting on a mask: black hides, white or erased shows. An adjustment layer is always painted through its mask.
+- Project format: v3 (`PRPROJ3`) only when a new feature is used; v1/v2 still open.
+- Fixed on the way: switching layers after an unsaved edit could mark the document as saved; a single layer with opacity or blend did not show it; the layer list could hide the active layer.
+- Effects speed-up: sliding max in constant time, cache-friendly columns, effects computed only around the drawing.
+- Verification: MSVC build; pr_selftest 706 / 0 FAIL. In the running app (posted messages, synthetic picture): shadow, outline, mask from selection, mask painting, adjustment layer and its mask, group with 50% opacity, blend list value, flip with masks, save as project and reopen (sampled canvas identical), layer list follows, Easy mode ignores the new commands, Options menu opens.
+- Not verified: a real mouse; the sub-menus opened by hand (commands were sent directly); Glow in the app (self-test only); a real photo.
+- Open: redraw on a 12 MP picture takes about 0.25-0.6 s with two plain layers and 1.6-2.3 s with all effects on a large shape (measured on a fully loaded CPU).

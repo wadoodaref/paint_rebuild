@@ -1615,6 +1615,158 @@ static void TestFloatingRotationAndRevision() {
     CHECK(live.revision() > second);
 }
 
+static void TestLayersA4() {
+    const Size size{40, 40};
+    const std::uint32_t white = MakeColor(255, 255, 255, 255).argb;
+    const std::uint32_t black = MakeColor(0, 0, 0, 255).argb;
+    const std::uint32_t red = MakeColor(255, 0, 0, 255).argb;
+    auto at = [](const Image& im, int x, int y) { return im.GetPixel(Point{x, y}).argb; };
+
+    // New blend modes, on one channel pair.
+    const std::uint32_t d = MakeColor(100, 100, 100, 255).argb, s = MakeColor(200, 200, 200, 255).argb;
+    auto blue = [&](LayerBlend b) { return BlendLayerPixel(d, s, b, 100) & 0xFF; };
+    CHECK(blue(LayerBlend::Add) == 255);
+    CHECK(blue(LayerBlend::Subtract) == 0);
+    CHECK(blue(LayerBlend::Difference) == 100);
+    CHECK(blue(LayerBlend::HardLight) == 189);
+    CHECK(blue(LayerBlend::ColorDodge) == 255);
+    CHECK(blue(LayerBlend::ColorBurn) == 0 + 255 - (155 * 255 / 200));
+    CHECK(blue(LayerBlend::SoftLight) > 100 && blue(LayerBlend::SoftLight) < 200);
+
+    // Mask: from coverage, painted, inverted, applied.
+    LayerDoc doc;
+    std::unique_ptr<Image> live = Image::Create(size, Color{white});
+    doc.Add(live);
+    *live = *Image::Create(size, Color{red});
+    CHECK(doc.NeedsComposite());
+    Mask8 half(40 * 40, 0);
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 20; ++x) half[static_cast<size_t>(y) * 40 + x] = 255;
+    doc.AddMask(&half, live);
+    CHECK(doc.HasMask(1) && !doc.EditingMask());
+    CHECK(at(*doc.Composite(*live), 5, 5) == red);
+    CHECK(at(*doc.Composite(*live), 30, 5) == white);
+    CHECK(doc.BeginMaskEdit(live));
+    live->Bitmap()[5 * 40 + 5] = black;   // paint on the mask
+    CHECK(at(*doc.Composite(*live), 5, 5) == white);
+    CHECK(at(doc.LayerImage(1, *live), 5, 5) == red);   // the pixels are untouched
+    live->Bitmap()[5 * 40 + 6] = 0;       // erased to see-through shows the layer
+    CHECK(at(*doc.Composite(*live), 6, 5) == red);
+    CHECK(doc.EndMaskEdit(live));
+    CHECK(at(*live, 5, 5) == red);
+    CHECK(doc.InvertMask(live));
+    CHECK(at(*doc.Composite(*live), 30, 5) == red);
+    CHECK(at(*doc.Composite(*live), 10, 10) == white);
+    CHECK(doc.ApplyMask(live));
+    CHECK(!doc.HasMask(1) && (at(*live, 10, 10) >> 24) == 0 && at(*live, 30, 5) == red);
+
+    // Adjustment layer: changes what is below, only where its mask allows.
+    LayerDoc adj;
+    std::unique_ptr<Image> img = Image::Create(size, Color{red});
+    adj.AddAdjustment(LayerAdjust::Invert, img);
+    CHECK(adj.Count() == 2 && adj.EditingMask() && adj.HasMask(1));
+    CHECK(at(*adj.Composite(*img), 3, 3) == MakeColor(0, 255, 255, 255).argb);
+    img->Bitmap()[3 * 40 + 3] = black;
+    CHECK(at(*adj.Composite(*img), 3, 3) == red);
+    CHECK(!adj.DeleteMask(img) && !adj.EndMaskEdit(img));
+    adj.SetOpacity(1, 0);
+    CHECK(at(*adj.Composite(*img), 9, 9) == red);
+    adj.SetOpacity(1, 100);
+    adj.Select(0, img);
+    CHECK(!adj.EditingMask() && at(*img, 9, 9) == red);
+    adj.Select(1, img);
+    CHECK(adj.EditingMask() && at(*img, 3, 3) == black);
+    CHECK(adj.MergeDown(img));
+    CHECK(adj.Count() == 1 && at(*img, 3, 3) == red && at(*img, 9, 9) == MakeColor(0, 255, 255, 255).argb);
+
+    // Layer effects follow the shape of the pixels.
+    LayerDoc fx;
+    std::unique_ptr<Image> top = Image::Create(size, Color{white});
+    fx.Add(top);
+    for (int y = 10; y < 20; ++y)
+        for (int x = 10; x < 20; ++x) top->Bitmap()[y * 40 + x] = red;
+    LayerStyle style;
+    style.outline = true;
+    style.size = 8;
+    fx.SetStyle(1, style);
+    CHECK(at(*fx.Composite(*top), 8, 15) == black);      // 4 px outline
+    CHECK(at(*fx.Composite(*top), 15, 15) == red);
+    CHECK(at(*fx.Composite(*top), 2, 2) == white);
+    style.outline = false;
+    style.shadow = true;
+    fx.SetStyle(1, style);
+    CHECK((at(*fx.Composite(*top), 24, 24) & 0xFF) < 200);  // down and right
+    CHECK(at(*fx.Composite(*top), 5, 5) == white);          // not up and left
+    style.shadow = false;
+    style.glow = true;
+    fx.SetStyle(1, style);
+    CHECK(at(*fx.Composite(*top), 6, 15) != white);
+
+    // Groups hide and fade together and stay in one piece.
+    LayerDoc grp;
+    std::unique_ptr<Image> g = Image::Create(size, Color{white});
+    grp.Add(g);
+    *g = *Image::Create(size, Color{red});
+    grp.Add(g);
+    CHECK(grp.GroupWithBelow());
+    const int id = grp.Group(2);
+    CHECK(id != 0 && grp.Group(1) == id && grp.Group(0) == 0);
+    grp.SetGroupVisible(id, false);
+    CHECK(at(*grp.Composite(*g), 1, 1) == white);
+    grp.SetGroupVisible(id, true);
+    grp.SetGroupOpacity(id, 50);
+    const std::uint32_t faded = at(*grp.Composite(*g), 1, 1);
+    CHECK(((faded >> 16) & 0xFF) == 255 && (faded & 0xFF) > 120 && (faded & 0xFF) < 135);
+    grp.Select(1, g);
+    CHECK(grp.MoveActive(-1));            // first step only leaves the group
+    CHECK(grp.Active() == 1 && grp.Group(1) == 0 && grp.Group(2) == id);
+
+    // Geometry reaches masks too.
+    LayerDoc geo;
+    std::unique_ptr<Image> gi = Image::Create(size, Color{red});
+    geo.AddMask(&half, gi);
+    geo.ForEachLayer(*gi, [](Image& im, bool) { im.ResizeCanvas(Size{50, 40}, Color{0}); });
+    CHECK(geo.MaskImage(0, *gi)->width() == 50);
+
+    // Project round trip (v3) and plain documents stay v2.
+    const auto dir = std::filesystem::temp_directory_path();
+    LayerStack stack(size);
+    stack.InsertLayer(Image::Create(size, Color{red}), "a");
+    CHECK(SaveProject(stack, dir / "pr_a4_plain.prproj"));
+    {
+        std::ifstream in(dir / "pr_a4_plain.prproj", std::ios::binary);
+        char magic[8] = {};
+        in.read(magic, 8);
+        CHECK(magic[6] == '2');
+    }
+    stack.InsertLayer(Image::Create(size, Color{0}), "b");
+    ImageLayer& layer = stack.Layers().back();
+    layer.mask = Image::Create(size, Color{black});
+    layer.Metadata().blend = static_cast<int>(LayerBlend::Subtract);
+    layer.Metadata().adjust = static_cast<int>(LayerAdjust::Sepia);
+    layer.Metadata().style.glow = true;
+    layer.Metadata().style.size = 13;
+    layer.Metadata().group = 4;
+    stack.Groups().push_back(LayerGroup{4, "Group 4", false, 70});
+    CHECK(SaveProject(stack, dir / "pr_a4.prproj"));
+    auto back = LoadProject(dir / "pr_a4.prproj");
+    CHECK(back != nullptr);
+    if (back) {
+        const ImageLayer& b = back->Layers()[1];
+        CHECK(b.mask && at(*b.mask, 1, 1) == black);
+        CHECK(b.Metadata().blend == 13 && b.Metadata().adjust == static_cast<int>(LayerAdjust::Sepia));
+        CHECK(b.Metadata().style.glow && !b.Metadata().style.shadow && b.Metadata().style.size == 13);
+        CHECK(b.Metadata().group == 4 && back->Groups().size() == 1);
+        CHECK(!back->Groups()[0].visible && back->Groups()[0].opacity == 70 &&
+              back->Groups()[0].name == "Group 4");
+        CHECK(!back->Layers()[0].mask);
+    }
+    std::filesystem::resize_file(dir / "pr_a4.prproj", std::filesystem::file_size(dir / "pr_a4.prproj") - 5);
+    CHECK(LoadProject(dir / "pr_a4.prproj") == nullptr);
+    std::filesystem::remove(dir / "pr_a4.prproj");
+    std::filesystem::remove(dir / "pr_a4_plain.prproj");
+}
+
 static void TestLayerGeometryFill() {
     Image upper(Size{10, 10}, MakeColor(0, 0, 0, 0));
     upper.FillRect(Rect{3, 3, 4, 4}, MakeColor(0, 255, 0));
@@ -2019,6 +2171,7 @@ int main() {
     TestMagicSelectEdge();
     TestSelectionMask();
     TestRetouch();
+    TestLayersA4();
     TestEraserToClear();
     TestMagicSelectAutofill();
     TestFloatingRotationAndRevision();

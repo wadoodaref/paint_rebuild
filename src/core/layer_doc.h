@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "image.h"
+#include "selection_mask.h"
 
 namespace pr {
 
@@ -28,13 +29,59 @@ enum class LayerBlend : int {
     Overlay = 3,
     Darken = 4,
     Lighten = 5,
+    ColorDodge = 6,
+    ColorBurn = 7,
+    HardLight = 8,
+    SoftLight = 9,
+    Difference = 10,
+    Exclusion = 11,
+    Add = 12,
+    Subtract = 13,
 };
-constexpr int kLayerBlendCount = 6;
+constexpr int kLayerBlendCount = 14;
 const char* LayerBlendName(LayerBlend blend);  // "Normal", "Multiply", ...
 // Blends one source pixel over one destination pixel, applying `opacity`
 // percent (0..100, clamped) to the source alpha first. Pure function, so the
 // self-test can check it without a document.
 std::uint32_t BlendLayerPixel(std::uint32_t dst, std::uint32_t src, LayerBlend blend, int opacity);
+
+// An adjustment layer has no pixels of its own: it changes how everything below it looks.
+// Its opacity is the strength and its mask limits where it acts.
+enum class LayerAdjust : int {
+    None = 0, Brighter, Darker, MoreContrast, LessContrast, MoreColor, LessColor,
+    Warmer, Cooler, BlackAndWhite, Sepia, Invert,
+};
+constexpr int kLayerAdjustCount = 12;
+const char* LayerAdjustName(LayerAdjust adjust);
+void ApplyLayerAdjust(Image& image, LayerAdjust adjust);
+
+// Effects drawn behind a layer from the shape of its pixels.
+struct LayerStyle {
+    bool shadow = false, outline = false, glow = false;
+    int size = 8;                              // pixels, [1, 100]
+    std::uint32_t outlineColor = 0xFF000000u;
+    std::uint32_t glowColor = 0xFFFFD54Fu;
+    bool Any() const { return shadow || outline || glow; }
+};
+
+// Neighbouring layers that are shown, hidden and faded together.
+struct LayerGroup {
+    int id = 0;
+    std::string name;
+    bool visible = true;
+    int opacity = 100;
+};
+
+// What a layer carries besides name, visibility, blend and opacity.
+struct LayerExtras {
+    std::unique_ptr<Image> mask;
+    LayerStyle style;
+    LayerAdjust adjust = LayerAdjust::None;
+    int group = 0;                             // 0 = not grouped
+};
+
+// How much of the layer a mask pixel lets through: white or see-through = all, black = none.
+int MaskCoverage(std::uint32_t maskPixel);
 
 class LayerDoc {
 public:
@@ -48,7 +95,8 @@ public:
     void SetAll(std::vector<std::unique_ptr<Image>> images, std::vector<std::string> names,
                 std::vector<bool> visible, int active, std::unique_ptr<Image>& live,
                 const std::vector<LayerBlend>& blends = {},
-                const std::vector<int>& opacities = {});
+                const std::vector<int>& opacities = {},
+                std::vector<LayerExtras> extras = {}, std::vector<LayerGroup> groups = {});
 
     int Count() const { return static_cast<int>(slots_.size()); }
     int Active() const { return active_; }
@@ -71,7 +119,36 @@ public:
     bool MoveActive(int direction);                    // +1 toward the top, -1 toward the bottom
     bool MergeDown(std::unique_ptr<Image>& live);      // active merges into the layer below
 
-    // Pixels of layer i (the live image for the active one).
+    // Masks. While a mask is being painted the live image is the mask, so every drawing
+    // tool works on it. An adjustment layer is always in that state when it is active.
+    bool HasMask(int i) const;
+    bool EditingMask() const { return editingMask_; }
+    const Image* MaskImage(int i, const Image& live) const;             // null without a mask
+    void AddMask(const Mask8* coverage, std::unique_ptr<Image>& live);  // null = show all
+    bool BeginMaskEdit(std::unique_ptr<Image>& live);
+    bool EndMaskEdit(std::unique_ptr<Image>& live);                     // not on adjustment layers
+    bool InvertMask(std::unique_ptr<Image>& live);
+    bool DeleteMask(std::unique_ptr<Image>& live);                      // not on adjustment layers
+    bool ApplyMask(std::unique_ptr<Image>& live);                       // bakes it into the pixels
+
+    const LayerStyle& Style(int i) const { return slots_[static_cast<size_t>(i)].style; }
+    void SetStyle(int i, const LayerStyle& style);
+    LayerAdjust Adjust(int i) const { return slots_[static_cast<size_t>(i)].adjust; }
+    void AddAdjustment(LayerAdjust adjust, std::unique_ptr<Image>& live);
+    void SetAdjust(int i, LayerAdjust adjust);                          // adjustment layers only
+
+    int Group(int i) const { return slots_[static_cast<size_t>(i)].group; }
+    const LayerGroup* FindGroup(int id) const;
+    const std::vector<LayerGroup>& Groups() const { return groups_; }
+    bool GroupWithBelow();
+    bool Ungroup();                                                     // the active layer's group
+    void SetGroupVisible(int id, bool visible);
+    void SetGroupOpacity(int id, int percent);
+
+    // False only for one ordinary layer, whose composite is the live image itself.
+    bool NeedsComposite() const;
+
+    // Pixels of layer i (the live image for the active one, unless its mask is being painted).
     const Image& LayerImage(int i, const Image& live) const;
     std::unique_ptr<Image> Composite(const Image& live) const;   // visible layers, bottom to top
     std::uint64_t Signature(const Image& live) const;            // changes whenever Composite would
@@ -87,8 +164,19 @@ private:
         bool visible = true;
         LayerBlend blend = LayerBlend::Normal;
         int opacity = 100;            // percent, [0, 100]
+        std::unique_ptr<Image> mask;  // null while it is the live image
+        LayerStyle style;
+        LayerAdjust adjust = LayerAdjust::None;
+        int group = 0;
     };
+    void Park(std::unique_ptr<Image>& live);       // live goes back into the active slot
+    void Take(std::unique_ptr<Image>& live);       // the active slot becomes live
+    void Render(Image& out, int i, const Image& live) const;
+    void PruneGroups();
     std::vector<Slot> slots_;
+    std::vector<LayerGroup> groups_;
+    bool editingMask_ = false;
+    int nextGroup_ = 1;
     int active_ = 0;
     std::uint64_t epoch_ = 0;         // bumped on visibility/structure changes
     int nextNumber_ = 2;

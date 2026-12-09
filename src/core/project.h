@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "image.h"
+#include "layer_doc.h"
 
 namespace pr {
 
@@ -22,6 +23,10 @@ struct LayerMetadata {
     // percent [0, 100]. Defaults keep old (v1) files loading as Normal/100.
     int blend = 0;
     int opacity = 100;
+    // v3 fields.
+    LayerStyle style;
+    int adjust = 0;   // pr::LayerAdjust
+    int group = 0;
 };
 
 class ImageLayer {
@@ -31,6 +36,7 @@ public:
     const Image& Bitmap() const { return *bitmap_; }
     LayerMetadata& Metadata() { return metadata_; }
     const LayerMetadata& Metadata() const { return metadata_; }
+    std::unique_ptr<Image> mask;   // optional, same size as the stack (v3)
 
 private:
     std::unique_ptr<Image> bitmap_;
@@ -50,6 +56,8 @@ public:
     Background& GetBackground() { return background_; }
     const Background& GetBackground() const { return background_; }
     std::vector<ImageLayer>& Layers() { return layers_; }
+    std::vector<LayerGroup>& Groups() { return groups_; }
+    const std::vector<LayerGroup>& Groups() const { return groups_; }
     const std::vector<ImageLayer>& Layers() const { return layers_; }
 
     void InsertLayer(std::unique_ptr<Image> bitmap, const std::string& name);
@@ -65,6 +73,7 @@ private:
     Size size_;
     Background background_;
     std::vector<ImageLayer> layers_;
+    std::vector<LayerGroup> groups_;
     std::unique_ptr<Image> preview_;
     double dpiX_ = 96.0;
     double dpiY_ = 96.0;
