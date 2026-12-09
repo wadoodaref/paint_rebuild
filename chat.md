@@ -2830,3 +2830,7 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - A/B in the same session, interleaved, loaded machine, min of 6 runs: Sharpen 4178 -> 1262 ms, Reduce noise 5064 -> 1730 ms (~3x). The output is bit-identical (same pixel checksums for both filters), so this is a pure speedup.
 - Verification: MSVC 0 warnings; pr_selftest 1096 / 0 FAIL (the existing TestDetail checks still pass). `build.ps1 -Only corelib` was run successfully: `build\pr_core.lib` produced.
 - Not verified: timing on an idle PC; the filters by hand in the app.
+
+## Session 226 - 2026-12-10 - Docs synced after Sessions 224-225
+- `HANDOFF_CONTINUATION_PROMPT.md`: current state updated (1096 checks; Border on layers, corelib target, Sharpen/Reduce-noise speedup with the measured numbers; the 71/52 ms figures from Session 221 noted as dialog-open timings, not filter times).
+- `PROJECT_PLAN.md`: Border and Detail rows note the 2026-12-10 changes.

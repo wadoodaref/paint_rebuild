@@ -165,9 +165,9 @@ Easy-to-use rules for every stage:
 
 Curves: DONE 2026-12-09 (Image tab > Photo > Curves, `src/core/curves.*`, `src/app/curves_dialog.*`; drag a line, per-colour curves, quick fixes, Show original, Reset; recorded as a step).
 
-Sharpen and Reduce noise: DONE 2026-12-09 (Image tab > Detail, `src/core/detail.*`; unsharp mask with amount / radius / threshold; edge-keeping grain smoothing; both recordable).
+Sharpen and Reduce noise: DONE 2026-12-09 (Image tab > Detail, `src/core/detail.*`; unsharp mask with amount / radius / threshold; edge-keeping grain smoothing; both recordable). About 3x faster on a 12 MP photo since 2026-12-10 (column-blocked vertical blur pass, horizontal pass split over cores; output bit-identical).
 
-Border: DONE 2026-12-09 (Image tab > Create > Border; FastStone's Add border idea; `src/core/border.*`).
+Border: DONE 2026-12-09 (Image tab > Create > Border; FastStone's Add border idea; `src/core/border.*`). Also works on layered pictures since 2026-12-10 (the ring is painted only on the bottom layer; the preview restores exactly).
 
 Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/frame_mask.*`, `lens.*`, `bump_map.*`; recordable as steps).
 
