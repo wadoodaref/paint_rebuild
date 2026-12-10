@@ -2841,3 +2841,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 
 ## Session 228 - 2026-12-10 - Windows share sheet opened in a test
 - Scripted real-app check: File > Share (command 117) on an opened picture. `ShowShareUIForWindow` returned success (the failure path would show a "Windows sharing could not be opened." message box; none appeared), then the app was closed. This is the first test of the share path; picking a share target in the sheet is still untried.
+
+## Session 229 - 2026-12-10 - Four more Effects-dock filters (no UI change)
+- Added `src/core/stylize.*` (pure pixel maths, rows split over cores): Motion blur (angle, length), Zoom blur (radial toward the centre, reach = strength), Add noise (deterministic per seed, so a replayed step matches), Lighting (directional light: the side `angleDegrees` points at is brightened, the other side darkened).
+- Registered in the Effects dock / Effects menu as Advanced-mode features 422-425 (Motion blur, Zoom blur, Add noise, Lighting) - the registry is the documented seam, so the shell was not touched. They get undo, selection-awareness and step recording like every registry effect.
+- Test: `TestStylize()` (blur runs along its angle only and keeps alpha, flat pictures stay flat, zoom blob spreads outward, noise repeatable/bounded/alpha kept, lighting sign and strength 0). Two first-run failures were real design findings and were fixed, not papered over: the zoom reach was too small to do anything (0.35 -> 1.0 of the distance) and the lighting gradient ran opposite to its documented meaning.
+- Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL.

@@ -11,6 +11,7 @@
 #include "../core/retouch.h"
 #include "../core/curves.h"
 #include "../core/detail.h"
+#include "../core/stylize.h"
 #include "../core/frame_mask.h"
 #include "../core/lens.h"
 #include "../core/bump_map.h"
@@ -2007,6 +2008,57 @@ static void TestDetail() {
     CHECK(std::equal(r1.Bitmap(), r1.Bitmap() + 400, r2.Bitmap()));
 }
 
+static void TestStylize() {
+    // Motion blur runs along its angle only, keeps alpha, and a flat picture stays flat.
+    Image m(Size{21, 9}, MakeColor(0, 0, 0, 255));
+    m.SetPixel(Point{10, 4}, MakeColor(255, 255, 255, 255));
+    MotionBlur(m, 0, 5);
+    CHECK(Red(m.GetPixel(Point{12, 4})) > 0);
+    CHECK(Red(m.GetPixel(Point{10, 2})) == 0);
+    CHECK(Alpha(m.GetPixel(Point{12, 4})) == 255);
+    Image flat(Size{8, 8}, MakeColor(50, 60, 70, 200));
+    MotionBlur(flat, 37, 7);
+    CHECK(Red(flat.GetPixel(Point{3, 3})) == 50 && Alpha(flat.GetPixel(Point{3, 3})) == 200);
+    // Zoom blur spreads a centre blob outward but leaves the centre and the edge clamp intact.
+    Image z(Size{21, 21}, MakeColor(0, 0, 0, 255));
+    for (int yy = 9; yy <= 11; ++yy)
+        for (int xx = 9; xx <= 11; ++xx) z.SetPixel(Point{xx, yy}, MakeColor(255, 255, 255, 255));
+    ZoomBlur(z, 50);
+    CHECK(Red(z.GetPixel(Point{10, 10})) == 255);
+    CHECK(Red(z.GetPixel(Point{12, 10})) > 0 && Red(z.GetPixel(Point{10, 12})) > 0);
+    Image zflat(Size{9, 9}, MakeColor(80, 90, 100, 128));
+    ZoomBlur(zflat, 60);
+    CHECK(Red(zflat.GetPixel(Point{4, 4})) == 80 && Alpha(zflat.GetPixel(Point{1, 1})) == 128);
+    ZoomBlur(zflat, 0);
+    CHECK(Red(zflat.GetPixel(Point{4, 4})) == 80);
+    // Add noise: repeatable by seed, bounded by the amount, alpha kept; amount 0 is a no-op.
+    Image n1(Size{16, 16}, MakeColor(100, 100, 100, 128));
+    Image n2(n1), n3(n1);
+    AddNoise(n1, 20, 7);
+    AddNoise(n2, 20, 7);
+    AddNoise(n3, 20, 8);
+    bool same = true, differs = false, bounded = true, alphaKept = true;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const Color a = n1.GetPixel(Point{x, y});
+            same = same && a.argb == n2.GetPixel(Point{x, y}).argb;
+            differs = differs || a.argb != n3.GetPixel(Point{x, y}).argb;
+            bounded = bounded && std::abs(Red(a) - 100) <= 20;
+            alphaKept = alphaKept && Alpha(a) == 128;
+        }
+    CHECK(same && differs && bounded && alphaKept);
+    Image n0(n1);
+    AddNoise(n0, 0, 7);
+    CHECK(n0.GetPixel(Point{3, 3}).argb == n1.GetPixel(Point{3, 3}).argb);
+    // Lighting brightens the lit side and darkens the other; strength 0 changes nothing.
+    Image lit(Size{41, 21}, MakeColor(100, 100, 100, 255));
+    ApplyLighting(lit, 0, 50);   // light from the left
+    CHECK(Red(lit.GetPixel(Point{2, 10})) > 100 && Red(lit.GetPixel(Point{38, 10})) < 100);
+    Image unlit(Size{8, 8}, MakeColor(90, 80, 70, 255));
+    ApplyLighting(unlit, 135, 0);
+    CHECK(unlit.GetPixel(Point{1, 1}).argb == MakeColor(90, 80, 70, 255).argb);
+}
+
 static void TestFrameMask() {
     // Oval mask: the corners go transparent, the centre stays opaque.
     Image img(Size{100, 80}, MakeColor(120, 60, 30, 255));
@@ -2874,6 +2926,7 @@ int main() {
     TestCompositeCache();
     TestCurves();
     TestDetail();
+    TestStylize();
     TestBorder();
     TestFrameMask();
     TestLens();

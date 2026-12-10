@@ -46,6 +46,7 @@
 #include "photo_dialog.h"
 #include "curves_dialog.h"
 #include "../core/detail.h"
+#include "../core/stylize.h"
 #include "../core/border.h"
 #include "../core/frame_mask.h"
 #include "../core/lens.h"
@@ -4217,6 +4218,10 @@ static void RegisterBuiltInFeatures() {
     add(420, L"&Oil paint", L"Oil paint", EditorMode::Advanced, [](Image& i) { i.OilPaint(3); });
     add(421, L"&Remove background", L"Make the background (corner colour) transparent", EditorMode::Easy,
         [](Image& i) { i.RemoveBackground(60); });
+    add(422, L"Motion &blur", L"Motion blur (12 px)", EditorMode::Advanced, [](Image& i) { pr::MotionBlur(i, 0, 12); });
+    add(423, L"&Zoom blur", L"Zoom blur (radial)", EditorMode::Advanced, [](Image& i) { pr::ZoomBlur(i, 40); });
+    add(424, L"Add &noise", L"Add noise", EditorMode::Advanced, [](Image& i) { pr::AddNoise(i, 24, 1); });
+    add(425, L"L&ighting", L"Lighting from the top left", EditorMode::Advanced, [](Image& i) { pr::ApplyLighting(i, 135, 40); });
 }
 
 static void RebuildEffectsMenu() {
