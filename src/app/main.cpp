@@ -5850,18 +5850,99 @@ static void SaveSteps() {
     CloseHandle(f);
 }
 
-static void LoadSteps() {
-    const std::wstring path = StepsFilePath();
-    if (path.empty()) return;
+static bool ReadStepsFile(const std::wstring& path, std::vector<pr::Step>& steps) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
+    if (f == INVALID_HANDLE_VALUE) return false;
     std::string text(65536, '\0');
     DWORD got = 0;
     ReadFile(f, text.data(), static_cast<DWORD>(text.size()), &got, nullptr);
     CloseHandle(f);
     text.resize(got);
     std::vector<pr::Step> read;
-    if (pr::StepsFromText(text, read)) g_steps = std::move(read);
+    if (!pr::StepsFromText(text, read)) return false;
+    steps = std::move(read);
+    return true;
+}
+
+static void LoadSteps() {
+    const std::wstring path = StepsFilePath();
+    if (!path.empty()) ReadStepsFile(path, g_steps);
+}
+
+// Every stopped recording is also kept under recordings\ so an older one can be
+// replayed later (the plan's "the step recorder keeps one recording only" gap).
+static std::wstring RecordingsDirectory() {
+    const std::wstring p = StepsFilePath();
+    const auto slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? L"" : p.substr(0, slash) + L"\\recordings";
+}
+
+// Newest first: the timestamped names sort chronologically.
+static std::vector<std::wstring> ListRecordings() {
+    std::vector<std::wstring> out;
+    const std::wstring dir = RecordingsDirectory();
+    if (dir.empty()) return out;
+    WIN32_FIND_DATAW data{};
+    HANDLE h = FindFirstFileW((dir + L"\\recording-*.txt").c_str(), &data);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            out.push_back(dir + L"\\" + data.cFileName);
+    } while (FindNextFileW(h, &data));
+    FindClose(h);
+    std::sort(out.rbegin(), out.rend());
+    return out;
+}
+
+static void ArchiveSteps() {
+    if (g_steps.empty()) return;
+    const std::wstring dir = RecordingsDirectory();
+    if (dir.empty()) return;
+    CreateDirectoryW(dir.c_str(), nullptr);
+    // Do not duplicate the newest recording when nothing changed since it.
+    const std::vector<std::wstring> existing = ListRecordings();
+    if (!existing.empty()) {
+        std::vector<pr::Step> last;
+        if (ReadStepsFile(existing.front(), last) &&
+            pr::StepsToText(last) == pr::StepsToText(g_steps)) return;
+    }
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t name[80];
+    swprintf(name, 80, L"\\recording-%04d%02d%02d-%02d%02d%02d.txt", now.wYear, now.wMonth,
+             now.wDay, now.wHour, now.wMinute, now.wSecond);
+    const std::wstring path = dir + name;
+    const std::string text = pr::StepsToText(g_steps);
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+    CloseHandle(f);
+}
+
+// Lets the user choose one of the saved recordings; false when none is saved or
+// the menu was cancelled. With one recording no menu is shown (old behaviour).
+static bool PickRecording(std::vector<pr::Step>& chosen) {
+    const std::vector<std::wstring> files = ListRecordings();
+    if (files.empty()) return false;
+    if (files.size() == 1) return ReadStepsFile(files[0], chosen);
+    HMENU m = CreatePopupMenu();
+    for (size_t i = 0; i < files.size() && i < 40; ++i) {
+        std::vector<pr::Step> s;
+        ReadStepsFile(files[i], s);
+        // recording-YYYYMMDD-HHMMSS.txt -> "2026-12-10 14:33  (5 steps)"
+        std::wstring name = files[i].substr(files[i].find_last_of(L'\\') + 1);
+        name = name.substr(10, name.size() - 14);
+        if (name.size() == 13) name = name.substr(0, 4) + L"-" + name.substr(4, 2) + L"-" + name.substr(6, 2) +
+                                   L" " + name.substr(9, 2) + L":" + name.substr(11, 2);
+        const std::wstring label = name + L"  (" + std::to_wstring(s.size()) + L" steps)";
+        AppendMenuW(m, MF_STRING, i + 1, label.c_str());
+    }
+    POINT pt; GetCursorPos(&pt);
+    const int sel = PanelMenu(m, pt.x, pt.y);
+    DestroyMenu(m);
+    if (sel <= 0) return false;
+    return ReadStepsFile(files[sel - 1], chosen);
 }
 
 static bool RunEffectById(int id, Image& image) {
@@ -5935,6 +6016,7 @@ static void DoStepsCommand(WORD id) {
         }
         g_recording = false;
         SaveSteps();
+        ArchiveSteps();
         SetTitle();
         wchar_t msg[300];
         swprintf(msg, 300, L"%d step%ls recorded.%ls", static_cast<int>(g_steps.size()), g_steps.size() == 1 ? L"" : L"s",
@@ -5947,11 +6029,20 @@ static void DoStepsCommand(WORD id) {
                                             : L"";
         int n = 0;
         for (const pr::Step& s : g_steps) list += std::to_wstring(++n) + L".  " + DescribeRecorded(s) + L"\n";
+        const int saved = static_cast<int>(ListRecordings().size());
+        if (saved > 1) list += L"\n" + std::to_wstring(saved) +
+                               L" saved recordings: File > Replay recorded steps lets you pick one.";
         MessageBoxW(g.hwnd, list.c_str(), L"Recorded steps", MB_OK);
         return;
     }
-    // 121: replay on the open picture
-    if (g_steps.empty() || g_recording || !g.image) return;
+    // 121: replay on the open picture (an older saved recording can be picked)
+    if (g_recording || !g.image) return;
+    std::vector<pr::Step> chosen;
+    if (PickRecording(chosen)) {
+        g_steps = std::move(chosen);
+        SaveSteps();   // keep steps.txt in step with the batch window's copy
+    }
+    if (g_steps.empty()) return;
     if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
     FinishTextEditor(true);
     if (g_layers.Multi()) {

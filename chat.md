@@ -2896,3 +2896,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Also: encoding now goes to `<file>.prsave` and replaces the target only on success, so a failed save cannot leave an existing picture empty.
 - Tried in the app: GIF and TIFF exported from a see-through picture, both read back with transparency and colours intact; a user sticker and a texture sticker were placed. Not exercised: saving over an existing GIF with Save, a forced encoder failure.
 - Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL.
+
+## Session 238 - 2026-12-10 - The step recorder keeps several recordings
+- Request: "proceed with this session project" (P4 known gap: "the step recorder keeps one recording only").
+- Change (`src/app/main.cpp`): every stopped recording is also archived under `%LOCALAPPDATA%\PaintRebuild\recordings\recording-YYYYMMDD-HHMMSS.txt` (duplicates of the newest one are skipped). "Replay recorded steps" shows a picker of the saved recordings (newest first, with their step counts) when there is more than one; the picked one becomes the current recording and `steps.txt` is kept in step so the batch window still uses the last choice. With one recording nothing changes. "Recorded steps..." lists the current recording and says how many are saved.
+- Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL. In the app (posted messages, img100.jpg): two recordings (invert, fliph) were saved as two timestamped files and the replay picker opened; the owner's saved state was restored after the test.
+- Not verified: real mouse picking an entry from the picker; replaying an older recording end to end (the picker selection path is the same file read the single-recording path uses).
