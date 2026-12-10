@@ -2956,3 +2956,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - A plugin runs on a copy: a failing plugin (returns 0) changes nothing. The sample `plugins\sample_grey.cpp` (grey, keeps alpha) is built by `build.ps1` into `build\plugins\sample_grey.dll` and staged into the portable package by `tools\build_portable.ps1`. `docs\PLUGINS.md` explains how to write and build one.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL (the loader is Win32, so it is tested in the app). In the app: with the sample DLL in `build\plugins`, Advanced mode + command 9800 marked the picture dirty and the plugin ran (checked with temporary logging, then the logging was removed and the final build re-checked the dirty mark).
 - Not verified: a real plugin written by someone else; unloading (DLLs stay loaded for the app's life).
+
+## Session 247 - 2026-12-10 - RAW files offered in Open (needs the system codec)
+- Request: "proceed all" (P5: RAW opening).
+- Change (`src/app/main.cpp`, Open dialog filter): .dng .cr2 .cr3 .nef .arw .orf .rw2 .raf are listed with a "Camera RAW (needs the Windows RAW codec)" group. Decoding goes through WIC, so it works when the Microsoft Raw Image Extension (or a vendor codec) is installed; without it the normal "could not be opened" message appears.
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL.
+- Not verified: actual RAW decoding - there is no RAW sample file and no RAW codec on this PC, so this wiring is untested end to end (the rule: no claim without evidence).

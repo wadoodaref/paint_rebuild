@@ -5032,7 +5032,7 @@ void SelectFile(bool save, bool project = false) {
     ofn.hwndOwner = g.hwnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
+    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Camera RAW (needs the Windows RAW codec)\0*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
     if (project) {   // preselect the layered project type
