@@ -972,7 +972,19 @@ void SetTitle() {
     }
 }
 
+std::wstring g_nextOpLabel;   // History name for the next WholeImageOperation (cleared after use)
+
+static std::wstring PlainLabel(std::wstring text) {   // drop "&" mnemonics, trailing dots and shortcuts
+    const size_t tab = text.find(L'\t');
+    if (tab != std::wstring::npos) text.resize(tab);
+    text.erase(std::remove(text.begin(), text.end(), L'&'), text.end());
+    while (!text.empty() && (text.back() == L'.' || text.back() == L' ')) text.pop_back();
+    return text;
+}
+
 void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& mutate) {
+    const std::wstring opLabel = std::move(g_nextOpLabel);
+    g_nextOpLabel.clear();
     struct BusyCursor {   // hourglass while a big picture is processed
         HCURSOR before = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
         ~BusyCursor() { SetCursor(before); }
@@ -992,7 +1004,9 @@ void WholeImageOperation(OperationKind kind, const std::function<void(Image&)>& 
     auto before = std::make_unique<Image>(*g.image);
     mutate(*g.image);
     auto after = std::make_unique<Image>(*g.image);
-    g.stock.Commit(std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after)));
+    auto op = std::make_unique<SnapshotOperation>(kind, std::move(before), std::move(after));
+    if (!opLabel.empty()) op->SetLabel(opLabel);
+    g.stock.Commit(std::move(op));
     }
     if (g.tool) g.tool->OnCancel();
     SetTitle();
@@ -5909,6 +5923,7 @@ static void RunPhotoSliders(const wchar_t* title, const std::vector<PhotoSlider>
     for (size_t i = 0; i < values.size(); ++i) changed = changed || values[i] != sliders[i].initial;
     if (ok && changed) {
         const bool record = RecordThis();
+        g_nextOpLabel = PlainLabel(title);
         WholeImageOperation(kind, make(values));
         if (record) PushStep(stepOf(values));
     }
@@ -6084,6 +6099,7 @@ static bool DoPhotoCommand(WORD id) {
     if (id == 430) {
         SettleBeforePhotoEdit();
         const bool record = RecordThis();
+        g_nextOpLabel = L"Auto fix";
         WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([](Image& i) { pr::AutoFix(i); }));
         if (record) PushStep(MakeStep(pr::StepKind::AutoFix));
     } else if (id == 431) {
@@ -6264,6 +6280,7 @@ void DoCommand(WORD id) {
     if (const Feature* feature = g_features.Find(id)) {
         if (g_features.IsAvailable(id, g_mode) && feature->apply) {
             const bool record = RecordThis();
+            g_nextOpLabel = PlainLabel(feature->name);
             WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect(feature->apply));
             if (record) PushStep(MakeStep(pr::StepKind::Effect, id));
         }
@@ -7151,6 +7168,7 @@ void DoCommand(WORD id) {
             g.image->AssignPixels(*original);   // back to the untouched pixels either way
             if (ok && !adj.IsIdentity()) {
                 const bool record = RecordThis();
+                g_nextOpLabel = L"Adjust";
                 WholeImageOperation(OperationKind::InvertColors, SelectionAwareEffect([adj](Image& i) { i.Adjust(adj); }));
                 if (record) {
                     pr::Step s = MakeStep(pr::StepKind::Adjust, adj.brightness, adj.contrast, adj.saturation);
