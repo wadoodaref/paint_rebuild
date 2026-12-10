@@ -173,12 +173,13 @@ Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/fr
 
 Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / Effects menu, Advanced; `src/core/stylize.*`; registry-only, so no ribbon change).
 
-Later, only if wanted: RAW opening, PSD import, plugins.
+Later, only if wanted: RAW opening, plugins. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE).
 
 ### Sharing with FastStone (DELAYED by the owner 2026-12-10; not in the active plan)
 Kept here only as a note for when it is resumed:
 - `src/core/` includes no `windows.h`, so it can become a library both apps link (`build.ps1 -Only corelib`).
 - Resume step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
 - Later: a GDI+ bitmap <-> `pr::Image` adapter in FastStone.
+
 
 
