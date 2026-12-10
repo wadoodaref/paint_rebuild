@@ -2936,3 +2936,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Change (`src/app/icons.cpp`, DrawIconAtSize): the drawn size is capped at the base icon's own size (for square icons) and centred in its slot; the icon pictures and the asset files are untouched.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL; the maximized UI capture (client 1349x728, 96 DPI) shows the ribbon with the smaller glyphs.
 - Not verified: a pixel-by-pixel comparison against Paint 11 (not installed here).
+
+## Session 244 - 2026-12-10 - Advanced Image tab fits the window (groups as dropdowns)
+- Request: "i feel icons are bigger and scrollbar shows they r wider than even the fullscreen" and "any item can be converted to dropdown to save space".
+- Change (`src/app/main.cpp`, Image tab, Advanced mode): the Photo group keeps Auto fix / Levels / Curves and moves Hue, Straighten, Fix page (or Apply / Cancel while fixing) and Crop ratio into a "More photo" dropdown; Detail becomes one dropdown (Sharpen, Reduce noise); Create becomes one dropdown (Gradient, Align, Border, Frame mask, Lens, Bump map); the Image group keeps Crop / Rotate / Flip / Resize and moves Invert, Adjust, Transparent, Canvas size and Effects into a "More" dropdown. Menu ids 502-505; every command keeps its old id and behaviour. The tab now fits a 1349 px client at 96 DPI, so the scroll arrows are gone.
+- Icon sizes: the earlier source-size cap (Session 243, `4f4e1c9`) is what keeps small source glyphs from being enlarged; the icon pictures are unchanged.
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL; maximized capture shows all groups of the Advanced Image tab with no scroll bar.
+- Not verified: real mouse on the new dropdowns; the owner's opinion of the grouping.

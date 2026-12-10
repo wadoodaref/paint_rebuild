@@ -2026,27 +2026,20 @@ CommandLayout BuildCommandLayout() {
 
     if (tab == 1) {
         if (g_mode == EditorMode::Advanced) {
+            // Compact groups: the main command stays a button and the rest
+            // live in one dropdown each, so the tab fits a normal window.
             const int photoLeft = x;
             addBtn(x + 4, top + 4, 100, 34, 430, L"Auto fix", "autofix_glyph.png");
             addBtn(x + 4, top + 42, 100, 34, 431, L"Levels", "levels_glyph.png");
-            addBtn(x + 108, top + 4, 100, 34, 432, L"Hue", "hue_glyph.png");
-            addBtn(x + 108, top + 42, 100, 34, 433, L"Straighten", "straighten_glyph.png");
-            if (PageFixActive()) {
-                addBtn(x + 212, top + 4, 108, 34, 436, L"Apply page", "apply_glyph.png", true);
-                addBtn(x + 212, top + 42, 108, 34, 437, L"Cancel", "cancel_glyph.png");
-            } else {
-                addBtn(x + 212, top + 4, 108, 34, 434, L"Fix page", "page_glyph.png");
-                addBtn(x + 212, top + 42, 108, 34, 435, L"Crop ratio", "crop.png", false, true);
-            }
-            addBtn(x + 324, top + 4, 100, 34, 438, L"Curves", "curves_glyph.png");
-            addBtn(x + 324, top + 42, 100, 34, 426, L"Uncurve", "page_glyph.png");
-            x += 430;
+            addBtn(x + 108, top + 4, 100, 34, 438, L"Curves", "curves_glyph.png");
+            addBtn(x + 108, top + 42, 100, 34, 504, PageFixActive() ? L"Apply / Cancel" : L"More photo",
+                   PageFixActive() ? "apply_glyph.png" : "page_glyph.png", PageFixActive(), true);
+            x += 212;
             L.groups.push_back({L"Photo", photoLeft, x});
             x += 6;
             const int detailLeft = x;
-            addBtn(x + 4, top + 4, 124, 34, 439, L"Sharpen", "sharpen_glyph.png");
-            addBtn(x + 4, top + 42, 124, 34, 449, L"Reduce noise", "denoise_glyph.png");
-            x += 136;
+            addBtn(x + 4, top + 4, 76, 72, 503, L"Detail", "sharpen_glyph.png", false, true);
+            x += 84;
             L.groups.push_back({L"Detail", detailLeft, x});
             x += 6;
             const int retouchLeft = x;
@@ -2055,13 +2048,8 @@ CommandLayout BuildCommandLayout() {
             L.groups.push_back({L"Retouch", retouchLeft, x});
             x += 6;
             const int createLeft = x;
-            addBtn(x + 4, top + 4, 76, 72, 487, L"Gradient", "fill.png", pr::GradientTool::Handles(g.toolKind), true);
-            addBtn(x + 84, top + 4, 76, 72, 495, L"Align", "ms_flip_h.png", false, true, g_layers.Multi());
-            addBtn(x + 164, top + 4, 76, 72, 496, L"Border", "border_glyph.png", false, false, !g_layers.HasMask(0) && !g_layers.EditingMask());
-            addBtn(x + 244, top + 4, 76, 72, 497, L"Frame mask", "rounded_rect.png", false, true, !g_layers.Multi() && !g_layers.HasMask(0));
-            addBtn(x + 324, top + 4, 76, 72, 498, L"Lens", "zoom_in.png");
-            addBtn(x + 404, top + 4, 76, 72, 499, L"Bump map", "shape_fill.png");
-            x += 488;
+            addBtn(x + 4, top + 4, 76, 72, 502, L"Create", "fill.png", false, true);
+            x += 84;
             L.groups.push_back({L"Create", createLeft, x});
             x += 6;
         }
@@ -2071,13 +2059,8 @@ CommandLayout BuildCommandLayout() {
         addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
         addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
         addBtn(x + 166, top + 4, 68, 72, 405, L"Resize", "resize.png");
-        addBtn(x + 238, top + 4, 68, 72, 400, L"Invert", "invert.png");
-        addBtn(x + 310, top + 4, 88, 72, 404, L"Properties", "properties.png");
-        addBtn(x + 402, top + 4, 104, 72, 313, L"Transparent", "transparent.png", g_transparentCanvas);
-        addBtn(x + 510, top + 4, 72, 72, 410, L"Adjust", "ms_opacity.png");
-        addBtn(x + 586, top + 4, 76, 72, 9008, L"Effects", "ms_palette.png", false, true);
-        addBtn(x + 666, top + 4, 104, 72, 319, L"Canvas size", "ms_size.png");
-        x += 778;
+        addBtn(x + 238, top + 4, 76, 72, 505, L"More", "properties.png", false, true);
+        x += 322;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
     }
@@ -3466,6 +3449,10 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 433: return L"Straighten a tilted picture";
         case 434: return L"Fix page: flatten a page photographed or scanned at an angle";
         case 426: return L"Uncurve page: straighten the bend of a book page (do Fix page first)";
+        case 502: return L"Create: gradient, align, border, frame mask, lens and bump map";
+        case 503: return L"Detail: sharpen and reduce noise";
+        case 504: return L"More photo fixes: hue, straighten, fix page, crop ratio, uncurve";
+        case 505: return L"More image commands: invert, adjust, transparency, canvas size, effects";
         case 435: return L"Select a fixed shape, then press Crop";
         case 436: return L"Apply page fix (Enter)";
         case 437: return L"Cancel page fix (Esc)";
@@ -6300,6 +6287,65 @@ static bool DoPhotoCommand(WORD id) {
                             s.p[1] = side;
                             return s;
                         });
+        return true;
+    }
+    if (id == 502) {   // Create group dropdown
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING | (pr::GradientTool::Handles(g.toolKind) ? MF_CHECKED : 0), 487, L"Gradient");
+        AppendMenuW(m, MF_STRING | (g_layers.Multi() ? 0 : MF_GRAYED), 495, L"Align...");
+        AppendMenuW(m, MF_STRING | (!g_layers.HasMask(0) && !g_layers.EditingMask() ? 0 : MF_GRAYED),
+                    496, L"Border...");
+        AppendMenuW(m, MF_STRING | (!g_layers.Multi() && !g_layers.HasMask(0) ? 0 : MF_GRAYED),
+                    497, L"Frame mask...");
+        AppendMenuW(m, MF_STRING, 498, L"Lens...");
+        AppendMenuW(m, MF_STRING, 499, L"Bump map...");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return true;
+    }
+    if (id == 503) {   // Detail group dropdown
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, 439, L"Sharpen...");
+        AppendMenuW(m, MF_STRING, 449, L"Reduce noise...");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return true;
+    }
+    if (id == 504) {   // Photo group dropdown (more)
+        HMENU m = CreatePopupMenu();
+        if (PageFixActive()) {
+            AppendMenuW(m, MF_STRING, 436, L"Apply page");
+            AppendMenuW(m, MF_STRING, 437, L"Cancel fix page");
+        } else {
+            AppendMenuW(m, MF_STRING, 434, L"Fix page...");
+            AppendMenuW(m, MF_STRING, 435, L"Crop ratio");
+        }
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, 432, L"Hue / saturation...");
+        AppendMenuW(m, MF_STRING, 433, L"Straighten...");
+        AppendMenuW(m, MF_STRING, 426, L"Uncurve page...");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return true;
+    }
+    if (id == 505) {   // Image group dropdown (more)
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, 400, L"Invert colours");
+        AppendMenuW(m, MF_STRING, 410, L"Adjust colours...");
+        AppendMenuW(m, MF_STRING | (g_transparentCanvas ? MF_CHECKED : 0), 313, L"Transparent background");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, 319, L"Canvas size...");
+        AppendMenuW(m, MF_STRING, 9008, L"Effects...");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
         return true;
     }
     if (id < 430 || (id > 439 && id != 449)) return false;
