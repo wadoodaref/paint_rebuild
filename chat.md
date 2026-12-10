@@ -2847,3 +2847,6 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Registered in the Effects dock / Effects menu as Advanced-mode features 422-425 (Motion blur, Zoom blur, Add noise, Lighting) - the registry is the documented seam, so the shell was not touched. They get undo, selection-awareness and step recording like every registry effect.
 - Test: `TestStylize()` (blur runs along its angle only and keeps alpha, flat pictures stay flat, zoom blob spreads outward, noise repeatable/bounded/alpha kept, lighting sign and strength 0). Two first-run failures were real design findings and were fixed, not papered over: the zoom reach was too small to do anything (0.35 -> 1.0 of the distance) and the lighting gradient ran opposite to its documented meaning.
 - Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL.
+
+## Session 230 - 2026-12-10 - Plan note for the new effects
+- `PROJECT_PLAN.md`: recorded Motion blur, Zoom blur, Add noise and Lighting as done (Session 229).

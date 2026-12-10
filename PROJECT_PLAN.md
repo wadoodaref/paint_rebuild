@@ -171,6 +171,8 @@ Border: DONE 2026-12-09 (Image tab > Create > Border; FastStone's Add border ide
 
 Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/frame_mask.*`, `lens.*`, `bump_map.*`; recordable as steps).
 
+Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / Effects menu, Advanced; `src/core/stylize.*`; registry-only, so no ribbon change).
+
 Later, only if wanted: RAW opening, PSD import, plugins.
 
 ### Sharing with FastStone
