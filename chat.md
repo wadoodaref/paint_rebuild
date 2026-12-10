@@ -2889,3 +2889,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Rewritten: cache keyed on a hash of the layer's real coverage plus effect shape and size, mutex-protected, several entries, 64 MB cap. Opacity and colours are applied at paint time. The earlier version is kept as a patch outside the repo (session scratch folder).
 - Measured (4000 x 3000, shadow + glow + outline, loaded PC): composite after an opacity change 781-1389 ms before, 490-761 ms after. First draws varied 640-1570 ms in both builds (machine load), no clear difference.
 - Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL, including a new check that results after opacity, direct-pixel and size changes equal a never-drawn document's.
+
+## Session 237 - 2026-12-10 - GIF saving was broken; a failed save no longer damages the old file
+- Found while trying the untested export formats: GIF export wrote a 0-byte file. `SaveImageWicQuality` (also used by Save / Save As) converted to 8-bit indexed without a palette.
+- Fix (`src/app/codec_wic.cpp`): a 256-colour palette is built from the picture (one see-through slot when needed), with error-diffusion dithering.
+- Also: encoding now goes to `<file>.prsave` and replaces the target only on success, so a failed save cannot leave an existing picture empty.
+- Tried in the app: GIF and TIFF exported from a see-through picture, both read back with transparency and colours intact; a user sticker and a texture sticker were placed. Not exercised: saving over an existing GIF with Save, a forced encoder failure.
+- Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL.

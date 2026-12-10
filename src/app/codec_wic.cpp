@@ -98,7 +98,21 @@ cleanup:
 
 bool SaveImageWic(const Image& image, const std::wstring& path) { return SaveImageWicQuality(image, path, 100); }
 
+static bool EncodeWic(const Image& image, const std::wstring& path, const std::wstring& target, int jpegQuality);
+
+// Encodes next to the target and swaps the new file in only when it is complete, so a failed
+// save never leaves an existing picture empty or half written.
 bool SaveImageWicQuality(const Image& image, const std::wstring& path, int jpegQuality) {
+    const std::wstring temp = path + L".prsave";
+    if (EncodeWic(image, path, temp, jpegQuality) &&
+        MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
+        return true;
+    DeleteFileW(temp.c_str());
+    return false;
+}
+
+// `path` names the wanted format; the bytes go to `target`.
+static bool EncodeWic(const Image& image, const std::wstring& path, const std::wstring& target, int jpegQuality) {
     CLSID encoderClsid;
     if (!EncoderClsid(path, encoderClsid)) return false;
     IWICImagingFactory* factory = nullptr;
@@ -111,7 +125,7 @@ bool SaveImageWicQuality(const Image& image, const std::wstring& path, int jpegQ
                                 IID_PPV_ARGS(&factory))))
         return false;
     if (FAILED(factory->CreateStream(&stream))) goto cleanup;
-    if (FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) goto cleanup;
+    if (FAILED(stream->InitializeFromFilename(target.c_str(), GENERIC_WRITE))) goto cleanup;
     if (FAILED(factory->CreateEncoder(encoderClsid, nullptr, &encoder))) goto cleanup;
     if (FAILED(encoder->Initialize(stream, WICBitmapEncoderNoCache))) goto cleanup;
     if (FAILED(encoder->CreateNewFrame(&frame, &properties))) goto cleanup;
@@ -143,16 +157,31 @@ bool SaveImageWicQuality(const Image& image, const std::wstring& path, int jpegQ
         } else {
             IWICBitmap* bitmap = nullptr;
             IWICFormatConverter* conv = nullptr;
+            IWICPalette* palette = nullptr;
             bool wrote = false;
+            // GIF stores at most 256 colours, so it needs a palette picked from this picture
+            // (with one slot for see-through pixels when there are any).
+            const bool indexed = IsEqualGUID(format, GUID_WICPixelFormat8bppIndexed) != FALSE;
+            bool seeThrough = false;
+            if (indexed) {
+                const std::uint32_t* px = image.Bitmap();
+                const std::size_t count = static_cast<std::size_t>(image.width()) * image.height();
+                for (std::size_t i = 0; i < count && !seeThrough; ++i) seeThrough = (px[i] >> 24) < 128;
+            }
             if (SUCCEEDED(factory->CreateBitmapFromMemory(
                     static_cast<UINT>(image.width()), static_cast<UINT>(image.height()),
                     GUID_WICPixelFormat32bppBGRA, stride, stride * static_cast<UINT>(image.height()),
                     reinterpret_cast<BYTE*>(const_cast<std::uint32_t*>(image.Bitmap())), &bitmap)) &&
                 SUCCEEDED(factory->CreateFormatConverter(&conv)) &&
-                SUCCEEDED(conv->Initialize(bitmap, format, WICBitmapDitherTypeNone, nullptr, 0.0,
-                                           WICBitmapPaletteTypeCustom)) &&
+                (!indexed || (SUCCEEDED(factory->CreatePalette(&palette)) &&
+                              SUCCEEDED(palette->InitializeFromBitmap(bitmap, 256, seeThrough ? TRUE : FALSE)) &&
+                              SUCCEEDED(frame->SetPalette(palette)))) &&
+                SUCCEEDED(conv->Initialize(bitmap, format,
+                                           indexed ? WICBitmapDitherTypeErrorDiffusion : WICBitmapDitherTypeNone,
+                                           palette, indexed ? 50.0 : 0.0, WICBitmapPaletteTypeCustom)) &&
                 SUCCEEDED(frame->WriteSource(conv, nullptr)))
                 wrote = true;
+            if (palette) palette->Release();
             if (conv) conv->Release();
             if (bitmap) bitmap->Release();
             if (!wrote) goto cleanup;
