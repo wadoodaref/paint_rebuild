@@ -2915,3 +2915,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Tests: `TestUncurve()` - curve 0 leaves pixels alone, the sampled source position matches the formula for left and right spines (within 3 levels), the outer edge is unchanged, the vertical orientation runs and keeps alpha, and the replayed step bends exactly like the direct call.
 - Verification: MSVC 0 warnings; pr_selftest 1124 / 0 FAIL. In the app (posted messages, img100.jpg): the Uncurve button exists on the Advanced Image tab and its spine menu opens.
 - Not verified: real mouse on the slider; the correction by eye on a real photographed book page (no such photo on this PC) - the maths is tested on a synthetic ramp.
+
+## Session 241 - 2026-12-10 - PSD import (P5 item, owner said "proceed with gaps")
+- Request: "PROCEED WITH GAPS". The in-plan P4 list was down to items that are closed by later code (layer redraw, curved pages) or blocked on outside input (share-sheet target picking needs a person; dark-theme values need measured source data), so the next listed item was taken: PSD import (P5, "only if wanted" - taken as authorized by "proceed with gaps").
+- Added `src/core/psd.h/.cpp` (pure C++, no Win32): `LooksLikePsd` ("8BPS"), `DecodePsd` and `LoadPsd`. Reads the flattened composite picture: 8-bit, RGB / grey / CMYK, raw or RLE (PackBits), big-endian header, all sections bounds-checked; 16-bit, PSB (version 2) and damaged files are rejected. Layers are not read (the saved composite is what the file shows).
+- Wired into the open path (`LoadImageFile`: PSD first, then WIC) and the Open dialog filter ("Photoshop (flattened) *.psd").
+- Tests: `TestPsd()` - a hand-built 3x2 RGB raw PSD decodes to the exact pixels and alpha; a 3x2 grey+alpha RLE PSD decodes through PackBits; junk, truncated, 16-bit and PSB inputs are rejected.
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. In the app: a synthetic 64x48 RGB PSD opened from the command line, title showed the path and the canvas showed the gradient page.
+- Not verified: a real Photoshop file (none on this PC); CMYK samples; layered PSD import (not offered - the flattened picture is used).

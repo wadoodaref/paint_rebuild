@@ -34,6 +34,7 @@
 #include "../core/textures.h"
 #include "../core/edit_recipe.h"
 #include "../core/photo.h"
+#include "../core/psd.h"
 #include "../core/selection_mask.h"
 #include "../core/view_scale.h"
 #include "../core/guides.h"
@@ -3676,6 +3677,7 @@ static void PutCachedImage(const std::wstring& p, std::unique_ptr<Image> img) {
 static std::unique_ptr<Image> LoadImageFile(const std::wstring& p) {
     if (auto cached = TakeCachedImage(p)) return cached;
     if (DetectFormat(p) == ImageFormat::Bmp) return LoadBmp(p);
+    if (auto psd = pr::LoadPsd(p)) return psd;   // null unless the file really is a PSD
     return LoadImageWic(p);
 }
 
@@ -5038,7 +5040,7 @@ void SelectFile(bool save, bool project = false) {
     ofn.hwndOwner = g.hwnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
+    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
     if (project) {   // preselect the layered project type

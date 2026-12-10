@@ -15,6 +15,7 @@
 #include "../core/frame_mask.h"
 #include "../core/lens.h"
 #include "../core/bump_map.h"
+#include "../core/psd.h"
 #include "../core/border.h"
 #include "../core/steps.h"
 #include "../core/gradient.h"
@@ -2689,6 +2690,69 @@ static void TestSelectAndPanPreserved() {
     CHECK(ClampScrollOffset(401, 400) == 400);
 }
 
+static void TestPsd() {
+    using Bytes = std::vector<std::uint8_t>;
+    auto u16 = [](Bytes& b, unsigned v) { b.push_back(static_cast<std::uint8_t>(v >> 8)); b.push_back(static_cast<std::uint8_t>(v & 0xFF)); };
+    auto u32 = [](Bytes& b, unsigned v) { for (int s = 24; s >= 0; s -= 8) b.push_back(static_cast<std::uint8_t>((v >> s) & 0xFF)); };
+    auto header = [&](Bytes& b, unsigned channels, unsigned h, unsigned w, unsigned mode) {
+        b.insert(b.end(), {'8', 'B', 'P', 'S'});
+        u16(b, 1);
+        for (int i = 0; i < 6; ++i) b.push_back(0);
+        u16(b, channels); u32(b, h); u32(b, w); u16(b, 8); u16(b, mode);
+        u32(b, 0); u32(b, 0); u32(b, 0);   // colour mode data, resources, layer info
+    };
+
+    // 3x2 RGB, raw: channel planes one after another, row by row.
+    Bytes raw;
+    header(raw, 3, 2, 3, 3);
+    u16(raw, 0);   // compression: raw
+    const std::uint8_t r[6] = {255, 0, 0, 0, 255, 0};
+    const std::uint8_t g[6] = {10, 20, 30, 40, 50, 60};
+    const std::uint8_t bch[6] = {1, 2, 3, 4, 5, 6};
+    for (std::uint8_t v : r) raw.push_back(v);
+    for (std::uint8_t v : g) raw.push_back(v);
+    for (std::uint8_t v : bch) raw.push_back(v);
+    CHECK(LooksLikePsd(raw));
+    auto img = DecodePsd(raw);
+    CHECK(img && img->width() == 3 && img->height() == 2);
+    if (img) {
+        CHECK(Red(img->GetPixel(Point{0, 0})) == 255 && Green(img->GetPixel(Point{0, 0})) == 10 &&
+              Blue(img->GetPixel(Point{0, 0})) == 1);
+        CHECK(Red(img->GetPixel(Point{1, 1})) == 255 && Green(img->GetPixel(Point{1, 1})) == 50);
+        CHECK(Alpha(img->GetPixel(Point{2, 0})) == 255);
+    }
+
+    // 3x2 grey with alpha, RLE: one PackBits literal run per row.
+    Bytes rle;
+    header(rle, 2, 2, 3, 1);
+    u16(rle, 1);   // compression: RLE
+    for (int i = 0; i < 2 * 2; ++i) u16(rle, 4);   // 4 bytes per compressed row: ctrl 2 + 3 values
+    auto literalRow = [&](Bytes& out, std::uint8_t a, std::uint8_t b, std::uint8_t c) {
+        out.push_back(2); out.push_back(a); out.push_back(b); out.push_back(c);
+    };
+    literalRow(rle, 10, 20, 30); literalRow(rle, 40, 50, 60);   // grey rows
+    literalRow(rle, 128, 200, 255); literalRow(rle, 255, 255, 0);   // alpha rows
+    auto grey = DecodePsd(rle);
+    CHECK(grey && grey->width() == 3 && grey->height() == 2);
+    if (grey) {
+        CHECK(Red(grey->GetPixel(Point{2, 0})) == 30 && Green(grey->GetPixel(Point{2, 0})) == 30);
+        CHECK(Alpha(grey->GetPixel(Point{1, 1})) == 255 && Alpha(grey->GetPixel(Point{2, 1})) == 0);
+    }
+
+    // Rejections: not a PSD, truncated, 16-bit and PSB.
+    Bytes junk = {1, 2, 3, 4};
+    CHECK(!LooksLikePsd(junk) && !DecodePsd(junk));
+    Bytes cut = raw;
+    cut.resize(30);
+    CHECK(!DecodePsd(cut));
+    Bytes sixteen = raw;
+    sixteen[22] = 0; sixteen[23] = 16;   // depth 16
+    CHECK(!DecodePsd(sixteen));
+    Bytes psb = raw;
+    psb[5] = 2;                          // version 2
+    CHECK(!DecodePsd(psb));
+}
+
 static void TestUncurve() {
     // A column ramp: after the uncurve, output column c reads the curved source position.
     Image ramp(Size{200, 40});
@@ -3029,6 +3093,7 @@ int main() {
     TestHistoryJump();
     TestSelectAndPanPreserved();
     TestUncurve();
+    TestPsd();
     TestPhotoFixes();
     TestZoom();
 
