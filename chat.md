@@ -2875,3 +2875,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Real app (scratch build, Standard mode, synthetic 600x400 picture): Magic tool rectangle drag selected the circle (159 x 159); Refine Add (819) dragged over blue grew the selection (status 318 x 159, marching ants on the added strip); Refine Remove (820) dragged across the circle cut a notch in the mask; with the brush toggled off, moving the selection lifted only the masked pixels (removed hairlines show as gaps) and the old spot was refilled with clean blue by the autofill.
 - Observation: the default refine brush is thin (1-2 px, follows tool thickness), so strokes look like hairlines; not changed.
 - No code changes; nothing rebuilt.
+
+## Session 235 - 2026-12-10 - Open gaps checked on screen; My stickers thumbnails
+- Request: "read .md files and proceed". A1-A6 are done per the plan, so this closes small open items.
+- Added (`src/app/main.cpp`): "My stickers" menu rows now show a thumbnail of each sticker (whole picture, centred, over white; cached by file path, write time and size), like the texture rows. Looked at on screen with the one existing sticker.
+- Checked on screen (clean copy of HEAD plus this change, posted input, synthetic picture), all worked: Text-tab tool icons fit their boxes; a text layer saved as .prproj (PRPROJ4), reopened, and its text reopened for editing; Export with preview wrote a JPEG through the Save dialog; a guide was made, moved by its ruler marker and removed by dragging off; the mouse wheel scrolls the wide Image ribbon.
+- Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL in the clean copy. The uncommitted `src/core/layer_doc.*` edit in the working tree is another worker's and was not touched or committed.
+- Not exercised: placing a user sticker after picking it from the panel, GIF/TIFF export, a real photo.

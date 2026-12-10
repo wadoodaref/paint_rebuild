@@ -21,7 +21,7 @@ push).
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
 - Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;
-  Windows share sheet: `ShowShareUIForWindow` verified to succeed in a scripted run (Session 228); picking a share target untried; on the Text tab the Advanced tool-palette icons draw larger than their boxes.
+  Windows share sheet: `ShowShareUIForWindow` verified to succeed in a scripted run (Session 228); picking a share target untried; the Text-tab tool-palette icons were looked at (Session 235): they fit their boxes now. The uncommitted style-mask cache in `src/core/layer_doc.*` on DR-WADOOD-HP15 (another worker's; fails `selftest.cpp:1872`) is still not committed.
 - Older sections below are history.
 
 ## Current state (2026-12-05 — Phase 1 + 100% + Advanced mode; rules-compliance sweep)

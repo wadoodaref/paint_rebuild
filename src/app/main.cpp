@@ -20,6 +20,7 @@
 #include <condition_variable>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -3209,10 +3210,13 @@ static bool PanelDecodeOwnerDraw(ULONG_PTR data, const wchar_t** label, const ch
     return true;
 }
 // Shows a menu tree as the icon-button panel (replaces TrackPopupMenuEx); returns the chosen id or 0.
+static HBITMAP UserStickerThumb(int index, int px);   // defined with the sticker list below
+
 // Texture swatches (ids 9750..) show their own pattern, box-averaged to the icon size.
 static HBITMAP PanelThumbForId(UINT id, int px) {
     static HBITMAP cache[kTextureCount];
     static int cachedPx = 0;
+    if (id >= 9700 && id < 9750 && px >= 4) return UserStickerThumb(static_cast<int>(id - 9700), px);
     if (id < 9750 || id >= 9750 + static_cast<UINT>(kTextureCount) || px < 4) return nullptr;
     if (cachedPx != px) {
         for (HBITMAP& b : cache) { if (b) DeleteObject(b); b = nullptr; }
@@ -5351,6 +5355,53 @@ static std::wstring UserStickerDir() {
     dir += L"\\stickers";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir;
+}
+
+// Thumbnail of one of "My stickers" for its menu row: whole picture, centred, over white.
+static HBITMAP UserStickerThumb(int index, int px) {
+    if (index < 0 || index >= static_cast<int>(g_userStickers.size())) return nullptr;
+    const std::wstring& path = g_userStickers[static_cast<size_t>(index)];
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info)) return nullptr;
+    // A deleted sticker's name can be used again, so the write time is part of the key.
+    const std::wstring key = path + L"|" + std::to_wstring(info.ftLastWriteTime.dwHighDateTime) + L"." +
+                             std::to_wstring(info.ftLastWriteTime.dwLowDateTime) + L"|" + std::to_wstring(px);
+    static std::map<std::wstring, HBITMAP> cache;
+    const auto found = cache.find(key);
+    if (found != cache.end()) return found->second;
+    std::unique_ptr<Image> pic = LoadImageWic(path);
+    if (!pic || pic->width() < 1 || pic->height() < 1) return nullptr;
+    pr::FlattenOnWhite(*pic);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = px;
+    bi.bmiHeader.biHeight = -px;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bitmap || !bits) return nullptr;
+    auto* out = static_cast<std::uint32_t*>(bits);
+    std::fill(out, out + static_cast<size_t>(px) * px, 0x00FFFFFFu);
+    const int sw = pic->width(), sh = pic->height(), longer = std::max(sw, sh);
+    const int dw = std::max(1, sw * px / longer), dh = std::max(1, sh * px / longer);
+    const std::uint32_t* src = pic->Bitmap();
+    for (int y = 0; y < dh; ++y)
+        for (int x = 0; x < dw; ++x) {
+            const int x0 = x * sw / dw, x1 = std::max(x0 + 1, (x + 1) * sw / dw);
+            const int y0 = y * sh / dh, y1 = std::max(y0 + 1, (y + 1) * sh / dh);
+            std::uint32_t sr = 0, sg = 0, sb = 0, n = 0;
+            for (int yy = y0; yy < y1 && yy < sh; ++yy)
+                for (int xx = x0; xx < x1 && xx < sw; ++xx) {
+                    const std::uint32_t c = src[static_cast<size_t>(yy) * sw + xx];
+                    sr += (c >> 16) & 0xFF; sg += (c >> 8) & 0xFF; sb += c & 0xFF; ++n;
+                }
+            if (!n) n = 1;
+            out[static_cast<size_t>(y + (px - dh) / 2) * px + x + (px - dw) / 2] = (sr / n << 16) | (sg / n << 8) | (sb / n);
+        }
+    cache[key] = bitmap;
+    return bitmap;
 }
 
 // Custom / recent colours: the 16 slots of the Edit colors dialog's "Custom colors" grid, kept in
