@@ -73,6 +73,7 @@
 #include "share_win.h"
 #include "plugin_host.h"
 #include "text_render.h"
+#include "video_export.h"
 #include "ui_theme.h"
 #include "../core/image.h"
 #include "../core/operation.h"
@@ -4966,6 +4967,7 @@ static HMENU BuildFileMenu() {
         AppendMenuW(file, MF_STRING, 120, g_recording ? L"Stop recording steps" : L"Record steps");
         AppendMenuW(file, MF_STRING | ((g_steps.empty() || g_recording) ? MF_GRAYED : 0), 121, L"Replay recorded steps");
         AppendMenuW(file, MF_STRING | (g_steps.empty() ? MF_GRAYED : 0), 122, L"Recorded steps...");
+        AppendMenuW(file, MF_STRING | (g_recording ? MF_GRAYED : 0), 123, L"Export &history as video...");
     }
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
@@ -6053,6 +6055,71 @@ static void DoStepsCommand(WORD id) {
     WholeImageOperation(OperationKind::Steps, [&](Image& image) { image.AssignPixels(*work); });
 }
 
+// Exports the undo history as an MP4 (Advanced): each state is one frame,
+// oldest first. Frames are scaled down at once so a long history stays small.
+static void ExportHistoryVideo() {
+    if (!g.image) return;
+    FinishTextEditor(true);
+    if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+    if (!g.stock.CanUndo()) {
+        MessageBoxW(g.hwnd, L"There is no history to export yet: make some edits first.",
+                    L"Export history as video", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    wchar_t path[MAX_PATH] = L"history.mp4";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g.hwnd;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"MP4 video\0*.mp4\0All files\0*.*\0\0";
+    ofn.lpstrDefExt = L"mp4";
+    ofn.Flags = OFN_OVERWRITEPROMPT;
+    if (!GetSaveFileNameW(&ofn)) return;
+
+    const pr::Size video = VideoFrameSize(g.image->width(), g.image->height());
+    constexpr int kMaxFrames = 40;
+    const int total = static_cast<int>(g.stock.UndoCount()) + 1;
+    const int every = std::max(1, (total + kMaxFrames - 1) / kMaxFrames);
+    std::vector<std::unique_ptr<Image>> frames;
+    CompositeCache cache;
+    auto capture = [&](int index) {
+        if (index % every != 0 && index != total - 1) return;
+        const Image& state = g_layers.NeedsComposite() ? cache.Update(g_layers, *g.image) : *g.image;
+        auto frame = std::make_unique<Image>(state);
+        const double scale = std::min(
+            1.0, std::min(video.w / static_cast<double>(std::max(1, frame->width())),
+                         video.h / static_cast<double>(std::max(1, frame->height()))));
+        frame->Resize(Size{std::max(1, static_cast<int>(std::lround(frame->width() * scale))),
+                           std::max(1, static_cast<int>(std::lround(frame->height() * scale)))},
+                      ResizeMode::Bilinear, ResizeDirection::Both);
+        frames.push_back(std::move(frame));
+    };
+    capture(0);
+    int index = 0;
+    while (g.stock.CanUndo()) {
+        g.stock.Undo(*g.image);
+        ++index;
+        capture(index);
+    }
+    while (g.stock.CanRedo()) g.stock.Redo(*g.image);
+    SetTitle();
+    InvalidateRect(g.hwnd, nullptr, TRUE);
+    std::reverse(frames.begin(), frames.end());
+
+    std::vector<const Image*> raw;
+    raw.reserve(frames.size());
+    for (const auto& f : frames) raw.push_back(f.get());
+    std::wstring error;
+    if (!EncodeMp4(path, raw, video.w, video.h, 8, error)) {
+        MessageBoxW(g.hwnd, error.c_str(), L"Export history as video", MB_OK | MB_ICONWARNING);
+        return;
+    }
+    wchar_t msg[400];
+    swprintf(msg, 400, L"%d frames saved to\n%s", static_cast<int>(raw.size()), path);
+    MessageBoxW(g.hwnd, msg, L"Export history as video", MB_OK | MB_ICONINFORMATION);
+}
+
 static const struct { int w, h; const wchar_t* name; } kCropRatios[] = {
     {1, 1, L"Square 1:1"}, {4, 3, L"4:3"}, {3, 4, L"3:4"}, {3, 2, L"3:2 (4x6 photo)"}, {2, 3, L"2:3"},
     {16, 9, L"16:9"}, {9, 16, L"9:16"}, {210, 297, L"A4 upright"}, {297, 210, L"A4 sideways"}};
@@ -6436,6 +6503,7 @@ void DoCommand(WORD id) {
     }
     if (DoPhotoCommand(id)) return;
     if (id >= 120 && id <= 122) { if (g_mode == EditorMode::Advanced) DoStepsCommand(id); return; }
+    if (id == 123) { if (g_mode == EditorMode::Advanced && !g_recording) ExportHistoryVideo(); return; }
     if (id == 325) {
         g_handMode = !g_handMode;
         InvalidateRect(g.hwnd, nullptr, TRUE);
@@ -8598,3 +8666,4 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int show) {
     CoUninitialize();
     return static_cast<int>(message.wParam);
 }
+

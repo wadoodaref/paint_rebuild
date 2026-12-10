@@ -2962,3 +2962,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Change (`src/app/main.cpp`, Open dialog filter): .dng .cr2 .cr3 .nef .arw .orf .rw2 .raf are listed with a "Camera RAW (needs the Windows RAW codec)" group. Decoding goes through WIC, so it works when the Microsoft Raw Image Extension (or a vendor codec) is installed; without it the normal "could not be opened" message appears.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL.
 - Not verified: actual RAW decoding - there is no RAW sample file and no RAW codec on this PC, so this wiring is untested end to end (the rule: no claim without evidence).
+
+## Session 248 - 2026-12-11 - History video export (MP4)
+- Request: "proceed all" (P5: history video export, previously a non-goal - the owner's "proceed all" reverses it).
+- Added `src/app/video_export.*` (no UI): `VideoFrameSize` (same aspect, at most 1280 x 720, even sides) and `EncodeMp4` - an H.264 MP4 through the Windows Media Foundation SinkWriter, every frame bilinearly scaled and letterboxed on white (see-through pixels flattened), RGB32 bottom-up input. Linked mfplat / mfreadwrite / mfuuid / mf.
+- File > Export history as video... (Advanced, command 123, greyed while recording): captures the undo history by undoing to the oldest state and redoing back to the newest (each state is composited for layered pictures and scaled down at once, at most 40 frames, 8 fps), then asks for the .mp4 path and encodes. The picture and its history are left as they were.
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. The encoder alone (scratch test outside the repo, 10 generated 320x200 frames) wrote an MP4 that Media Foundation read back as 10 frames at 320x200. End to end in the app: 3 edits, command 123, the save dialog driven by SendKeys -> a 64,341-byte MP4 was written and read back as 4 frames at 404 x 720 (the portrait photo, fitted to 720 high).
+- Not verified: playing the video in a media player; very long histories (capped at 40 frames).

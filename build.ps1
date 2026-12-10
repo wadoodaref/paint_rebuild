@@ -81,7 +81,7 @@ try {
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'selftest' 'pr_selftest.exe' "call `"$vcvars`" >nul && cl $common $src /Fe:pr_selftest.exe /link /SUBSYSTEM:CONSOLE"
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
-        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib"
+        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib mfplat.lib mfreadwrite.lib mfuuid.lib mf.lib"
         Build-Step 'app' 'launcher.exe' "call `"$vcvars`" >nul && cl $common ..\tools\launcher.cpp /Fe:launcher.exe /link /SUBSYSTEM:WINDOWS user32.lib"
         # Sample plugin (plugins\pr_plugin.h) so the plugin host has something to load.
         New-Item -ItemType Directory -Force -Path (Join-Path $build 'plugins') | Out-Null
@@ -98,7 +98,7 @@ try {
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'selftest' 'pr_selftest.exe' "& `"$mingw`" $common $src -o pr_selftest.exe"
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
-        Build-Step 'app' 'paintrebuild.exe' "& `"$mingw`" $common -municode $appAll -o paintrebuild.exe -mwindows -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lshell32 -lole32 -ladvapi32 -lwindowscodecs -lmsimg32 -luuid -lgdiplus"
+        Build-Step 'app' 'paintrebuild.exe' "& `"$mingw`" $common -municode $appAll -o paintrebuild.exe -mwindows -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lshell32 -lole32 -ladvapi32 -lwindowscodecs -lmsimg32 -luuid -lgdiplus -lmfplat -lmfreadwrite -lmfuuid -lmf"
         Build-Step 'app' 'launcher.exe' "& `"$mingw`" $common -municode ..\tools\launcher.cpp -o launcher.exe -mwindows -luser32"
         New-Item -ItemType Directory -Force -Path (Join-Path $build 'plugins') | Out-Null
         Build-Step 'app' 'plugins\sample_grey.dll' "& `"$mingw`" $common -shared ..\plugins\sample_grey.cpp -o plugins\sample_grey.dll"

@@ -42,9 +42,7 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
 - No runtime dependency on any installed Paint app; REA artifacts are read-only
   evidence used on the development machine only.
 - No cross-platform toolkit.
-- **No video export (time-lapse of creation).** Paint 11 has no such feature and
-  no code for it exists here; it is a specialised capture/export pipeline, out of
-  scope for the 100% pass (recorded 2026-12-04).
+- History video export: **DONE 2026-12-11** (File > Export history as video..., H.264 MP4 via Media Foundation, `src/app/video_export.*`). The earlier non-goal was reversed by the owner ("proceed all").
 - **No WinUI3 pixel fidelity.** Rounded corners, animations and exact WinUI3
   typography are a documented Win32/GDI limit (`docs/evidence/PAINT_MODULES.md`);
   recorded as won't-fix, not a gap (2026-12-04).
@@ -173,13 +171,14 @@ Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/fr
 
 Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / Effects menu, Advanced; `src/core/stylize.*`; registry-only, so no ribbon change).
 
-Later, only if wanted: RAW opening, plugins. Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE).
+Later, only if wanted: (none left) RAW opening is offered in Open (decoding needs the system RAW codec); plugins are done (2026-12-10, ``plugins\pr_plugin.h``); history video export is done (2026-12-11). Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE).
 
 ### Sharing with FastStone (DELAYED by the owner 2026-12-10; not in the active plan)
 Kept here only as a note for when it is resumed:
 - `src/core/` includes no `windows.h`, so it can become a library both apps link (`build.ps1 -Only corelib`).
 - Resume step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
 - Later: a GDI+ bitmap <-> `pr::Image` adapter in FastStone.
+
 
 
 
