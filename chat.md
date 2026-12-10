@@ -2923,3 +2923,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Tests: `TestPsd()` - a hand-built 3x2 RGB raw PSD decodes to the exact pixels and alpha; a 3x2 grey+alpha RLE PSD decodes through PackBits; junk, truncated, 16-bit and PSB inputs are rejected.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. In the app: a synthetic 64x48 RGB PSD opened from the command line, title showed the path and the canvas showed the gradient page.
 - Not verified: a real Photoshop file (none on this PC); CMYK samples; layered PSD import (not offered - the flattened picture is used).
+
+## Session 242 - 2026-12-10 - Real-use pass on the photo tools (P1, automated part)
+- Request: "PROCEED".
+- Ran on a real photo (C:\Windows\Web\Screen\img100.jpg, Advanced mode, posted messages): Levels, Sharpen, Reduce noise, Border, Lens and Bump map each opened their dialog and, after a slider change, OK committed one undo step (title shows the dirty mark). Curves opened; OK without a change commits nothing (by design, "changed" is required). Record -> stop -> undo -> replay was verified in Session 238/241 (replay returned the picture to the dirty state); with several saved recordings the replay picker now appears first, as designed.
+- No defect found; no code changed.
+- Still needs a person or more source data: picking a target in the Windows share sheet; measured dark-theme colours; plugin design; RAW opening (a system RAW codec is needed); history video export (a non-goal).
