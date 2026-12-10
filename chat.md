@@ -2929,3 +2929,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Ran on a real photo (C:\Windows\Web\Screen\img100.jpg, Advanced mode, posted messages): Levels, Sharpen, Reduce noise, Border, Lens and Bump map each opened their dialog and, after a slider change, OK committed one undo step (title shows the dirty mark). Curves opened; OK without a change commits nothing (by design, "changed" is required). Record -> stop -> undo -> replay was verified in Session 238/241 (replay returned the picture to the dirty state); with several saved recordings the replay picker now appears first, as designed.
 - No defect found; no code changed.
 - Still needs a person or more source data: picking a target in the Windows share sheet; measured dark-theme colours; plugin design; RAW opening (a system RAW codec is needed); history video export (a non-goal).
+
+## Session 243 - 2026-12-10 - Icon draw sizes capped to the source size
+- Request: "compare icon sizes to source and fix sizes but donot change any icon itself as it maybe from another version in the other pc" / "keep buttons icons but change their size".
+- Finding: the source SVGs are 12-24 px (Save 12, Zoom 14, eraser/pencil/picker/fill/text 16, most shapes 18, brush/selection/rotate/size/colours 24) while DrawIconAtSize drew every glyph at the button size (24 in large ribbon buttons), so small source icons were enlarged.
+- Change (`src/app/icons.cpp`, DrawIconAtSize): the drawn size is capped at the base icon's own size (for square icons) and centred in its slot; the icon pictures and the asset files are untouched.
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL; the maximized UI capture (client 1349x728, 96 DPI) shows the ribbon with the smaller glyphs.
+- Not verified: a pixel-by-pixel comparison against Paint 11 (not installed here).

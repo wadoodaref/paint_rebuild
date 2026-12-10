@@ -226,11 +226,20 @@ void DrawIconAtSize(HDC hdc, const char* fileName, int x, int y, int size) {
     const bool greyed = g_iconDisabled || std::strstr(fileName, "_disabled") != nullptr;
     if (DrawColorIcon(hdc, fileName, x, y, size, greyed)) return;
     if (const GlyphIcon* gi = FindGlyph(fileName)) { if (DrawGlyphIcon(hdc, *gi, x, y, size)) return; }
-    const Image* img = BestIcon(fileName, size);
+    // Never draw a glyph larger than its source: the base PNG is the source's own
+    // size (12-24 px for the Paint SVG set). Only the drawn size is capped (and
+    // centred in the slot); the icon picture itself is unchanged.
+    const Image* base = GetIcon(fileName);
+    int target = size;
+    if (base && base->width() > 0 && base->height() == base->width())
+        target = std::min(size, base->width());
+    const Image* img = BestIcon(fileName, target);
     if (!img) return;
     if (IsGalleryShape(fileName)) img = &Tinted(*img);
+    const int ox = x + (size - target) / 2;
+    const int oy = y + (size - target) / 2;
     AaDrawBitmap(hdc, img->Bitmap(), img->width(), img->height(), 0, 0, img->width(), img->height(),
-                 x, y, size, size);
+                 ox, oy, target, target);
 }
 
 void DrawIconFilled(HDC hdc, const char* fileName, int x, int y, int size) {
