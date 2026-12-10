@@ -38,6 +38,12 @@ New-Item -ItemType Directory -Force -Path (Join-Path $inner 'assets\icons') | Ou
 Copy-Item -LiteralPath (Join-Path $build 'launcher.exe') -Destination (Join-Path $app 'PaintRebuild.exe')
 Copy-Item -LiteralPath $exe -Destination (Join-Path $inner 'PaintRebuild.exe')
 Copy-Item -Path (Join-Path $root 'assets\icons\*.png') -Destination (Join-Path $inner 'assets\icons') -Force
+# Plugin DLLs sit next to the program (the host scans <exe dir>\plugins).
+if (Test-Path -LiteralPath (Join-Path $build 'plugins')) {
+    $pluginDest = Join-Path $inner 'plugins'
+    New-Item -ItemType Directory -Force -Path $pluginDest | Out-Null
+    Copy-Item -Path (Join-Path $build 'plugins\*') -Destination $pluginDest -Force
+}
 
 $readme = @'
 PaintRebuild — portable Win32/C++17 rebuild of the Microsoft Paint workflow.

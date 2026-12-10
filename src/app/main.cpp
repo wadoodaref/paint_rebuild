@@ -71,6 +71,7 @@
 #include "print_win.h"
 #include "recovery.h"
 #include "share_win.h"
+#include "plugin_host.h"
 #include "text_render.h"
 #include "ui_theme.h"
 #include "../core/image.h"
@@ -4355,6 +4356,10 @@ static void RegisterBuiltInFeatures() {
     add(423, L"&Zoom blur", L"Zoom blur (radial)", EditorMode::Advanced, [](Image& i) { pr::ZoomBlur(i, 40); });
     add(424, L"Add &noise", L"Add noise", EditorMode::Advanced, [](Image& i) { pr::AddNoise(i, 24, 1); });
     add(425, L"L&ighting", L"Lighting from the top left", EditorMode::Advanced, [](Image& i) { pr::ApplyLighting(i, 135, 40); });
+
+    // Plugin DLLs from the app's plugins folder become Effects entries (ids 9800+).
+    LoadPlugins();
+    RegisterPluginFeatures(g_features);
 }
 
 static void RebuildEffectsMenu() {

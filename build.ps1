@@ -83,6 +83,9 @@ try {
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib"
         Build-Step 'app' 'launcher.exe' "call `"$vcvars`" >nul && cl $common ..\tools\launcher.cpp /Fe:launcher.exe /link /SUBSYSTEM:WINDOWS user32.lib"
+        # Sample plugin (plugins\pr_plugin.h) so the plugin host has something to load.
+        New-Item -ItemType Directory -Force -Path (Join-Path $build 'plugins') | Out-Null
+        Build-Step 'app' 'plugins\sample_grey.dll' "call `"$vcvars`" >nul && cl $common /LD ..\plugins\sample_grey.cpp /Fe:plugins\sample_grey.dll"
         # src/core as a static library (no Win32, no UI): what the FastStone rebuild can link.
         # Opt-in (-Only corelib) so the normal build loop stays fast.
         if ($want -contains 'corelib') {
@@ -97,6 +100,8 @@ try {
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'app' 'paintrebuild.exe' "& `"$mingw`" $common -municode $appAll -o paintrebuild.exe -mwindows -luser32 -lgdi32 -lcomctl32 -lcomdlg32 -lshell32 -lole32 -ladvapi32 -lwindowscodecs -lmsimg32 -luuid -lgdiplus"
         Build-Step 'app' 'launcher.exe' "& `"$mingw`" $common -municode ..\tools\launcher.cpp -o launcher.exe -mwindows -luser32"
+        New-Item -ItemType Directory -Force -Path (Join-Path $build 'plugins') | Out-Null
+        Build-Step 'app' 'plugins\sample_grey.dll' "& `"$mingw`" $common -shared ..\plugins\sample_grey.cpp -o plugins\sample_grey.dll"
         if ($want -contains 'corelib') {
             New-Item -ItemType Directory -Force -Path (Join-Path $build 'core_lib') | Out-Null
             $coreJoin = $coreSrc -join ' '
