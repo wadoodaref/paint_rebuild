@@ -2870,3 +2870,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Fix: `IconMenuResolver` gained an optional `thumbForId(id, px)` (icon_menu.h/.cpp); `PanelThumbForId` in main.cpp renders each texture (ids 9750..9763) from `MakeTexture`, box-averaged to the 24 px icon size, cached per size. Looked at on screen: every row now shows its own pattern.
 - Not exercised: the Magic Select refine brushes, "My stickers" sub-panel (same code path as Textures, thumbnails not wired for user stickers), placing a texture sticker after picking it from the panel.
 - Verification: MSVC 0 warnings, pr_selftest 1108 / 0 FAIL in the scratch copy (layer_doc.* at the committed state). Portable rebuilt from the scratch copy.
+
+## Session 234 - 2026-12-10 - Magic Select refine brushes tried on screen
+- Real app (scratch build, Standard mode, synthetic 600x400 picture): Magic tool rectangle drag selected the circle (159 x 159); Refine Add (819) dragged over blue grew the selection (status 318 x 159, marching ants on the added strip); Refine Remove (820) dragged across the circle cut a notch in the mask; with the brush toggled off, moving the selection lifted only the masked pixels (removed hairlines show as gaps) and the old spot was refilled with clean blue by the autofill.
+- Observation: the default refine brush is thin (1-2 px, follows tool thickness), so strokes look like hairlines; not changed.
+- No code changes; nothing rebuilt.
