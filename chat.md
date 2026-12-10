@@ -2969,3 +2969,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - File > Export history as video... (Advanced, command 123, greyed while recording): captures the undo history by undoing to the oldest state and redoing back to the newest (each state is composited for layered pictures and scaled down at once, at most 40 frames, 8 fps), then asks for the .mp4 path and encodes. The picture and its history are left as they were.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. The encoder alone (scratch test outside the repo, 10 generated 320x200 frames) wrote an MP4 that Media Foundation read back as 10 frames at 320x200. End to end in the app: 3 edits, command 123, the save dialog driven by SendKeys -> a 64,341-byte MP4 was written and read back as 4 frames at 404 x 720 (the portrait photo, fitted to 720 high).
 - Not verified: playing the video in a media player; very long histories (capped at 40 frames).
+
+## Session 249 - 2026-12-11 - Plan boxes closed; build re-verified after the pull
+- Request: "read .md files and proceed all gaps".
+- Pulled 14 commits (Sessions 235-248: source-size icon cap, Advanced Image tab dropdowns, redraw measurement, plugins, RAW listing, video export). Build clean on this PC; pr_selftest 1136 / 0 FAIL.
+- `PROJECT_PLAN.md`: ticked History video export (done in Session 248) and corrected two stale notes: Remove background keys on the most common border colour with an edge-aware trim (not the corner), and the share sheet has been opened in a scripted test (Session 228; picking a target is still untried).
+- Nothing else is left in the plan that can be done in this repo: the remaining items are blocked on owner input (FastStone sharing, `.paint` import - both delayed), a person at the screen (share target), or evidence that does not exist here (measured dark-theme colours, a RAW codec).

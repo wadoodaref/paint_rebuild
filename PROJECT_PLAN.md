@@ -124,15 +124,15 @@ Simple mode, Paint:
 - Layout: **keep the tabbed ribbon** (user, 2026-12-08: it is more modern). Add missing features into it; do not copy Paint 11's menu bar.
 - [x] Brushes: separate Calligraphy brush and Calligraphy pen (2026-12-08; nib angles from classic Paint, not measured).
 - Shapes stay inline in the ribbon (keep the ribbon).
-- [x] Remove background button ("Cutout") in the Image group; it still keys on the corner colour, unlike Paint's AI version.
+- [x] Remove background button ("Cutout") in the Image group; it keys on the most common border colour with an edge-aware trim (no AI), unlike Paint's AI version.
 - [x] Ctrl+R for rulers; theme "Use system"; "Automatically hide toolbar" (View tab, "Auto-hide").
-- [x] File menu: Save as project; Share (MSVC build; the Windows share sheet itself is not yet opened in a test).
+- [x] File menu: Save as project; Share (MSVC build; the share sheet was opened in a scripted test, Session 228; picking a share target is still untried).
 - [x] Hand tool (H, Space+drag, middle-button drag) to move a zoomed picture.
 - [x] Zoom out below 100% (12.5% to 1600%, Fit to window, large pictures open fitted).
 
 Simple mode, Paint 3D (2D):
 - [x] Rotate handle on editable shapes (Shift snaps to 15 degrees).
-- [ ] History video export (listed under Non-goals on 2026-12-04; reconfirm with the user).
+- [x] History video export (File > Export history as video..., Advanced, MP4 through Media Foundation; Session 248 - the owner's "proceed all" lifted the earlier non-goal).
 
 Not planned: Copilot / AI items (see Non-goals).
 
