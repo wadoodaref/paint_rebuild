@@ -13,6 +13,7 @@ push).
 
 - `main` is the only branch in use. Self-test: 1096 checks, 0 FAIL (MSVC; checked 2026-11-30 on C4-CLINIC from the MinGW fallback too).
 - Plan progress (see `NEXT_AI_PROMPT.md`): **P1** real-use pass done for its automated part (dialogs open, 8.3 MP timings: Sharpen 71 ms, Reduce noise 52 ms; narrow-window layout fits; no defect found) - Session 221. The human-eye interactive checks still need a person at the screen. **P3** done: Frame mask, Lens and Bump map (Image tab > Create, ids 497-499, recordable steps) - Session 222. **P2** (FastStone link) is DELAYED by the owner (2026-12-10) and removed from the active plan; **P5** (ask-first items) is still open. **P4** known smaller gaps remain.
+- Session 245 (2026-12-10, C4-CLINIC): layer-setting redraw measured (~90 ms per opacity tick at 12 MP, masks reused) - P4 item closed; nothing left in-repo that is not blocked on the owner. Selftest 1136 / 0 FAIL.
 - Session 241 (2026-12-10, C4-CLINIC): PSD import (Open dialog, flattened picture, `src/core/psd.*`). Selftest 1136 / 0 FAIL.
 - Session 240 (2026-12-10, C4-CLINIC): Uncurve page (Image tab > Photo, id 426) straightens the bend of book pages after Fix page; recordable `uncurve` step. P4 curved-page gap closed. Selftest 1124 / 0 FAIL.
 - Session 238 (2026-12-10, C4-CLINIC): the step recorder now keeps several recordings (`recordings\recording-<timestamp>.txt`, picker on "Replay recorded steps"); P4 gap closed. Selftest 1109 / 0 FAIL.
@@ -153,5 +154,6 @@ powershell -ExecutionPolicy Bypass -File run.ps1
 - **Harness tip:** the PowerShell GUI test harness must call SetProcessDPIAware() first, otherwise cross-process mouse coordinates are scaled by the display factor (session 185). Transparent-canvas edge fill is verified.
 - **Session 174:** the Save / Undo / Redo / Cut / Copy / Paste ribbon icons are coloured vector drawings (`src/app/color_icons.*`). Rotate, Flip, Size and Edit colours are still one-colour.
 - **Session 175:** all ribbon tabs use coloured icons (`color_icons.cpp`; shape gallery tinted in `icons.cpp`). Open: truncated labels on the View tab, Rotate (Home) and Tolerance.
+
 
 

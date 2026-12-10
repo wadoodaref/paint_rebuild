@@ -2943,3 +2943,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Icon sizes: the earlier source-size cap (Session 243, `4f4e1c9`) is what keeps small source glyphs from being enlarged; the icon pictures are unchanged.
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL; maximized capture shows all groups of the Advanced Image tab with no scroll bar.
 - Not verified: real mouse on the new dropdowns; the owner's opinion of the grouping.
+
+## Session 245 - 2026-12-10 - Layer-setting redraw measured; project completion state
+- Request: "focus on completing paint rebuild project".
+- Measured (scratch benchmark outside the repo, 4000 x 3000 = 12 MP, 2 layers, active layer with shadow + glow + outline size 12, MinGW -O2): first composite 156 ms (style masks built); opacity changes 86-90 ms each; blend change 92 ms; style size 12 -> 30 159 ms (masks rebuilt); a small pixel edit 8 ms. The masks are therefore reused on setting changes (86 vs 159), and a slider tick costs about 90 ms at 12 MP - no code change made; the item is closed as a measured, acceptable limit.
+- Completion state: every item of the plan that can be done in this repo is done. What remains is blocked on the owner or outside input: picking a target in the Windows share sheet (needs a person), measured dark-theme colours (Paint 11 is not installed here to measure), RAW opening (needs a system RAW codec), plugins (needs a format decision), history video export (a non-goal; ask first). FastStone sharing and .paint import were delayed by the owner (Sessions 239).
+- Verification: pr_selftest 1136 / 0 FAIL (unchanged); no code changed.
