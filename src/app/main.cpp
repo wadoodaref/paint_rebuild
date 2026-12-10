@@ -118,6 +118,8 @@ bool g_snapOn = false;        // snap points to guides, and to the grid when it 
 struct GuideDrag { bool active = false; bool vertical = false; int index = -1; int position = 0; };
 GuideDrag g_guideDrag;
 double g_commandBarScale = 1.0;
+int g_ribbonScroll = 0;      // horizontal scroll of the ribbon groups (Colors stays pinned at the right)
+int g_ribbonMaxScroll = 0;   // 0 when everything fits
 
 int ScaledIconSize(int px) {
     return std::max(10, static_cast<int>(std::lround(px * ui_theme::g_scale * g_commandBarScale)));
@@ -153,6 +155,7 @@ struct CommandLayout {
     RECT shapeGrid{};
     std::vector<CommandButton> shapeButtons;
     RECT textToolbar{};
+    RECT scrollClip{};   // non-empty: the ribbon is wider than the window; everything but Colors scrolls inside it
 };
 
 // Owner-drawn clipboard menu entries reuse generic Office icons from the
@@ -2309,8 +2312,9 @@ CommandLayout BuildCommandLayout() {
         x = 8 + static_cast<int>(std::lround((x - 8) * S));
     }
 
-    // Fit the fixed-width groups into a narrower client area. The same layout
-    // is used for painting and hit-testing, so scaling here keeps them aligned.
+    // A ribbon wider than the window scrolls (wheel or the edge arrows) with the Colors group
+    // pinned at the right, so labels keep their size instead of being squeezed. Only a window
+    // too narrow for that falls back to shrinking everything.
     RECT client{};
     GetClientRect(g.hwnd, &client);
     LONG maxRight = x + 8;
@@ -2320,7 +2324,38 @@ CommandLayout BuildCommandLayout() {
     maxRight = std::max({maxRight, L.editColors.right, L.color2.right, L.shapeGrid.right});
     const int available = client.right - 16;
     g_commandBarScale = 1.0;
-    if (maxRight > 8 && available > 8 && maxRight > available) {
+    g_ribbonMaxScroll = 0;
+    L.scrollClip = RECT{0, 0, 0, 0};
+    const GroupLayout colorsGroup = L.groups.back();
+    const int colorsW = static_cast<int>(colorsGroup.right - colorsGroup.left);
+    const int newColorsLeft = client.right - 8 - colorsW;
+    const int viewRight = newColorsLeft - 4;
+    const int contentRight = static_cast<int>(colorsGroup.left);
+    if (maxRight > 8 && available > 8 && maxRight > available && L.groups.size() > 1 &&
+        viewRight >= ui_theme::Px(320)) {
+        g_ribbonMaxScroll = std::max(0, contentRight - viewRight);
+        g_ribbonScroll = std::max(0, std::min(g_ribbonScroll, g_ribbonMaxScroll));
+        const int dxScroll = -g_ribbonScroll;
+        const int dxColors = newColorsLeft - static_cast<int>(colorsGroup.left);
+        auto moveRect = [](RECT& r, int dx) { r.left += dx; r.right += dx; };
+        for (size_t i = 0; i + 1 < L.groups.size(); ++i) { L.groups[i].left += dxScroll; L.groups[i].right += dxScroll; }
+        L.groups.back().left += dxColors; L.groups.back().right += dxColors;
+        for (auto& b : L.buttons) moveRect(b.rect, dxScroll);
+        for (auto& sb : L.shapeButtons) moveRect(sb.rect, dxScroll);
+        moveRect(L.shapeGrid, dxScroll);
+        for (auto& r : L.palette) moveRect(r, dxColors);
+        moveRect(L.color1, dxColors);
+        moveRect(L.color2, dxColors);
+        moveRect(L.editColors, dxColors);
+        L.scrollClip = RECT{0, CommandBarTop(), viewRight, CommandBarTop() + kCommandBarHeight};
+        // Drop controls that are wholly out of view so they cannot be hovered or clicked.
+        auto hidden = [&](const RECT& r) { return r.right <= 0 || r.left >= viewRight; };
+        L.buttons.erase(std::remove_if(L.buttons.begin(), L.buttons.end(),
+                                       [&](const CommandButton& b) { return hidden(b.rect); }), L.buttons.end());
+        L.shapeButtons.erase(std::remove_if(L.shapeButtons.begin(), L.shapeButtons.end(),
+                                            [&](const CommandButton& b) { return hidden(b.rect); }), L.shapeButtons.end());
+    } else if (maxRight > 8 && available > 8 && maxRight > available) {
+        g_ribbonScroll = 0;
         const double scale = static_cast<double>(available - 8) / (maxRight - 8);
         g_commandBarScale = scale;
         auto shrink = [scale](RECT& r) {
@@ -2338,6 +2373,8 @@ CommandLayout BuildCommandLayout() {
         shrink(L.color2);
         shrink(L.editColors);
         shrink(L.shapeGrid);
+    } else {
+        g_ribbonScroll = 0;
     }
 
     return L;
@@ -2453,16 +2490,21 @@ void DrawCommandBar(HDC hdc) {
 
     CommandLayout L = BuildCommandLayout();
     SetBkMode(hdc, TRANSPARENT);
+    const bool scrolling = L.scrollClip.right > L.scrollClip.left;
+    const int clipState = SaveDC(hdc);
+    if (scrolling) IntersectClipRect(hdc, L.scrollClip.left, L.scrollClip.top, L.scrollClip.right, L.scrollClip.bottom);
 
     const HGDIOBJ oldGroupFont = SelectObject(hdc, ui_theme::g_fonts.hGroupFont);
-    for (size_t i = 0; i < L.groups.size(); ++i) {
+    auto drawGroup = [&](size_t i) {
         const auto& grp = L.groups[i];
         if (i + 1 < L.groups.size())
             DrawVSeparator(hdc, grp.right + 2, top, top + h);
         RECT lr{grp.left, top + h - ui_theme::Px(22), grp.right, top + h - ui_theme::Px(4)};
         SetTextColor(hdc, ui_theme::ActiveTokens().kGroupText);
         DrawFittedLabel(hdc, grp.name, lr, DT_CENTER | DT_VCENTER);
-    }
+    };
+    for (size_t i = 0; i < L.groups.size(); ++i)
+        if (!(scrolling && i + 1 == L.groups.size())) drawGroup(i);
     SelectObject(hdc, oldGroupFont);
 
     for (const auto& b : L.buttons) {
@@ -2498,6 +2540,31 @@ void DrawCommandBar(HDC hdc) {
         DeleteObject(p);
         DeleteObject(br);
         DrawIconAtSize(hdc, sb.icon, sb.rect.left + 2, sb.rect.top + 2, ScaledIconSize(18));
+    }
+
+    if (scrolling) {   // back to the whole bar: pinned Colors group, its separator and the scroll arrows
+        RestoreDC(hdc, clipState);
+        const HGDIOBJ gf = SelectObject(hdc, ui_theme::g_fonts.hGroupFont);
+        drawGroup(L.groups.size() - 1);
+        DrawVSeparator(hdc, L.groups.back().left - 3, top, top + h);
+        SelectObject(hdc, gf);
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
+        const int aw = ui_theme::Px(16);
+        if (g_ribbonScroll > 0) {
+            RECT a{L.scrollClip.left, L.scrollClip.top, L.scrollClip.left + aw, L.scrollClip.bottom};
+            HBRUSH ab = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
+            FillRect(hdc, &a, ab);
+            DeleteObject(ab);
+            DrawTextW(hdc, L"\u2039", -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        if (g_ribbonScroll < g_ribbonMaxScroll) {
+            RECT a{L.scrollClip.right - aw, L.scrollClip.top, L.scrollClip.right, L.scrollClip.bottom};
+            HBRUSH ab = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
+            FillRect(hdc, &a, ab);
+            DeleteObject(ab);
+            DrawTextW(hdc, L"\u203A", -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
     }
 
     // Color 1 / Color 2 as in Paint 11: a large circle above a smaller one, ringed when active.
@@ -3155,6 +3222,7 @@ bool HandleRibbonTabClick(int x, int y) {
     for (int i = 0; i < 5; ++i) {
         if (HitRect(tabRects[i], x, y)) {
             g_activeRibbonTab = i;
+            g_ribbonScroll = 0;
             if (g_ribbonAutoHide) g_commandBarVisible = true;
             InvalidateRect(g.hwnd, nullptr, TRUE);
             return true;
@@ -3167,6 +3235,19 @@ bool HandleCommandBarClick(int x, int y, bool rightButton) {
     if (!g_commandBarVisible || y < CommandBarTop() || y >= CommandBarTop() + kCommandBarHeight)
         return false;
     CommandLayout L = BuildCommandLayout();
+    if (L.scrollClip.right > L.scrollClip.left) {
+        const int aw = ui_theme::Px(16), step = ui_theme::Px(240);
+        if (g_ribbonScroll > 0 && x >= L.scrollClip.left && x < L.scrollClip.left + aw) {
+            g_ribbonScroll = std::max(0, g_ribbonScroll - step);
+            InvalidateRect(g.hwnd, nullptr, FALSE);
+            return true;
+        }
+        if (g_ribbonScroll < g_ribbonMaxScroll && x >= L.scrollClip.right - aw && x < L.scrollClip.right) {
+            g_ribbonScroll = std::min(g_ribbonMaxScroll, g_ribbonScroll + step);
+            InvalidateRect(g.hwnd, nullptr, FALSE);
+            return true;
+        }
+    }
     for (const auto& b : L.buttons) {
         if (HitRect(b.rect, x, y)) {
             if (b.enabled) DoCommand(static_cast<WORD>(b.command));
@@ -7794,6 +7875,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         case WM_MOUSEWHEEL: {
             const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (g_ribbonMaxScroll > 0) {   // wheel over a wide ribbon scrolls it sideways
+                POINT rp{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hwnd, &rp);
+                if (rp.y >= CommandBarTop() && rp.y < CommandBarTop() + kCommandBarHeight) {
+                    g_ribbonScroll = std::max(0, std::min(g_ribbonMaxScroll, g_ribbonScroll + (delta > 0 ? -ui_theme::Px(120) : ui_theme::Px(120))));
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
             // Advanced mode: the wheel over a right-dock section scrolls that
             // section (layers / history / effects); elsewhere it pans/zooms
             // the canvas exactly as before.

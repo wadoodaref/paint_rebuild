@@ -2850,3 +2850,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 
 ## Session 230 - 2026-12-10 - Plan note for the new effects
 - `PROJECT_PLAN.md`: recorded Motion blur, Zoom blur, Add noise and Lighting as done (Session 229).
+
+## Session 231 - 2026-12-10 - Wide ribbon scrolls instead of shrinking
+- Found by looking at the Advanced Image tab on screen: the tab is wider than the window, so every button was squeezed (small fonts on Rotate / Reduce noise / Bump map / Properties, two Photo buttons without labels, tiny Clipboard icons).
+- Changed (`src/app/main.cpp`): when the ribbon is wider than the window the groups scroll sideways at full size and the Colors group stays pinned at the right edge. Scroll with the mouse wheel over the ribbon, or the small arrows at the left / right edge of the scroll area; switching tabs resets the scroll. Controls wholly out of view are dropped from the layout so they cannot be hovered or clicked. The old shrink-to-fit remains only as a fallback for windows too narrow to leave 320 px for scrolling.
+- Tried in the real app (scratch build, posted input): Advanced Image tab shows full-size labels (Auto fix, Hue, Fix page, Curves, Levels, Straighten, Crop ratio, Sharpen, Reduce noise, Retouch, Gradient, Align, Border); the right arrow scrolled to Frame mask, Lens, Bump map, Resize, Invert, Properties, Transparent, Adjust, Effects, Canvas size; the left arrow appeared. The wheel path is written but not exercised.
+- Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL, built in a scratch copy with `layer_doc.*` at the committed state. In the working tree another worker's uncommitted style-mask cache in `src/core/layer_doc.*` (10:13-10:17 today) makes one existing check fail (`selftest.cpp:1872`, banded composite of a large picture differs from the whole composite); not touched or committed here.
+- Portable rebuilt from the scratch copy (includes this change, not the uncommitted layer_doc edit).
