@@ -2907,3 +2907,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Request: "DELAY FASTSTONE INTEGRATION AND .PAINT SAMPLES, REMOVE FROM PLAN FOR NOW".
 - Project_PLAN.md: the FastStone sharing section is marked DELAYED (2026-12-10) and kept only as a resume note; the product goal 3 is annotated. Next_AI_PROMPT.md: P2 is replaced by a DELAYED note (do not work on it), and the `.paint` sample item is removed from P4. HANDOFF: P2 and `.paint` import marked DELAYED in the current state and the open list.
 - No code changed.
+
+## Session 240 - 2026-12-10 - Curved pages: Uncurve page
+- Request: "PROCEED WITH GAPS" (P4: "Fix page does not do curved pages").
+- Added `UncurvePage(Image&, curvePercent, SpineSide)` in `src/core/photo.*` (no Win32): after Fix page flattens the 4 corners, a photographed book page is still squeezed near the spine. The function stretches it back with a monotone quadratic map perpendicular to the spine (left / right / top / bottom); the other axis is untouched. Curve 0 changes nothing; the slope stays above 1-k so the map never folds.
+- UI: Image tab > Photo > Uncurve (id 426, next to Fix page): a spine-side menu, then a "Curve" slider 0-100 with live preview, Reset, Show original and one undo step. Recordable as the `uncurve` step (curve, side) with strict range checks and a readable description.
+- Tests: `TestUncurve()` - curve 0 leaves pixels alone, the sampled source position matches the formula for left and right spines (within 3 levels), the outer edge is unchanged, the vertical orientation runs and keeps alpha, and the replayed step bends exactly like the direct call.
+- Verification: MSVC 0 warnings; pr_selftest 1124 / 0 FAIL. In the app (posted messages, img100.jpg): the Uncurve button exists on the Advanced Image tab and its spine menu opens.
+- Not verified: real mouse on the slider; the correction by eye on a real photographed book page (no such photo on this PC) - the maths is tested on a synthetic ramp.

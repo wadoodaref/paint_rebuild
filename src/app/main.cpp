@@ -2038,6 +2038,7 @@ CommandLayout BuildCommandLayout() {
                 addBtn(x + 212, top + 42, 108, 34, 435, L"Crop ratio", "crop.png", false, true);
             }
             addBtn(x + 324, top + 4, 100, 34, 438, L"Curves", "curves_glyph.png");
+            addBtn(x + 324, top + 42, 100, 34, 426, L"Uncurve", "page_glyph.png");
             x += 430;
             L.groups.push_back({L"Photo", photoLeft, x});
             x += 6;
@@ -3463,6 +3464,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 432: return L"Hue, saturation and lightness";
         case 433: return L"Straighten a tilted picture";
         case 434: return L"Fix page: flatten a page photographed or scanned at an angle";
+        case 426: return L"Uncurve page: straighten the bend of a book page (do Fix page first)";
         case 435: return L"Select a fixed shape, then press Crop";
         case 436: return L"Apply page fix (Enter)";
         case 437: return L"Cancel page fix (Esc)";
@@ -6268,6 +6270,33 @@ static bool DoPhotoCommand(WORD id) {
                         }, false,
                         [](const std::vector<int>& v) {
                             return MakeStep(pr::StepKind::BumpMap, v[0], v[1], v[2]);
+                        });
+        return true;
+    }
+    if (id == 426) {
+        SettleBeforePhotoEdit();
+        if (g.tool) g.tool->OnCancel();
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, 1, L"Spine on the left");
+        AppendMenuW(m, MF_STRING, 2, L"Spine on the right");
+        AppendMenuW(m, MF_STRING, 3, L"Spine at the top");
+        AppendMenuW(m, MF_STRING, 4, L"Spine at the bottom");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (!sel) return true;
+        const int side = sel - 1;
+        RunPhotoSliders(L"Uncurve page", {{L"Curve", 0, 100, 40, 1}}, OperationKind::Resize,
+                        [side](const std::vector<int>& v) {
+                            const int curve = v[0];
+                            return std::function<void(Image&)>([side, curve](Image& i) {
+                                pr::UncurvePage(i, curve, static_cast<pr::SpineSide>(side));
+                            });
+                        }, false,
+                        [side](const std::vector<int>& v) {
+                            pr::Step s = MakeStep(pr::StepKind::Uncurve, v[0]);
+                            s.p[1] = side;
+                            return s;
                         });
         return true;
     }

@@ -2689,6 +2689,62 @@ static void TestSelectAndPanPreserved() {
     CHECK(ClampScrollOffset(401, 400) == 400);
 }
 
+static void TestUncurve() {
+    // A column ramp: after the uncurve, output column c reads the curved source position.
+    Image ramp(Size{200, 40});
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 200; ++x)
+            ramp.SetPixel(Point{x, y}, MakeColor(x * 255 / 199, 0, 0, 255));
+    Image untouched(ramp);
+    CHECK(!UncurvePage(untouched, 0, SpineSide::Left));   // curve 0 changes nothing
+    CHECK(Red(untouched.GetPixel(Point{100, 20})) == Red(ramp.GetPixel(Point{100, 20})));
+
+    // Spine on the left: squeezed near x=0, expanded at the outer edge.
+    Image left(ramp);
+    CHECK(UncurvePage(left, 50, SpineSide::Left));
+    const double k = 0.009 * 50;
+    auto expected = [&](int c) {
+        const double t = (c + 0.5) / 200.0;
+        return ((1 - k) * t + k * t * t) * 200.0 - 0.5;
+    };
+    CHECK(std::abs(Red(left.GetPixel(Point{100, 20})) - expected(100) * 255 / 199) <= 3);
+    // Two pixels in from the spine the source is compressed ...
+    CHECK(Red(left.GetPixel(Point{2, 20})) < Red(ramp.GetPixel(Point{2, 20})) + 4);
+    CHECK(Red(left.GetPixel(Point{2, 20})) <= 4);
+    // ... and the outer edge is unchanged.
+    CHECK(Red(left.GetPixel(Point{199, 20})) == Red(ramp.GetPixel(Point{199, 20})));
+
+    // Mirrored spine: the compression is on the right edge (the outer left edge is unchanged).
+    Image right(ramp);
+    CHECK(UncurvePage(right, 50, SpineSide::Right));
+    CHECK(Red(right.GetPixel(Point{0, 20})) == Red(ramp.GetPixel(Point{0, 20})));
+    {
+        const double t = 100.5 / 200.0;
+        const double s = 1.0 - ((1 - k) * (1 - t) + k * (1 - t) * (1 - t));
+        CHECK(std::abs(Red(right.GetPixel(Point{100, 20})) - (s * 200.0 - 0.5) * 255 / 199) <= 3);
+    }
+
+    // Vertical orientation runs and keeps alpha.
+    Image top(ramp);
+    CHECK(UncurvePage(top, 50, SpineSide::Top));
+    CHECK(Alpha(top.GetPixel(Point{10, 20})) == 255);
+
+    // Recordable round trip: the replayed step bends exactly like the direct call.
+    Step st = Step{};
+    st.kind = StepKind::Uncurve;
+    st.p[0] = 40; st.p[1] = 0;   // spine left
+    std::vector<Step> back;
+    CHECK(StepsFromText(StepsToText({st}), back) && back.size() == 1);
+    if (back.size() == 1) {
+        Image r(ramp);
+        CHECK(ApplyStep(r, back[0], nullptr));
+        const double kk = 0.009 * 40;
+        const double t = 100.5 / 200.0;
+        const double exp = (((1 - kk) * t + kk * t * t) * 200.0 - 0.5) * 255 / 199;
+        CHECK(std::abs(Red(r.GetPixel(Point{100, 20})) - exp) <= 3);
+    }
+}
+
 static void TestPhotoFixes() {
     // Levels: the black and white points hit the ends, alpha stays.
     Image img(Size{4, 1}, MakeColor(100, 100, 100));
@@ -2972,6 +3028,7 @@ int main() {
     TestLayerProjectBlendRoundTrip();
     TestHistoryJump();
     TestSelectAndPanPreserved();
+    TestUncurve();
     TestPhotoFixes();
     TestZoom();
 

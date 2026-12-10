@@ -23,6 +23,7 @@ constexpr Name kNames[] = {
     {StepKind::Curves, "curves", kCurveInts},
     {StepKind::Sharpen, "sharpen", 3}, {StepKind::NoiseReduce, "denoise", 2}, {StepKind::Border, "border", 4},
     {StepKind::FrameMask, "framemask", 3}, {StepKind::Lens, "lens", 2}, {StepKind::BumpMap, "bumpmap", 3},
+    {StepKind::Uncurve, "uncurve", 2},
 };
 
 const Name* Find(StepKind k) {
@@ -72,6 +73,10 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             if (s.p[0] < 0 || s.p[0] > 359 || s.p[1] < 0 || s.p[1] > 200 ||
                 s.p[2] < 0 || s.p[2] > 100) return false;
             ApplyBumpMap(image, s.p[0], s.p[1], s.p[2]);
+            return true;
+        case StepKind::Uncurve:
+            if (s.p[0] < 0 || s.p[0] > 100 || s.p[1] < 0 || s.p[1] > 3) return false;
+            UncurvePage(image, s.p[0], static_cast<SpineSide>(s.p[1]));
             return true;
         case StepKind::Effect: return effect && effect(s.p[0], image);
         case StepKind::Invert: image.InvertColors(); return true;
@@ -159,6 +164,10 @@ std::wstring DescribeStep(const Step& s) {
                      s.p[0] == 0 ? L"rounded" : L"oval", s.p[1], s.p[2]);
             return t;
         case StepKind::Lens: swprintf(t, 160, L"Lens %d, radius %d%%", s.p[0], s.p[1]); return t;
+        case StepKind::Uncurve:
+            swprintf(t, 160, L"Uncurve page %d%%, spine %s", s.p[0],
+                     s.p[1] == 0 ? L"left" : s.p[1] == 1 ? L"right" : s.p[1] == 2 ? L"top" : L"bottom");
+            return t;
         case StepKind::BumpMap: swprintf(t, 160, L"Bump map %d degrees, strength %d, depth %d", s.p[0], s.p[1], s.p[2]); return t;
         case StepKind::Invert: return L"Invert colours";
         case StepKind::FlipH: return L"Flip horizontal";

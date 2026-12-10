@@ -227,6 +227,37 @@ bool FlattenPage(Image& image, const Quad& q) {
     return true;
 }
 
+bool UncurvePage(Image& image, int curvePercent, SpineSide side) {
+    curvePercent = std::max(0, std::min(100, curvePercent));
+    if (curvePercent == 0 || image.width() < 3 || image.height() < 3) return false;
+    const int w = image.width(), h = image.height();
+    // s'(t) = (1 - k) + 2 k t stays above 1 - k, so the map never folds.
+    const double k = 0.009 * curvePercent;
+    const bool horizontal = side == SpineSide::Left || side == SpineSide::Right;
+    const bool lowSide = side == SpineSide::Left || side == SpineSide::Top;
+    const int len = horizontal ? w : h;
+    std::vector<double> map(static_cast<size_t>(len));
+    for (int i = 0; i < len; ++i) {
+        const double t = (i + 0.5) / len;
+        // Photographed pages are squeezed near the spine: undo it by sampling
+        // the source at a compressed position there and an expanded one at the
+        // outer edge (the mirror for the opposite side).
+        const double s = lowSide ? (1 - k) * t + k * t * t
+                                 : 1.0 - ((1 - k) * (1 - t) + k * (1 - t) * (1 - t));
+        map[static_cast<size_t>(i)] = std::max(0.0, std::min(len - 1.0, s * len - 0.5));
+    }
+    Image out(Size{w, h});
+    std::uint32_t* p = out.Bitmap();
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            p[static_cast<size_t>(y) * w + x] =
+                horizontal ? Sample(image, map[static_cast<size_t>(x)], y)
+                           : Sample(image, x, map[static_cast<size_t>(y)]);
+    out.RefreshTransparency();
+    image = std::move(out);
+    return true;
+}
+
 bool DetectPageCorners(const Image& image, Quad& quad) {
     const int w = image.width(), h = image.height();
     if (w < 16 || h < 16) return false;
