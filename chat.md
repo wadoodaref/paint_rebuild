@@ -2882,3 +2882,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Checked on screen (clean copy of HEAD plus this change, posted input, synthetic picture), all worked: Text-tab tool icons fit their boxes; a text layer saved as .prproj (PRPROJ4), reopened, and its text reopened for editing; Export with preview wrote a JPEG through the Save dialog; a guide was made, moved by its ruler marker and removed by dragging off; the mouse wheel scrolls the wide Image ribbon.
 - Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL in the clean copy. The uncommitted `src/core/layer_doc.*` edit in the working tree is another worker's and was not touched or committed.
 - Not exercised: placing a user sticker after picking it from the panel, GIF/TIFF export, a real photo.
+
+## Session 236 - 2026-12-10 - Layer effect shapes are kept between redraws (taken over and fixed)
+- Request: "take over and fix all". The uncommitted style-mask cache in `src/core/layer_doc.*` failed the banded-composite check.
+- Cause: a large picture is composited by several threads, and they all wrote one unprotected cache slot. The key (buffer address + revision) could also go stale after direct pixel writes.
+- Rewritten: cache keyed on a hash of the layer's real coverage plus effect shape and size, mutex-protected, several entries, 64 MB cap. Opacity and colours are applied at paint time. The earlier version is kept as a patch outside the repo (session scratch folder).
+- Measured (4000 x 3000, shadow + glow + outline, loaded PC): composite after an opacity change 781-1389 ms before, 490-761 ms after. First draws varied 640-1570 ms in both builds (machine load), no clear difference.
+- Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL, including a new check that results after opacity, direct-pixel and size changes equal a never-drawn document's.

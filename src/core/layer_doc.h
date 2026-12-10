@@ -64,6 +64,8 @@ struct LayerStyle {
     bool Any() const { return shadow || outline || glow; }
 };
 
+struct LayerStyleCache;   // softened effect shapes kept between redraws (layer_doc.cpp)
+
 // Neighbouring layers that are shown, hidden and faded together.
 struct LayerGroup {
     int id = 0;
@@ -201,6 +203,7 @@ private:
     int active_ = 0;
     std::uint64_t epoch_ = 0;         // bumped on visibility/structure changes
     int nextNumber_ = 2;
+    std::shared_ptr<LayerStyleCache> styleCache_;   // made by Reset(); safe to use from the band threads
 };
 
 // Keeps the composite between redraws and recomputes only what was painted since the last

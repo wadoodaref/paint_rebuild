@@ -1870,6 +1870,32 @@ static void TestCompositeCache() {
     auto whole = Image::Create(wide->size(), MakeColor(0, 0, 0, 0));
     big.CompositeInto(*whole, Point{0, 0}, *wide);
     CHECK(same(*whole, *big.Composite(*wide)));
+
+    // The kept effect shapes must never be stale: whatever was drawn before, the result equals
+    // that of a document that has never drawn anything.
+    const auto fresh = [&](int opacity, const LayerStyle& st) {
+        LayerDoc clean;
+        std::unique_ptr<Image> pic = Image::Create(wide->size(), MakeColor(255, 255, 255, 255));
+        clean.Add(pic);
+        *pic = *wide;
+        clean.SetStyle(1, st);
+        clean.SetOpacity(1, opacity);
+        return clean.Composite(*pic);
+    };
+    bool current = true;
+    for (int opacity : {80, 35, 100}) {            // same shapes, new strength
+        big.SetOpacity(1, opacity);
+        current = current && same(*big.Composite(*wide), *fresh(opacity, style));
+    }
+    wide->Bitmap()[200 * 1200 + 800] = 0xFF000000u;   // written directly: no revision change
+    for (int k = 0; k < 40; ++k) wide->Bitmap()[(300 + k) * 1200 + 900] = 0xFF000000u;
+    current = current && same(*big.Composite(*wide), *fresh(100, style));
+    LayerStyle wider = style;
+    wider.size = style.size + 4;
+    big.SetStyle(1, wider);
+    current = current && same(*big.Composite(*wide), *fresh(100, wider));
+    for (int k = 0; k < 5; ++k) current = current && same(*big.Composite(*wide), *fresh(100, wider));
+    CHECK(current);
 }
 
 static void TestCurves() {

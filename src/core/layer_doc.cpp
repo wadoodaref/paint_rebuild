@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <thread>
 
 #include "photo.h"
@@ -151,10 +152,56 @@ void PaintShape(Image& tile, const Point& at, const Mask8& shape, int left, int 
 
 int StyleReach(const LayerStyle& style) { return style.Any() ? 2 * style.size + 2 : 0; }
 
+}  // namespace
+
+// The blurred / grown shapes of a styled layer. Building them is the slow part of drawing an
+// effect, and it depends only on the layer's coverage, not on opacity or colours, so they are
+// kept under a hash of that coverage. A large picture is drawn by several threads at once.
+struct StyleMasks {
+    Mask8 shadow, glow, outline;
+    size_t Bytes() const { return shadow.size() + glow.size() + outline.size(); }
+};
+struct LayerStyleCache {
+    std::mutex lock;
+    std::vector<std::pair<std::uint64_t, std::shared_ptr<const StyleMasks>>> entries;
+    size_t bytes = 0;
+
+    std::shared_ptr<const StyleMasks> Find(std::uint64_t key) {
+        std::lock_guard<std::mutex> hold(lock);
+        for (const auto& e : entries)
+            if (e.first == key) return e.second;
+        return nullptr;
+    }
+    void Keep(std::uint64_t key, std::shared_ptr<const StyleMasks> masks) {
+        std::lock_guard<std::mutex> hold(lock);
+        bytes += masks->Bytes();
+        entries.emplace_back(key, std::move(masks));
+        while (entries.size() > 1 && (entries.size() > 32 || bytes > 64u * 1024 * 1024)) {
+            bytes -= entries.front().second->Bytes();
+            entries.erase(entries.begin());
+        }
+    }
+};
+
+namespace {
+
+std::uint64_t HashBytes(const std::uint8_t* p, size_t n, std::uint64_t seed) {
+    std::uint64_t h = seed ^ (n * 0x9E3779B97F4A7C15ull);
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        std::uint64_t v;
+        std::memcpy(&v, p + i, 8);
+        h = (h ^ v) * 0x100000001B3ull;
+        h ^= h >> 29;
+    }
+    for (; i < n; ++i) h = (h ^ p[i]) * 0x100000001B3ull;
+    return h;
+}
+
 // Shadow, glow and outline of the pixels `s` (limited by mask `m`) of a `w` x `h` picture, as
 // far as they fall on `tile`. Only the box the effects can reach is worked on.
 void DrawStyle(Image& tile, const Point& at, const std::uint32_t* s, const std::uint32_t* m, int w,
-               int h, const LayerStyle& style, int opacity) {
+               int h, const LayerStyle& style, int opacity, LayerStyleCache* cache) {
     const auto alphaAt = [&](int x, int y) {
         const size_t k = static_cast<size_t>(y) * w + x;
         return static_cast<std::uint8_t>(ScaleAlpha(s[k], m ? MaskCoverage(m[k]) : 255) >> 24);
@@ -181,21 +228,29 @@ void DrawStyle(Image& tile, const Point& at, const std::uint32_t* s, const std::
     for (int y = 0; y < bh; ++y)
         for (int x = 0; x < bw; ++x) shape[static_cast<size_t>(y) * bw + x] = alphaAt(x0 + x, y0 + y);
 
-    if (style.shadow) {   // moved down and right, then softened
-        Mask8 moved(shape.size(), 0);
-        const int off = style.size;
-        for (int y = off; y < bh; ++y)
-            for (int x = off; x < bw; ++x)
-                moved[static_cast<size_t>(y) * bw + x] = shape[static_cast<size_t>(y - off) * bw + x - off];
-        PaintShape(tile, at, FeatherMask(moved, bw, bh, std::max(1, style.size / 2)), x0, y0, bw,
-                   0xFF000000u, opacity * 55 / 100);
+    const std::uint64_t key = HashBytes(
+        shape.data(), shape.size(),
+        (static_cast<std::uint64_t>(bw) << 32) ^ (static_cast<std::uint64_t>(style.size) << 8) ^
+            ((style.shadow ? 1u : 0u) | (style.outline ? 2u : 0u) | (style.glow ? 4u : 0u)));
+    std::shared_ptr<const StyleMasks> masks = cache ? cache->Find(key) : nullptr;
+    if (!masks) {
+        auto built = std::make_shared<StyleMasks>();
+        if (style.shadow) {   // moved down and right, then softened
+            Mask8 moved(shape.size(), 0);
+            const int off = style.size;
+            for (int y = off; y < bh; ++y)
+                for (int x = off; x < bw; ++x)
+                    moved[static_cast<size_t>(y) * bw + x] = shape[static_cast<size_t>(y - off) * bw + x - off];
+            built->shadow = FeatherMask(moved, bw, bh, std::max(1, style.size / 2));
+        }
+        if (style.glow) built->glow = FeatherMask(GrowMask(shape, bw, bh, style.size), bw, bh, style.size);
+        if (style.outline) built->outline = GrowMask(shape, bw, bh, std::max(1, style.size / 2));
+        masks = built;
+        if (cache) cache->Keep(key, masks);
     }
-    if (style.glow)
-        PaintShape(tile, at, FeatherMask(GrowMask(shape, bw, bh, style.size), bw, bh, style.size), x0,
-                   y0, bw, style.glowColor, opacity);
-    if (style.outline)
-        PaintShape(tile, at, GrowMask(shape, bw, bh, std::max(1, style.size / 2)), x0, y0, bw,
-                   style.outlineColor, opacity);
+    if (style.shadow) PaintShape(tile, at, masks->shadow, x0, y0, bw, 0xFF000000u, opacity * 55 / 100);
+    if (style.glow) PaintShape(tile, at, masks->glow, x0, y0, bw, style.glowColor, opacity);
+    if (style.outline) PaintShape(tile, at, masks->outline, x0, y0, bw, style.outlineColor, opacity);
 }
 }  // namespace
 
@@ -205,6 +260,7 @@ void LayerDoc::SetOpacity(int i, int percent) {
 }
 
 void LayerDoc::Reset() {
+    styleCache_ = std::make_shared<LayerStyleCache>();
     slots_.clear();
     slots_.emplace_back();
     slots_[0].name = "Layer 1";
@@ -563,7 +619,7 @@ void LayerDoc::Render(Image& tile, const Point& at, int i, const Image& live) co
     const Image& src = LayerImage(i, live);
     if (src.width() != w || src.height() != h) return;
     const std::uint32_t* s = src.Bitmap();
-    if (slot.style.Any()) DrawStyle(tile, at, s, m, w, h, slot.style, slot.opacity);
+    if (slot.style.Any()) DrawStyle(tile, at, s, m, w, h, slot.style, slot.opacity, styleCache_.get());
     for (int y = 0; y < th; ++y) {
         const size_t row = static_cast<size_t>(y) * tw;
         const size_t from = static_cast<size_t>(at.y + y) * w + at.x;
