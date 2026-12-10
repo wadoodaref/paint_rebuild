@@ -13,6 +13,9 @@ namespace pr {
 struct IconMenuResolver {
     const char* (*iconForId)(UINT id) = nullptr;
     bool (*decodeOwnerDraw)(ULONG_PTR data, const wchar_t** label, const char** icon) = nullptr;
+    // Optional picture for entries that have no icon file (texture swatches): an opaque
+    // square bitmap of `px` pixels owned by the resolver, or nullptr.
+    HBITMAP (*thumbForId)(UINT id, int px) = nullptr;
 };
 
 // Shows `menu` (an HMENU tree: strings, separators, checks, disabled, owner-draw,

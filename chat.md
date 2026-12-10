@@ -2864,3 +2864,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Not exercised: the 14 textures (Textures sub-panel), sticker opacity at a saved value after restart, Magic Select edge-refine brushes, stickers from "My stickers".
 - Note for the next session: Advanced mode was left off again at the end of the checks.
 - Verification: MSVC 0 warnings; pr_selftest 1108 / 0 FAIL in the scratch copy (layer_doc.* at the committed state). Another worker's uncommitted `layer_doc.*` edit is still in the working tree and still fails `selftest.cpp:1872`; not touched. Portable rebuilt from the scratch copy.
+
+## Session 233 - 2026-12-10 - Texture sub-panel gets real swatch thumbnails
+- Tried in the real app (Standard mode, scratch build): Stickers drop-down -> Textures opens the second panel with all 14 entries (Bricks ... Leather) at button-row size. Gap found: the rows had a blank icon column, so a texture could only be picked by name.
+- Fix: `IconMenuResolver` gained an optional `thumbForId(id, px)` (icon_menu.h/.cpp); `PanelThumbForId` in main.cpp renders each texture (ids 9750..9763) from `MakeTexture`, box-averaged to the 24 px icon size, cached per size. Looked at on screen: every row now shows its own pattern.
+- Not exercised: the Magic Select refine brushes, "My stickers" sub-panel (same code path as Textures, thumbnails not wired for user stickers), placing a texture sticker after picking it from the panel.
+- Verification: MSVC 0 warnings, pr_selftest 1108 / 0 FAIL in the scratch copy (layer_doc.* at the committed state). Portable rebuilt from the scratch copy.

@@ -14,6 +14,7 @@ struct Entry {
     UINT id = 0;
     std::wstring label, shortcut;
     const char* icon = nullptr;
+    HBITMAP thumb = nullptr;
     bool separator = false, checked = false, disabled = false;
     HMENU sub = nullptr;
 };
@@ -74,6 +75,7 @@ void Collect(HMENU menu, const IconMenuResolver& r, std::vector<Entry>& out) {
             clean += label[k];
         }
         e.label = clean;
+        if (r.thumbForId && !e.sub) e.thumb = r.thumbForId(e.id, ui_theme::Px(24));
         // A sub-menu row has no command of its own: it borrows its first entry's icon.
         if (!e.icon && r.iconForId) e.icon = r.iconForId(e.sub ? GetMenuItemID(e.sub, 0) : e.id);
         out.push_back(e);
@@ -115,7 +117,13 @@ void Paint(HWND hwnd) {
             SelectObject(hdc, of); SelectObject(hdc, op);
             DeleteObject(f); DeleteObject(p);
         }
-        if (e.icon) DrawIconAtSize(hdc, e.icon, r.left + ui_theme::Px(8), r.top + (r.bottom - r.top - isz) / 2, isz);
+        if (e.thumb) {
+            HDC mem = CreateCompatibleDC(hdc);
+            HGDIOBJ ob = SelectObject(mem, e.thumb);
+            BitBlt(hdc, r.left + ui_theme::Px(8), r.top + (r.bottom - r.top - isz) / 2, isz, isz, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, ob);
+            DeleteDC(mem);
+        } else if (e.icon) DrawIconAtSize(hdc, e.icon, r.left + ui_theme::Px(8), r.top + (r.bottom - r.top - isz) / 2, isz);
         SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::ActiveTokens().kTextPrimary);
         RECT tr{r.left + ui_theme::Px(8) + isz + ui_theme::Px(10), r.top, r.right - ui_theme::Px(8), r.bottom};
         if (e.sub) {

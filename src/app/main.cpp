@@ -3209,9 +3209,52 @@ static bool PanelDecodeOwnerDraw(ULONG_PTR data, const wchar_t** label, const ch
     return true;
 }
 // Shows a menu tree as the icon-button panel (replaces TrackPopupMenuEx); returns the chosen id or 0.
+// Texture swatches (ids 9750..) show their own pattern, box-averaged to the icon size.
+static HBITMAP PanelThumbForId(UINT id, int px) {
+    static HBITMAP cache[kTextureCount];
+    static int cachedPx = 0;
+    if (id < 9750 || id >= 9750 + static_cast<UINT>(kTextureCount) || px < 4) return nullptr;
+    if (cachedPx != px) {
+        for (HBITMAP& b : cache) { if (b) DeleteObject(b); b = nullptr; }
+        cachedPx = px;
+    }
+    HBITMAP& slot = cache[id - 9750];
+    if (slot) return slot;
+    const auto tex = MakeTexture(static_cast<int>(id - 9750));
+    if (!tex || tex->width() < 1 || tex->height() < 1) return nullptr;
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = px;
+    bi.bmiHeader.biHeight = -px;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    slot = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!slot || !bits) { slot = nullptr; return nullptr; }
+    auto* out = static_cast<std::uint32_t*>(bits);
+    const int tw = tex->width(), th = tex->height();
+    const std::uint32_t* src = tex->Bitmap();
+    for (int y = 0; y < px; ++y)
+        for (int x = 0; x < px; ++x) {
+            const int x0 = x * tw / px, x1 = std::max(x0 + 1, (x + 1) * tw / px);
+            const int y0 = y * th / px, y1 = std::max(y0 + 1, (y + 1) * th / px);
+            std::uint32_t sr = 0, sg = 0, sb = 0, n = 0;
+            for (int yy = y0; yy < y1 && yy < th; ++yy)
+                for (int xx = x0; xx < x1 && xx < tw; ++xx) {
+                    const std::uint32_t c = src[static_cast<size_t>(yy) * tw + xx];
+                    sr += (c >> 16) & 0xFF; sg += (c >> 8) & 0xFF; sb += c & 0xFF; ++n;
+                }
+            if (!n) n = 1;
+            out[static_cast<size_t>(y) * px + x] = (sr / n << 16) | (sg / n << 8) | (sb / n);
+        }
+    return slot;
+}
+
 static int PanelMenu(HMENU menu, int x, int y) {
     pr::IconMenuResolver r;
     r.iconForId = PanelIconForId;
+    r.thumbForId = PanelThumbForId;
     r.decodeOwnerDraw = PanelDecodeOwnerDraw;
     return pr::ShowIconMenu(g.hwnd, POINT{x, y}, menu, r);
 }
