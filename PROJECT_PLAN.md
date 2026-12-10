@@ -119,7 +119,7 @@ autorecovery. We reimplement these boundaries in fresh C++, not copy them.
 ## Product goal (user, 2026-12-08)
 1. **Simple mode:** a rebuild of Paint with all its features, plus the 2D features of Paint 3D.
 2. **Advanced mode:** added on top of Simple mode.
-3. **Later:** share features both ways with `faststone_rebuild`.
+3. **Later:** share features both ways with `faststone_rebuild` (delayed by the owner 2026-12-10; not in the active plan).
 
 ### Open gaps (checked against `screenshot/source/` and the code on 2026-12-08)
 Simple mode, Paint:
@@ -175,8 +175,9 @@ Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / 
 
 Later, only if wanted: RAW opening, PSD import, plugins.
 
-### Sharing with FastStone
-- `src/core/` includes no `windows.h`, so it can become a library both apps link.
-- First step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
+### Sharing with FastStone (DELAYED by the owner 2026-12-10; not in the active plan)
+Kept here only as a note for when it is resumed:
+- `src/core/` includes no `windows.h`, so it can become a library both apps link (`build.ps1 -Only corelib`).
+- Resume step: point FastStone's "Edit with External Program" Paint entry (`mspaint.exe`) at `PaintRebuild.exe`.
 - Later: a GDI+ bitmap <-> `pr::Image` adapter in FastStone.
 

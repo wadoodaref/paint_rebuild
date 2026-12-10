@@ -12,7 +12,7 @@ push).
 ## Current state (2026-12-09 — NEXT_AI_PROMPT plan P1/P3 done)
 
 - `main` is the only branch in use. Self-test: 1096 checks, 0 FAIL (MSVC; checked 2026-11-30 on C4-CLINIC from the MinGW fallback too).
-- Plan progress (see `NEXT_AI_PROMPT.md`): **P1** real-use pass done for its automated part (dialogs open, 8.3 MP timings: Sharpen 71 ms, Reduce noise 52 ms; narrow-window layout fits; no defect found) - Session 221. The human-eye interactive checks still need a person at the screen. **P3** done: Frame mask, Lens and Bump map (Image tab > Create, ids 497-499, recordable steps) - Session 222. **P2** (FastStone link) and **P5** (ask-first items) are still open; P2 needs changes in the faststone_rebuild repo (ask before pushing there). **P4** known smaller gaps remain.
+- Plan progress (see `NEXT_AI_PROMPT.md`): **P1** real-use pass done for its automated part (dialogs open, 8.3 MP timings: Sharpen 71 ms, Reduce noise 52 ms; narrow-window layout fits; no defect found) - Session 221. The human-eye interactive checks still need a person at the screen. **P3** done: Frame mask, Lens and Bump map (Image tab > Create, ids 497-499, recordable steps) - Session 222. **P2** (FastStone link) is DELAYED by the owner (2026-12-10) and removed from the active plan; **P5** (ask-first items) is still open. **P4** known smaller gaps remain.
 - Session 238 (2026-12-10, C4-CLINIC): the step recorder now keeps several recordings (`recordings\recording-<timestamp>.txt`, picker on "Replay recorded steps"); P4 gap closed. Selftest 1109 / 0 FAIL.
 - Sessions 224-225 (2026-12-10, DR-WADOOD-HP15): Border now works on layered pictures (the frame ring is painted only on the bottom layer; the slider preview restores every pixel exactly) - P4 item; `build.ps1 -Only corelib` builds `src/core` alone as `pr_core.lib` for the FastStone link (P2b) and was verified; Sharpen / Reduce noise are ~3x faster on a 12 MP photo (the vertical blur pass now walks cache-line-wide column blocks with running sums, and the horizontal pass is split over cores; output proved bit-identical). Measured 12 MP before -> after (min of interleaved runs, loaded PC): Sharpen 4178 -> 1262 ms, Reduce noise 5064 -> 1730 ms. The 71/52 ms figures above are dialog-open timings, not filter times.
 - Done: Advanced A1 (photo fixes), A2 (better selections), A3 (retouch), A4 (layers). See `PROJECT_PLAN.md` for
@@ -21,7 +21,8 @@ push).
 - Curves (Advanced, Image tab > Photo) done 2026-12-09; redraw after a layer-setting change reuses the layers below the active one (Session 216).
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
-- Open: history video export (listed as a non-goal; ask the user first); `.paint` import needs a sample file;
+- Open: history video export (listed as a non-goal; ask the user first); `.paint` import is DELAYED by the
+  owner (2026-12-10, removed from the plan; it needed a real sample file);
   Windows share sheet: `ShowShareUIForWindow` verified to succeed in a scripted run (Session 228); picking a share target untried; the Text-tab tool-palette icons were looked at (Session 235): they fit their boxes now. The style-mask cache that was uncommitted in `src/core/layer_doc.*` was taken over, rewritten thread-safe and committed (Session 236).
 - Older sections below are history.
 

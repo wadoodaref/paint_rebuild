@@ -54,20 +54,20 @@ the **glyphs** of the new buttons (Curves, Sharpen, Reduce noise, Border use Seg
 `src/app/icons.cpp` that were never looked at: 0xE9D2, 0xE890, 0xE9F9, 0xE739) and the **Detail**
 group and Photo group width at small window sizes. Time Reduce noise / Sharpen on a 12 MP photo; if
 slower than ~1 s, split rows over cores like `Image::OilPaint` does.
-**P2. FastStone link (owner's stated "later" goal).** (a) Point FastStone's "Edit with external
-program" Paint entry at `PaintRebuild.exe` (look in `G:\PROJECTS\faststone_rebuild`, `PROJECT_PLAN.md`
-and its `App\FSViewer` sources; do not break that project's own rules; ask before pushing there).
-(b) Make `src/core` buildable as a library (it has no `windows.h`; keep it that way; check that
-`src/core` still includes nothing from `src/app`). (c) A GDI+ bitmap <-> `pr::Image` adapter on the
-FastStone side, and show which FastStone features are worth porting here (Frame mask, Lens, Bump map,
-Lighting) and which of ours FastStone lacks (Curves, Sharpen/Reduce noise, Border, layers, retouch).
+**P2. FastStone link — DELAYED by the owner (2026-12-10); NOT in the active plan.** Do not work on it
+unless the owner asks again. (For reference when resumed: (a) point FastStone's "Edit with external
+program" Paint entry at `PaintRebuild.exe` (ask before pushing there); (b) `src/core` as a library is
+already done (`build.ps1 -Only corelib`); (c) a GDI+ bitmap <-> `pr::Image` adapter on the FastStone
+side.)
 **P3. Remaining easy Advanced features from the FastStone/Paint.NET comparison:** Frame mask, Lens
 (bulge), Bump map; Paint.NET extras such as motion/zoom blur, add noise, vignette controls. Pattern to
 copy: `src/core/detail.*` + `RunPhotoSliders` in `src/app/main.cpp` + `StepKind` in `src/core/steps.*`.
 **P4. Known smaller gaps:** layer-setting redraw still recomputes shadow/glow of the active layer;
-Remove background keys on the corner colour only; `.paint` import needs a sample from the owner;
-Windows share sheet never opened in a test; dark-theme colours are estimates; Border is disabled for
-multi-layer pictures; the step recorder keeps one recording only; Fix page does not do curved pages.
+Windows share sheet target picking untried; dark-theme colours are estimates; Fix page does not do
+curved pages. Already closed since this list was written: Remove background now keys on the most
+common border colour with an edge-aware trim; Border works on layered pictures; the step recorder
+keeps several recordings. **`.paint` import: DELAYED by the owner (2026-12-10); removed from the
+plan** (it needed a real sample file).
 **P5. "Only if wanted" (ask first):** RAW opening, PSD import, plugins, history video export.
 
 ### How features are built here (follow the pattern)

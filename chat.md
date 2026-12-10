@@ -2902,3 +2902,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Change (`src/app/main.cpp`): every stopped recording is also archived under `%LOCALAPPDATA%\PaintRebuild\recordings\recording-YYYYMMDD-HHMMSS.txt` (duplicates of the newest one are skipped). "Replay recorded steps" shows a picker of the saved recordings (newest first, with their step counts) when there is more than one; the picked one becomes the current recording and `steps.txt` is kept in step so the batch window still uses the last choice. With one recording nothing changes. "Recorded steps..." lists the current recording and says how many are saved.
 - Verification: MSVC 0 warnings; pr_selftest 1109 / 0 FAIL. In the app (posted messages, img100.jpg): two recordings (invert, fliph) were saved as two timestamped files and the replay picker opened; the owner's saved state was restored after the test.
 - Not verified: real mouse picking an entry from the picker; replaying an older recording end to end (the picker selection path is the same file read the single-recording path uses).
+
+## Session 239 - 2026-12-10 - FastStone link and .paint import removed from the plan
+- Request: "DELAY FASTSTONE INTEGRATION AND .PAINT SAMPLES, REMOVE FROM PLAN FOR NOW".
+- Project_PLAN.md: the FastStone sharing section is marked DELAYED (2026-12-10) and kept only as a resume note; the product goal 3 is annotated. Next_AI_PROMPT.md: P2 is replaced by a DELAYED note (do not work on it), and the `.paint` sample item is removed from P4. HANDOFF: P2 and `.paint` import marked DELAYED in the current state and the open list.
+- No code changed.
