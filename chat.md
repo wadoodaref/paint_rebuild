@@ -2975,3 +2975,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Pulled 14 commits (Sessions 235-248: source-size icon cap, Advanced Image tab dropdowns, redraw measurement, plugins, RAW listing, video export). Build clean on this PC; pr_selftest 1136 / 0 FAIL.
 - `PROJECT_PLAN.md`: ticked History video export (done in Session 248) and corrected two stale notes: Remove background keys on the most common border colour with an edge-aware trim (not the corner), and the share sheet has been opened in a scripted test (Session 228; picking a target is still untried).
 - Nothing else is left in the plan that can be done in this repo: the remaining items are blocked on owner input (FastStone sharing, `.paint` import - both delayed), a person at the screen (share target), or evidence that does not exist here (measured dark-theme colours, a RAW codec).
+
+## Session 250 - 2026-12-11 - Plugin path re-verified on this PC
+- Request: "pull, read .md files and proceed all gaps" (nothing new upstream; `interrupted.md` empty).
+- Scripted real-app check with the freshly built `build\plugins\sample_grey.dll`: opened a 40x30 PNG (color 200/60/20), Advanced mode (320), plugin effect (9800), Save (102) -> the saved pixel is 97/97/97, the sample's luma (0.299*200+0.587*60+0.114*20 = 97.3), so the DLL loaded and ran through the registry effect path on this machine.
+- No code changed; every other item is either done or blocked on owner input, a person at the screen, or unavailable evidence.
