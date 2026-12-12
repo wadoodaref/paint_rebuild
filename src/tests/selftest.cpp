@@ -281,6 +281,9 @@ static void TestProjectAndClipboard() {
     detail->SetPixel(Point{2, 2}, palette::Green());
     stack.InsertLayer(std::move(detail), "Layer 2");
     stack.SetDpi(120.0, 96.0);
+    stack.GetGuides().vertical = {1, 3};
+    stack.GetGuides().horizontal = {2};
+    stack.GetGuides().vertical.push_back(4);   // outside the 4x4 picture: dropped on save
 
     auto flat = stack.Flatten();
     CHECK(flat->GetPixel(Point{0, 0}).argb == palette::Blue().argb);
@@ -295,6 +298,8 @@ static void TestProjectAndClipboard() {
         CHECK(loaded->Layers().size() == 2);
         CHECK(loaded->Layers()[0].Metadata().name == "Layer 1");
         CHECK(loaded->DpiX() == 120.0);
+        CHECK((loaded->GetGuides().vertical == std::vector<int>{1, 3}));
+        CHECK((loaded->GetGuides().horizontal == std::vector<int>{2}));
         auto second = loaded->Flatten();
         CHECK(second->GetPixel(Point{2, 2}).argb == palette::Green().argb);
     }
@@ -384,6 +389,36 @@ static void TestProjectMalformed() {
     }
     {   // Nonexistent file.
         CHECK(LoadProject(dir / "pr_does_not_exist.prproj") == nullptr);
+    }
+    {   // v5 guides: valid ones load, a position outside the picture and an absurd count are rejected.
+        auto v5Header = [&]() {
+            std::vector<std::uint8_t> b = validHeader();
+            b[6] = '5';
+            put32(b, 0);   // group count (v3 part)
+            return b;
+        };
+        auto bad = v5Header();
+        put32(bad, 1); put32(bad, 4);   // one vertical guide at x=4 in a 4-wide picture
+        put32(bad, 0);
+        auto p = writeBytes("pr_guide_out.prproj", bad);
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+        auto many = v5Header();
+        put32(many, 100001);
+        p = writeBytes("pr_guide_many.prproj", many);
+        CHECK(LoadProject(p) == nullptr);
+        std::filesystem::remove(p, ec);
+        auto good = v5Header();
+        put32(good, 2); put32(good, 0); put32(good, 3);
+        put32(good, 1); put32(good, 2);
+        p = writeBytes("pr_guide_ok.prproj", good);
+        auto loaded = LoadProject(p);
+        CHECK(loaded != nullptr);
+        if (loaded) {
+            CHECK(loaded->GetGuides().vertical.size() == 2 && loaded->GetGuides().vertical[1] == 3);
+            CHECK(loaded->GetGuides().horizontal.size() == 1 && loaded->GetGuides().horizontal[0] == 2);
+        }
+        std::filesystem::remove(p, ec);
     }
     {   // Save refuses a layer whose size does not match the stack.
         LayerStack stack(Size{4, 4});

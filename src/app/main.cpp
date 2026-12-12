@@ -5153,7 +5153,8 @@ static bool IsProjectPath(const std::wstring& p) {
     return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".prproj") == 0;
 }
 // Save every layer (not a flattened image) as a PaintRebuild project.
-static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live) {
+static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live,
+                              const pr::Guides& guides) {
     pr::LayerStack stack(live.size());
     stack.GetBackground().visible = false;
     for (int i = 0; i < layers.Count(); ++i) {
@@ -5169,6 +5170,7 @@ static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers,
             stack.Layers().back().mask = std::make_unique<pr::Image>(*mask);
     }
     stack.Groups() = layers.Groups();
+    stack.GetGuides() = guides;
     return pr::SaveProject(stack, std::filesystem::path(p));
 }
 static bool LoadLayersProject(const std::wstring& p) {
@@ -5201,6 +5203,7 @@ static bool LoadLayersProject(const std::wstring& p) {
     g_layers.SetAll(std::move(images), std::move(names), std::move(vis), top, g.image,
                     std::move(blends), std::move(opacities),
                     std::move(extras), stack->Groups());
+    g_guides = stack->GetGuides();
     return true;
 }
 
@@ -5219,7 +5222,8 @@ static bool RefreshRecovery() {
         const pr::Image* live = active ? g.image.get() : slot.image.get();
         if (!live || !DocSlotDirty(i)) continue;
         const std::wstring file = NewRecoveryPath(generation, i);
-        if (!file.empty() && SaveLayersProject(file, active ? g_layers : slot.layers, *live) &&
+        if (!file.empty() && SaveLayersProject(file, active ? g_layers : slot.layers, *live,
+                                               active ? g_guides : slot.guides) &&
             WriteRecoveryInfo(file, DocSlotPath(i))) {
             written.push_back(file);
         } else {
@@ -5291,7 +5295,7 @@ static void OfferRecovery(HWND hwnd) {
 }
 
 static bool SaveDocumentTo(const std::wstring& p) {
-    if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image);
+    if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image, g_guides);
     if (g_layers.NeedsComposite()) {   // flattened export of the visible layers
         auto flat = g_layers.Composite(*g.image);
         return DetectFormat(p) == ImageFormat::Bmp ? SaveBmp(*flat, p) : SaveImageWic(*flat, p);

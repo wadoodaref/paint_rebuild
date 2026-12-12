@@ -3010,3 +3010,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Change (`src/app/main.cpp`, `src/app/extra_ui.*`): File > Import to canvas... (command 112, the same loader as Edit > Paste from), File > Image Properties... (404, the same dialog as the Image menu), and the wallpaper entry now has Fill / Tiled / Centred (105 / 106 / new 124) through `WallpaperMode`; the old "stretched" was really Windows' Fill style (WallpaperStyle 10). Centred writes 0 / TileWallpaper 0, tiled 0 / 1.
 - Not done: Import from scanner or camera (needs a WIA device and code); Paint 11's Edit > Copy visible layers is our Copy merged (207).
 - Verification: MSVC 0 warnings; pr_selftest 1143 / 0 FAIL; `build\paintrebuild.exe` starts and closes cleanly. The menu is custom-drawn (the HMENU is not attached to the window), so the new items were checked in the menu code, not enumerated from the running app; the centred wallpaper was not applied (it would change the owner's desktop).
+
+## Session 255 - 2026-12-12 - Guides are saved with the project (.prproj v5)
+- Request: "finish the functions and workflow".
+- Gap (noted in Session 206): guides were per-tab state only and were lost when a layered picture was saved and reopened.
+- Changed: `LayerStack` now carries the guide lines; the project format gains v5 (`PRPROJ5`), written only when guides exist. It stores, after the groups, the count and positions for each axis. v1-v4 files still load (no guides) and older builds still open files that have none. The app saves the active document's guides (each tab's own guides in the autorecovery snapshot) and restores them on open or recovery. Guides outside the picture are dropped on save (a crop can leave them behind); the loader rejects positions outside the picture, counts over 100000 and truncated data.
+- Files: src/core/project.h, src/core/project.cpp, src/app/main.cpp, src/tests/selftest.cpp.
+- Verification: MSVC 0 warnings; pr_selftest 1150 / 0 FAIL (7 new checks: round trip with an outside guide dropped, a valid v5 file loads its guides, an out-of-picture position / an absurd count / truncated guides are rejected).
+- Not verified: the app path by hand (making a guide, saving, reopening); there is no GUI harness for the rulers on this PC.

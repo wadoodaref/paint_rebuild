@@ -14,6 +14,9 @@ constexpr char kMagic[8] = {'P', 'R', 'P', 'R', 'O', 'J', '2', 0};
 constexpr char kMagicV3[8] = {'P', 'R', 'P', 'R', 'O', 'J', '3', 0};
 // v4 adds, after each layer's v3 data, a length and the editable-text record (empty = none).
 constexpr char kMagicV4[8] = {'P', 'R', 'P', 'R', 'O', 'J', '4', 0};
+// v5 adds, after the groups, the guide lines: count then positions for each axis.
+constexpr char kMagicV5[8] = {'P', 'R', 'P', 'R', 'O', 'J', '5', 0};
+bool NeedsV5(const LayerStack& stack) { return !stack.GetGuides().Empty(); }
 bool NeedsV4(const LayerStack& stack) {
     for (const auto& layer : stack.Layers())
         if (!layer.Metadata().text.empty()) return true;
@@ -99,11 +102,12 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
         if (layer.mask && (layer.mask->width() != stack.size().w || layer.mask->height() != stack.size().h))
             return false;
     }
-    const bool v4 = NeedsV4(stack);
+    const bool v5 = NeedsV5(stack);
+    const bool v4 = v5 || NeedsV4(stack);
     const bool v3 = v4 || NeedsV3(stack);
     std::ofstream file(path, std::ios::binary);
     if (!file) return false;
-    file.write(v4 ? kMagicV4 : v3 ? kMagicV3 : kMagic, sizeof(kMagic));
+    file.write(v5 ? kMagicV5 : v4 ? kMagicV4 : v3 ? kMagicV3 : kMagic, sizeof(kMagic));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().w));
     WriteU32(file, static_cast<std::uint32_t>(stack.size().h));
     WriteU32(file, stack.GetBackground().color.argb);
@@ -148,6 +152,18 @@ bool SaveProject(const LayerStack& stack, const std::filesystem::path& path) {
             file.write(g.name.data(), static_cast<std::streamsize>(g.name.size()));
         }
     }
+    if (v5) {
+        // Guides outside the picture are dropped (a crop can leave them behind): the loader
+        // rejects them, and a document that saves must open again.
+        const Guides& gd = stack.GetGuides();
+        std::vector<int> vertical, horizontal;
+        for (int x : gd.vertical) if (x >= 0 && x < stack.size().w) vertical.push_back(x);
+        for (int y : gd.horizontal) if (y >= 0 && y < stack.size().h) horizontal.push_back(y);
+        WriteU32(file, static_cast<std::uint32_t>(vertical.size()));
+        for (int x : vertical) WriteU32(file, static_cast<std::uint32_t>(x));
+        WriteU32(file, static_cast<std::uint32_t>(horizontal.size()));
+        for (int y : horizontal) WriteU32(file, static_cast<std::uint32_t>(y));
+    }
     return static_cast<bool>(file);
 }
 
@@ -158,7 +174,8 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
     file.read(magic, sizeof(magic));
     const bool isV2 = std::memcmp(magic, kMagic, sizeof(kMagic)) == 0;
     const bool isV1 = std::memcmp(magic, kMagicV1, sizeof(kMagicV1)) == 0;
-    const bool isV4 = std::memcmp(magic, kMagicV4, sizeof(kMagicV4)) == 0;
+    const bool isV5 = std::memcmp(magic, kMagicV5, sizeof(kMagicV5)) == 0;
+    const bool isV4 = isV5 || std::memcmp(magic, kMagicV4, sizeof(kMagicV4)) == 0;
     const bool isV3 = isV4 || std::memcmp(magic, kMagicV3, sizeof(kMagicV3)) == 0;
     if (!isV1 && !isV2 && !isV3) return nullptr;
 
@@ -255,6 +272,19 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
                 g.visible = shown != 0;
                 g.opacity = static_cast<int>(opacity);
                 stack->Groups().push_back(g);
+            }
+        }
+        if (isV5) {
+            Guides& gd = stack->GetGuides();
+            for (int axis = 0; axis < 2; ++axis) {
+                std::uint32_t count = 0;
+                if (!ReadU32(file, count) || count > 100000) return nullptr;
+                const std::uint32_t limit = axis == 0 ? w : h;
+                for (std::uint32_t i = 0; i < count; ++i) {
+                    std::uint32_t pos = 0;
+                    if (!ReadU32(file, pos) || pos >= limit) return nullptr;
+                    (axis == 0 ? gd.vertical : gd.horizontal).push_back(static_cast<int>(pos));
+                }
             }
         }
     } catch (const std::bad_alloc&) {

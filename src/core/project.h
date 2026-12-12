@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "image.h"
+#include "guides.h"
 #include "layer_doc.h"
 
 namespace pr {
@@ -59,6 +60,9 @@ public:
     std::vector<ImageLayer>& Layers() { return layers_; }
     std::vector<LayerGroup>& Groups() { return groups_; }
     const std::vector<LayerGroup>& Groups() const { return groups_; }
+    // v5: guide lines are document state, kept with the project (empty in older files).
+    Guides& GetGuides() { return guides_; }
+    const Guides& GetGuides() const { return guides_; }
     const std::vector<ImageLayer>& Layers() const { return layers_; }
 
     void InsertLayer(std::unique_ptr<Image> bitmap, const std::string& name);
@@ -75,6 +79,7 @@ private:
     Background background_;
     std::vector<ImageLayer> layers_;
     std::vector<LayerGroup> groups_;
+    Guides guides_;
     std::unique_ptr<Image> preview_;
     double dpiX_ = 96.0;
     double dpiY_ = 96.0;
