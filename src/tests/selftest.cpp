@@ -2981,6 +2981,8 @@ static void TestSteps() {
     auto add = [&](StepKind k, int a = 0, int b = 0, int c = 0) { Step s; s.kind = k; s.p[0] = a; s.p[1] = b; s.p[2] = c; steps.push_back(s); };
     add(StepKind::AutoFix); add(StepKind::Levels, 10, 120, 240); add(StepKind::HueSat, -30, 5, -5); add(StepKind::Straighten, -25);
     add(StepKind::Effect, 408); add(StepKind::Invert); add(StepKind::FlipH); add(StepKind::FlipV); add(StepKind::Rotate, 3); add(StepKind::ResizePercent, 50);
+    Step cr; cr.kind = StepKind::Crop; cr.p = {1, 2, 3, 4}; steps.push_back(cr);
+    Step rz; rz.kind = StepKind::ResizePixels; rz.p = {640, 480}; steps.push_back(rz);
     Step adj; adj.kind = StepKind::Adjust; adj.p = {5, -6, 7, -8, 9, 10, 3, 80}; steps.push_back(adj);
     const std::string text = StepsToText(steps);
     std::vector<Step> back;
@@ -3009,6 +3011,18 @@ static void TestSteps() {
     CHECK(img.GetPixel(Point{10, 10}).argb == MakeColor(55, 155, 205).argb);
     Step half; half.kind = StepKind::ResizePercent; half.p[0] = 50;
     CHECK(ApplyStep(img, half, nullptr) && img.width() == 10 && img.height() == 20);
+    Step px; px.kind = StepKind::ResizePixels; px.p[0] = 20; px.p[1] = 30;
+    CHECK(ApplyStep(img, px, nullptr) && img.width() == 20 && img.height() == 30);
+    Step crop; crop.kind = StepKind::Crop; crop.p = {5, 10, 10, 15};
+    CHECK(ApplyStep(img, crop, nullptr) && img.width() == 10 && img.height() == 15);
+    Step badCrop; badCrop.kind = StepKind::Crop; badCrop.p = {5, 0, 10, 15};
+    CHECK(!ApplyStep(img, badCrop, nullptr) && img.width() == 10 && img.height() == 15);   // does not fit: unchanged
+    badCrop.p = {-1, 0, 5, 5};
+    CHECK(!ApplyStep(img, badCrop, nullptr));
+    Step badPx; badPx.kind = StepKind::ResizePixels; badPx.p[0] = 0; badPx.p[1] = 10;
+    CHECK(!ApplyStep(img, badPx, nullptr) && img.width() == 10);
+    CHECK(DescribeStep(crop).find(L"Crop") != std::wstring::npos);
+    CHECK(DescribeStep(px).find(L"20 x 30") != std::wstring::npos);
     Step bad; bad.kind = StepKind::ResizePercent; bad.p[0] = 0;
     CHECK(!ApplyStep(img, bad, nullptr));
     bad.kind = StepKind::Rotate; bad.p[0] = 4;

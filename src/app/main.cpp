@@ -7531,6 +7531,7 @@ void DoCommand(WORD id) {
                 WholeImageOperation(OperationKind::Resize, [&](Image& image) {
                     image.Resize(Size{width, height}, ResizeMode::Nearest, ResizeDirection::Both);
                 });
+                if (g_recording) PushStep(MakeStep(pr::StepKind::ResizePixels, width, height));
             }
             break;
         }
@@ -7556,6 +7557,11 @@ void DoCommand(WORD id) {
                 const bool didLossless = TryRecipeCrop(r);
                 if (!didLossless) {
                     WholeImageOperation(OperationKind::Crop, [&](Image& image) { image.Crop(r); });
+                }
+                if (g_recording) {
+                    pr::Step s = MakeStep(pr::StepKind::Crop, r.x, r.y, r.w);
+                    s.p[3] = r.h;
+                    PushStep(s);
                 }
             }
             break;

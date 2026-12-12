@@ -20,6 +20,7 @@ constexpr Name kNames[] = {
     {StepKind::Straighten, "straighten", 1}, {StepKind::Adjust, "adjust", 8}, {StepKind::Effect, "effect", 1},
     {StepKind::Invert, "invert", 0}, {StepKind::FlipH, "fliph", 0}, {StepKind::FlipV, "flipv", 0},
     {StepKind::Rotate, "rotate", 1}, {StepKind::ResizePercent, "resize", 1},
+    {StepKind::ResizePixels, "resizepx", 2}, {StepKind::Crop, "crop", 4},
     {StepKind::Curves, "curves", kCurveInts},
     {StepKind::Sharpen, "sharpen", 3}, {StepKind::NoiseReduce, "denoise", 2}, {StepKind::Border, "border", 4},
     {StepKind::FrameMask, "framemask", 3}, {StepKind::Lens, "lens", 2}, {StepKind::BumpMap, "bumpmap", 3},
@@ -93,6 +94,21 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             if (static_cast<long long>(w) * h > 200000000LL) return false;
             image.Resize(Size{w, h}, ResizeMode::Bilinear, ResizeDirection::Both);
             return true;
+        }
+        case StepKind::ResizePixels: {
+            const int w = s.p[0], h = s.p[1];
+            if (w < 1 || h < 1 || w > 65536 || h > 65536) return false;
+            if (static_cast<long long>(w) * h > 200000000LL) return false;
+            image.Resize(Size{w, h}, ResizeMode::Nearest, ResizeDirection::Both);
+            return true;
+        }
+        case StepKind::Crop: {
+            const int x = s.p[0], y = s.p[1], w = s.p[2], h = s.p[3];
+            // Checked against the picture before Image::Crop, which clamps: a replayed crop
+            // that does not fit must fail, not silently cut a different region.
+            if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > image.width() || y + h > image.height())
+                return false;
+            return image.Crop(Rect{x, y, w, h});
         }
     }
     return false;
@@ -174,6 +190,8 @@ std::wstring DescribeStep(const Step& s) {
         case StepKind::FlipV: return L"Flip vertical";
         case StepKind::Rotate: swprintf(t, 160, L"Rotate %d degrees", s.p[0] * 90); return t;
         case StepKind::ResizePercent: swprintf(t, 160, L"Resize to %d%%", s.p[0]); return t;
+        case StepKind::ResizePixels: swprintf(t, 160, L"Resize to %d x %d px", s.p[0], s.p[1]); return t;
+        case StepKind::Crop: swprintf(t, 160, L"Crop %d, %d, %d x %d", s.p[0], s.p[1], s.p[2], s.p[3]); return t;
     }
     return L"?";
 }

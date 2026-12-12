@@ -2995,3 +2995,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Pro-app conventions (Paint.NET / GIMP / Photoshop): Ctrl+Shift+Z is now Redo as well as Ctrl+Z Undo, and [ / ] step the brush thickness down / up (guarded while the text editor is open).
 - Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. In the app: the Home tab capture shows the Paint grouping; five ] presses moved Size from 1px to 6px (left-panel readout checked on screen).
 - Not verified: real mouse on the new shortcuts; the other tabs were not re-checked.
+
+## Session 253 - 2026-12-12 - Step recorder: Crop and resize to pixels
+- Request: "paint rebuild is main project pull, read .md files and proceed" / "finish the functions and workflow" (no icon changes).
+- Gap: the step recorder (Advanced, File > Record steps) left out Crop and the Image > Properties resize, so those edits could not be replayed or batched.
+- Added `StepKind::Crop` (left, top, width, height) and `StepKind::ResizePixels` (width, height; nearest, the same as Properties). Both are recorded by the app (Crop after the lossless or normal crop path, Properties after the resize), written as `crop` / `resizepx`, and described in the step list. The reader is strict: a crop that does not fit the picture being replayed, a zero size or more than 200 MP makes the step fail and changes nothing (Image::Crop alone would clamp and cut a different region).
+- Files: src/core/steps.h, src/core/steps.cpp, src/app/main.cpp, src/tests/selftest.cpp.
+- Verification: MSVC 0 warnings; pr_selftest 1143 / 0 FAIL (7 new checks: text round trip, Crop and ResizePixels applied in order, bad crop rect and zero size rejected with the picture unchanged, readable descriptions).
+- Not verified: recording these two in the running app (both are dialog/selection driven); real mouse.
