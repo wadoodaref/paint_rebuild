@@ -9,10 +9,11 @@ push).
 
 **Next session: read `NEXT_AI_PROMPT.md` first (precise plan, conventions, test-harness tips).**
 
-## Current state (2026-12-09 — NEXT_AI_PROMPT plan P1/P3 done)
+## Current state (2026-12-12 - the plan is complete)
 
-- `main` is the only branch in use. Self-test: 1096 checks, 0 FAIL (MSVC; checked 2026-11-30 on C4-CLINIC from the MinGW fallback too).
-- Plan progress (see `NEXT_AI_PROMPT.md`): **P1** real-use pass done for its automated part (dialogs open, 8.3 MP timings: Sharpen 71 ms, Reduce noise 52 ms; narrow-window layout fits; no defect found) - Session 221. The human-eye interactive checks still need a person at the screen. **P3** done: Frame mask, Lens and Bump map (Image tab > Create, ids 497-499, recordable steps) - Session 222. **P2** (FastStone link) is DELAYED by the owner (2026-12-10) and removed from the active plan; **P5** (ask-first items) is still open. **P4** known smaller gaps remain.
+- `main` is the only branch in use. Self-test: 1136 checks, 0 FAIL (MSVC on C4-CLINIC).
+- Plan progress: **P1/P3/P4/P5 done or closed** (see `PROJECT_PLAN.md`); **P2** (FastStone link) is DELAYED by the owner (2026-12-10) and removed from the active plan; `.paint` import is delayed the same way. Nothing in the plan can be done in this repo without owner input, a person at the screen, or evidence that does not exist here (a RAW codec, measured Paint 11 dark-theme colours).
+- Session 250 (2026-12-11): the plugin path was re-verified on this PC (sample DLL loaded, effect 9800 ran, saved pixel = the sample's luma). Session 249: plan boxes closed and stale notes corrected. Session 248: history video export (File > Export history as video..., H.264 MP4 via Media Foundation, `src/app/video_export.*`; encoder and one app export verified by read-back). Session 247: RAW extensions listed in Open (decoding needs the system codec). Session 246: plugin DLLs (`plugins\pr_plugin.h`, `src/app/plugin_host.*`, sample built by `build.ps1`). Selftest 1136 / 0 FAIL.
 - Session 245 (2026-12-10, C4-CLINIC): layer-setting redraw measured (~90 ms per opacity tick at 12 MP, masks reused) - P4 item closed; nothing left in-repo that is not blocked on the owner. Selftest 1136 / 0 FAIL.
 - Session 241 (2026-12-10, C4-CLINIC): PSD import (Open dialog, flattened picture, `src/core/psd.*`). Selftest 1136 / 0 FAIL.
 - Session 240 (2026-12-10, C4-CLINIC): Uncurve page (Image tab > Photo, id 426) straightens the bend of book pages after Fix page; recordable `uncurve` step. P4 curved-page gap closed. Selftest 1124 / 0 FAIL.
@@ -24,8 +25,8 @@ push).
 - Curves (Advanced, Image tab > Photo) done 2026-12-09; redraw after a layer-setting change reuses the layers below the active one (Session 216).
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
-- Open: history video export (listed as a non-goal; ask the user first); `.paint` import is DELAYED by the
-  owner (2026-12-10, removed from the plan; it needed a real sample file);
+- Open: `.paint` import is DELAYED by the owner (2026-12-10, removed from the plan; it needed a real
+  sample file); FastStone sharing is delayed the same way;
   Windows share sheet: `ShowShareUIForWindow` verified to succeed in a scripted run (Session 228); picking a share target untried; the Text-tab tool-palette icons were looked at (Session 235): they fit their boxes now. The style-mask cache that was uncommitted in `src/core/layer_doc.*` was taken over, rewritten thread-safe and committed (Session 236).
 - Older sections below are history.
 

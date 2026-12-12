@@ -2980,3 +2980,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Request: "pull, read .md files and proceed all gaps" (nothing new upstream; `interrupted.md` empty).
 - Scripted real-app check with the freshly built `build\plugins\sample_grey.dll`: opened a 40x30 PNG (color 200/60/20), Advanced mode (320), plugin effect (9800), Save (102) -> the saved pixel is 97/97/97, the sample's luma (0.299*200+0.587*60+0.114*20 = 97.3), so the DLL loaded and ran through the registry effect path on this machine.
 - No code changed; every other item is either done or blocked on owner input, a person at the screen, or unavailable evidence.
+
+## Session 251 - 2026-12-12 - Handoff brought up to date; plan confirmed complete
+- Request: "pull, read .md files, follow plan to finish all modules and gaps".
+- Pulled Sessions 249-250 (docs only). `interrupted.md` is empty.
+- Read `HANDOFF_CONTINUATION_PROMPT.md`, `PROJECT_PLAN.md` and the log tail. `PROJECT_PLAN.md` has no open box left except the owner-delayed FastStone sharing (and the delayed `.paint` import).
+- Change: the handoff's top state section still said 1096 checks and "history video export: ask first", and did not mention Sessions 246-250. Rewritten to the current state (1136 checks; plugins, RAW listing and video export done; only owner-delayed / blocked items left).
+- No code changed. Nothing else in the plan can be done in this repo without owner input, a person at the screen, or evidence that is not on this PC.
