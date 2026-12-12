@@ -1985,25 +1985,20 @@ CommandLayout BuildCommandLayout() {
     x += 6;
 
     if (tab == 0) {
-    // Selection group
-    const int selLeft = x;
+    // Image group - same order as the Paint on this PC (Select, Crop, Resize,
+    // Rotate); the icons and commands are ours and unchanged.
+    const int imgLeft = x;
     const bool selActive = IsSelectionKind(g.toolKind);
     const char* selIcon =
         (g.toolKind == PaintToolKind::MagicSelect) ? "magic.png"
         : (g.toolKind == PaintToolKind::FreeFormSelection) ? "freeform.png" : "select.png";
-    addBtn(x + 6, top + 4, 56, 72, 9004, L"Select", selIcon, selActive, true);
-    x += 68;
-    L.groups.push_back({L"Selection", selLeft, x});
-    x += 6;
-
-    // Image group
-    const int imgLeft = x;
-    addBtn(x + 4, top + 4, 48, 72, 407, L"Crop", "crop.png", false, false, hasSel);
-    addBtn(x + 56, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
-    addBtn(x + 56, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
-    addBtn(x + 152, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
-    addBtn(x + 212, top + 4, 66, 72, 421, L"Cutout", "remove_bg.png");
-    x += 284;
+    addBtn(x + 4, top + 4, 56, 72, 9004, L"Select", selIcon, selActive, true);
+    addBtn(x + 64, top + 4, 48, 72, 407, L"Crop", "crop.png", false, false, hasSel);
+    addBtn(x + 116, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
+    addBtn(x + 176, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
+    addBtn(x + 176, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
+    addBtn(x + 270, top + 4, 66, 72, 421, L"Cutout", "remove_bg.png");
+    x += 340;
     L.groups.push_back({L"Image", imgLeft, x});
     x += 6;
 
@@ -8454,7 +8449,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             if (ctrl) {
                 switch (wParam) {
-                    case 'Z': DoCommand(200); return 0;
+                    // Ctrl+Shift+Z is Redo in GIMP / Photoshop / Paint.NET, Ctrl+Z stays Undo.
+                    case 'Z': DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 201 : 200); return 0;
                     case 'Y': DoCommand(201); return 0;
                     case 'X': DoCommand((GetKeyState(VK_SHIFT) & 0x8000) ? 407 : 202); return 0;
                     case 'C': DoCommand(203); return 0;
@@ -8483,6 +8479,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                     case '0': g.zoom = 1; InvalidateRect(hwnd, nullptr, TRUE); return 0;
                     default: break;
                 }
+            } else if (!g_textEdit && (wParam == VK_OEM_4 || wParam == VK_OEM_6)) {
+                // [ and ] step the brush thickness, as in Photoshop / GIMP / Paint.NET.
+                int t = 1;
+                g.attributes.GetValue(1, t);
+                t = std::max(1, std::min(40, t + (wParam == VK_OEM_6 ? 1 : -1)));
+                g.attributes.SetValue(1, t);
+                if (g.tool) g.tool->SetThickness(static_cast<unsigned>(t));
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
             } else if (!g_textEdit && wParam == 'H') {
                 DoCommand(325);
                 return 0;

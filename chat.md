@@ -2987,3 +2987,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Read `HANDOFF_CONTINUATION_PROMPT.md`, `PROJECT_PLAN.md` and the log tail. `PROJECT_PLAN.md` has no open box left except the owner-delayed FastStone sharing (and the delayed `.paint` import).
 - Change: the handoff's top state section still said 1096 checks and "history video export: ask first", and did not mention Sessions 246-250. Rewritten to the current state (1136 checks; plugins, RAW listing and video export done; only owner-delayed / blocked items left).
 - No code changed. Nothing else in the plan can be done in this repo without owner input, a person at the screen, or evidence that is not on this PC.
+
+## Session 252 - 2026-12-11 - Main features revised against the Paint on this PC
+- Request: "use this pc ms paint to revise main features" / "but donot change our icons" / "also reference the other paint.net, gimp and other pro apps".
+- Reference: launched the installed Paint here (Microsoft.MSPaint 6.2410; Paint 11 is not on this PC) and captured its window: Home tab = Clipboard | Image (Select, Crop, Resize, Rotate) | Tools | Brushes | Shapes | Size | Colors.
+- Change (`src/app/main.cpp`, Home tab): the separate "Selection" group is gone; Select/Crop/Resize/Rotate/Flip/Cutout now share one "Image" group in Paint's order (Select, Crop, Resize, Rotate, Flip). Icons and commands are unchanged.
+- Pro-app conventions (Paint.NET / GIMP / Photoshop): Ctrl+Shift+Z is now Redo as well as Ctrl+Z Undo, and [ / ] step the brush thickness down / up (guarded while the text editor is open).
+- Verification: MSVC 0 warnings; pr_selftest 1136 / 0 FAIL. In the app: the Home tab capture shows the Paint grouping; five ] presses moved Size from 1px to 6px (left-panel readout checked on screen).
+- Not verified: real mouse on the new shortcuts; the other tabs were not re-checked.
