@@ -63,7 +63,7 @@ LRESULT CALLBACK ThumbnailProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lP
 
 }  // namespace
 
-bool SetAsWallpaper(pr::Image* image, bool tiled) {
+bool SetAsWallpaper(pr::Image* image, WallpaperMode mode) {
     if (!image) return false;
     wchar_t localAppData[MAX_PATH] = {};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) == 0) return false;
@@ -74,8 +74,9 @@ bool SetAsWallpaper(pr::Image* image, bool tiled) {
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", 0, KEY_SET_VALUE, &key) ==
         ERROR_SUCCESS) {
-        const wchar_t* style = tiled ? L"0" : L"10";
-        const wchar_t* tile = tiled ? L"1" : L"0";
+        // Paint's Set as desktop background: Fill = 10, Tile = 0 + TileWallpaper 1, Centre = 0 + 0.
+        const wchar_t* style = mode == WallpaperMode::Fill ? L"10" : L"0";
+        const wchar_t* tile = mode == WallpaperMode::Tile ? L"1" : L"0";
         RegSetValueExW(key, L"WallpaperStyle", 0, REG_SZ,
                        reinterpret_cast<const BYTE*>(style),
                        static_cast<DWORD>((wcslen(style) + 1) * sizeof(wchar_t)));

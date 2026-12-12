@@ -5,7 +5,8 @@
 
 #include "../core/image.h"
 
-bool SetAsWallpaper(pr::Image* image, bool tiled);
+enum class WallpaperMode { Fill, Tile, Centre };
+bool SetAsWallpaper(pr::Image* image, WallpaperMode mode);
 void ToggleFullScreen(HWND hwnd);
 bool IsFullScreen();
 void ToggleThumbnail(HWND owner, pr::Image* image);

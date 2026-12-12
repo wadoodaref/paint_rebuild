@@ -3136,7 +3136,7 @@ static const char* PanelIconForId(UINT id) {
         case 100: return "file_new.png";
         case 101: return "file_open.png";
         case 104: return "exit.png";
-        case 105: case 106: return "wallpaper.png";
+        case 105: case 106: case 124: return "wallpaper.png";
         case 109: return "page_setup.png";
         case 110: return "file_next.png";
         case 111: return "file_prev.png";
@@ -4950,6 +4950,7 @@ static HMENU BuildFileMenu() {
     HMENU file = CreatePopupMenu();
     AppendMenuW(file, MF_STRING, 100, L"&New");
     AppendMenuW(file, MF_STRING, 101, L"&Open...");
+    AppendMenuW(file, MF_STRING, 112, L"&Import to canvas...");
     AppendMenuW(file, MF_STRING, 110, L"Next &file\tPgDn");
     AppendMenuW(file, MF_STRING, 111, L"Pre&vious file\tPgUp");
     AppendMenuW(file, MF_STRING, 102, L"&Save");
@@ -4965,8 +4966,9 @@ static HMENU BuildFileMenu() {
         AppendMenuW(file, MF_STRING | (g_recording ? MF_GRAYED : 0), 123, L"Export &history as video...");
     }
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (stretched)");
+    AppendMenuW(file, MF_STRING, 105, L"Set as Wallpaper (fill)");
     AppendMenuW(file, MF_STRING, 106, L"Set as Wallpaper (tiled)");
+    AppendMenuW(file, MF_STRING, 124, L"Set as Wallpaper (centred)");
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(file, MF_STRING, 107, L"&Print...");
     AppendMenuW(file, MF_STRING, 108, L"Print &Preview");
@@ -4983,6 +4985,7 @@ static HMENU BuildFileMenu() {
         AppendMenuW(file, MF_STRING, 114, L"Clear recent files");
     }
     AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(file, MF_STRING, 404, L"Image &Properties...");
     AppendMenuW(file, MF_STRING, 104, L"E&xit");
     return file;
 }
@@ -7296,8 +7299,9 @@ void DoCommand(WORD id) {
             SelectFile(true, true);
             break;
         case 104: SendMessageW(g.hwnd, WM_CLOSE, 0, 0); break;
-        case 105: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), false); break; }
-        case 106: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), true); break; }
+        case 105: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), WallpaperMode::Fill); break; }
+        case 106: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), WallpaperMode::Tile); break; }
+        case 124: { auto f = FlattenedCopy(); SetAsWallpaper(f.get(), WallpaperMode::Centre); break; }
         case 107: { auto f = FlattenedCopy(); PrintImage(g.hwnd, *f); break; }
         case 108: TogglePrintPreview(g.hwnd, g.image.get()); break;
         case 109: ShowPageSetupDialog(g.hwnd, g_pageSetup); break;

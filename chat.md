@@ -3003,3 +3003,10 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Files: src/core/steps.h, src/core/steps.cpp, src/app/main.cpp, src/tests/selftest.cpp.
 - Verification: MSVC 0 warnings; pr_selftest 1143 / 0 FAIL (7 new checks: text round trip, Crop and ResizePixels applied in order, bad crop rect and zero size rejected with the picture unchanged, readable descriptions).
 - Not verified: recording these two in the running app (both are dialog/selection driven); real mouse.
+
+## Session 254 - 2026-12-12 - File menu matches Paint 11: Import to canvas, wallpaper modes, Image properties
+- Request: "finish the functions and workflow" / "donot change icons" (no icon was changed).
+- Compared with the installed Paint 11 on this PC (UI Automation dump of its File / Edit / View menus): File offers Import to canvas (from a file / scanner), Save as project, Print, Share, Set as desktop background (Fill / Tile / Center), Image properties and Exit.
+- Change (`src/app/main.cpp`, `src/app/extra_ui.*`): File > Import to canvas... (command 112, the same loader as Edit > Paste from), File > Image Properties... (404, the same dialog as the Image menu), and the wallpaper entry now has Fill / Tiled / Centred (105 / 106 / new 124) through `WallpaperMode`; the old "stretched" was really Windows' Fill style (WallpaperStyle 10). Centred writes 0 / TileWallpaper 0, tiled 0 / 1.
+- Not done: Import from scanner or camera (needs a WIA device and code); Paint 11's Edit > Copy visible layers is our Copy merged (207).
+- Verification: MSVC 0 warnings; pr_selftest 1143 / 0 FAIL; `build\paintrebuild.exe` starts and closes cleanly. The menu is custom-drawn (the HMENU is not attached to the window), so the new items were checked in the menu code, not enumerated from the running app; the centred wallpaper was not applied (it would change the owner's desktop).
