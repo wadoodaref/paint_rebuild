@@ -3024,3 +3024,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Ran the existing `tools\verify_lossless.ps1` on this machine. It needs Python with Pillow for the progressive / restart-marker / 4:2:2 sources, and this PC has Python 3.14.7 + Pillow 12.3.0, so the whole suite ran instead of being skipped.
 - Result: `lossless_wic_check: 0 FAIL` - every crop / rotate / flip set is within the allowed difference (0-3), every round trip is exactly 0, for grey, 4:2:0, 4:2:2 and 4:4:4 sources, including progressive and restart-interval ones.
 - No code changed; this closes the "needs Pillow" caveat for this PC.
+
+## Session 257 - 2026-12-12 - Handoff synced after Sessions 253-256
+- Request: "finish the functions and workflow".
+- `HANDOFF_CONTINUATION_PROMPT.md` current state updated: self-test now 1150 checks on this PC (DR-WADOOD-HP15), and one line for Sessions 253-256 (Crop / resize-to-pixels recording, Paint 11 File menu parity, guides in .prproj v5, lossless check re-run).
+- No code changed.
