@@ -3018,3 +3018,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Files: src/core/project.h, src/core/project.cpp, src/app/main.cpp, src/tests/selftest.cpp.
 - Verification: MSVC 0 warnings; pr_selftest 1150 / 0 FAIL (7 new checks: round trip with an outside guide dropped, a valid v5 file loads its guides, an out-of-picture position / an absurd count / truncated guides are rejected).
 - Not verified: the app path by hand (making a guide, saving, reopening); there is no GUI harness for the rulers on this PC.
+
+## Session 256 - 2026-12-12 - Lossless JPEG end-to-end check re-run (Pillow is on this PC)
+- Request: "finish the functions and workflow".
+- Ran the existing `tools\verify_lossless.ps1` on this machine. It needs Python with Pillow for the progressive / restart-marker / 4:2:2 sources, and this PC has Python 3.14.7 + Pillow 12.3.0, so the whole suite ran instead of being skipped.
+- Result: `lossless_wic_check: 0 FAIL` - every crop / rotate / flip set is within the allowed difference (0-3), every round trip is exactly 0, for grey, 4:2:0, 4:2:2 and 4:4:4 sources, including progressive and restart-interval ones.
+- No code changed; this closes the "needs Pillow" caveat for this PC.
