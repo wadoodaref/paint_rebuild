@@ -35,6 +35,7 @@
 #include "../core/edit_recipe.h"
 #include "../core/photo.h"
 #include "../core/psd.h"
+#include "../core/paint_import.h"
 #include "../core/selection_mask.h"
 #include "../core/view_scale.h"
 #include "../core/guides.h"
@@ -3658,10 +3659,14 @@ static void PutCachedImage(const std::wstring& p, std::unique_ptr<Image> img) {
     while (g_decodeCache.size() > kMaxCache) g_decodeCache.erase(g_decodeCache.begin());
 }
 
+static bool IsPaintProjectPath(const std::wstring& p);
 static std::unique_ptr<Image> LoadImageFile(const std::wstring& p) {
     if (auto cached = TakeCachedImage(p)) return cached;
     if (DetectFormat(p) == ImageFormat::Bmp) return LoadBmp(p);
     if (auto psd = pr::LoadPsd(p)) return psd;   // null unless the file really is a PSD
+    // A .paint project pasted/imported as a picture brings its flattened look.
+    if (IsPaintProjectPath(p))
+        if (auto stack = pr::LoadPaintProject(std::filesystem::path(p))) return stack->Flatten();
     return LoadImageWic(p);
 }
 
@@ -3861,6 +3866,7 @@ void CloseDocTab(int index);
 static void AddRecentFile(const std::wstring& path);
 bool OpenDocumentPath(const std::wstring& p);
 static bool IsProjectPath(const std::wstring& p);
+static bool IsPaintProjectPath(const std::wstring& p);
 static bool LoadLayersProject(const std::wstring& p);
 
 bool OpenAdjacentFile(int delta) {
@@ -3886,7 +3892,7 @@ bool OpenAdjacentFile(int delta) {
 }
 
 bool OpenDocumentPath(const std::wstring& p) {
-    if (IsProjectPath(p)) {
+    if (IsProjectPath(p) || IsPaintProjectPath(p)) {
         FinishTextEditor(false);
         if (!LoadLayersProject(p)) return false;
         g.stock.Clear();
@@ -5032,7 +5038,7 @@ void SelectFile(bool save, bool project = false) {
     ofn.hwndOwner = g.hwnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Camera RAW (needs the Windows RAW codec)\0*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf\0Paint project (layers)\0*.prproj\0All files\0*.*\0\0";
+    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.paint;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Camera RAW (needs the Windows RAW codec)\0*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf\0Paint project (layers)\0*.prproj\0Paint 11 project (layers)\0*.paint\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
     if (project) {   // preselect the layered project type
@@ -5152,6 +5158,13 @@ static bool IsProjectPath(const std::wstring& p) {
     const size_t dot = p.rfind(L'.');
     return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".prproj") == 0;
 }
+// Paint 11's own layered project (.paint, HEIF-based): opened through the
+// same layered path as .prproj, but never written back in that format (see
+// SaveDocumentTo).
+static bool IsPaintProjectPath(const std::wstring& p) {
+    const size_t dot = p.rfind(L'.');
+    return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".paint") == 0;
+}
 // Save every layer (not a flattened image) as a PaintRebuild project.
 static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live,
                               const pr::Guides& guides) {
@@ -5174,7 +5187,8 @@ static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers,
     return pr::SaveProject(stack, std::filesystem::path(p));
 }
 static bool LoadLayersProject(const std::wstring& p) {
-    auto stack = pr::LoadProject(std::filesystem::path(p));
+    auto stack = IsPaintProjectPath(p) ? pr::LoadPaintProject(std::filesystem::path(p))
+                                       : pr::LoadProject(std::filesystem::path(p));
     if (!stack || stack->Layers().empty()) return false;
     std::vector<std::unique_ptr<pr::Image>> images;
     std::vector<std::string> names;
@@ -5295,6 +5309,10 @@ static void OfferRecovery(HWND hwnd) {
 }
 
 static bool SaveDocumentTo(const std::wstring& p) {
+    // A .paint file is Paint 11's own format: never overwrite it (no writer
+    // for it here). Saving such a document goes through Save as project
+    // (.prproj) instead; see command 102.
+    if (IsPaintProjectPath(p)) return false;
     if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image, g_guides);
     if (g_layers.NeedsComposite()) {   // flattened export of the visible layers
         auto flat = g_layers.Composite(*g.image);
@@ -7185,6 +7203,12 @@ void DoCommand(WORD id) {
             break;
         case 102:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
+            if (!g.filePath.empty() && IsPaintProjectPath(g.filePath)) {
+                // Saving writes our .prproj format, never Paint's .paint:
+                // ask where to put the project instead of overwriting it.
+                SelectFile(true, true);
+                break;
+            }
             if (!g.filePath.empty()) {
                 if (!DocDirty()) {
                     SetTitle();

@@ -432,19 +432,403 @@ static void TestProjectMalformed() {
 }
 
 static void TestPaintImportDetect() {
-    // .paint import is blocked on a sample file (see paint_import.h); the only
-    // shippable piece today is container sniffing, which the future parser
-    // will branch on. Unknown is deliberately the answer for everything that
-    // is not recognisably a ZIP bundle — a proprietary .paint container would
-    // also report Unknown until REA tells it apart.
+    // Container sniffing (see paint_import.h for the format evidence).
     const std::uint8_t zipMagic[] = {'P', 'K', 0x03, 0x04, 0x14, 0x00};
     CHECK(DetectPaintFileKind(zipMagic, sizeof(zipMagic)) == PaintFileKind::ZipBundle);
+    const std::uint8_t heifMagic[] = {0, 0, 0, 24, 'f', 't', 'y', 'p', 'm', 'i', 'f', '1', 0, 0, 0, 0};
+    CHECK(DetectPaintFileKind(heifMagic, sizeof(heifMagic)) == PaintFileKind::HeifProject);
     const std::uint8_t random[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A};
     CHECK(DetectPaintFileKind(random, sizeof(random)) == PaintFileKind::Unknown);
     const std::uint8_t shortPk[] = {'P', 'K'};
     CHECK(DetectPaintFileKind(shortPk, sizeof(shortPk)) == PaintFileKind::Unknown);
     CHECK(DetectPaintFileKind(nullptr, 0) == PaintFileKind::Unknown);
     CHECK(DetectPaintFileKind(nullptr, 4) == PaintFileKind::Unknown);
+}
+
+// ---- .paint builder for TestPaintProject (mirrors Paint 11's layout) -------
+namespace {
+struct PB {
+    std::vector<std::uint8_t> b;
+    void U8(std::uint32_t v) { b.push_back(static_cast<std::uint8_t>(v)); }
+    void U16(std::uint32_t v) { U8(v >> 8); U8(v); }
+    void U32(std::uint32_t v) { U16(v >> 16); U16(v & 0xFFFF); }
+    void FourCC(const char* s) { for (int i = 0; i < 4; ++i) U8(static_cast<std::uint8_t>(s[i])); }
+    void Bytes(const std::uint8_t* p, std::size_t n) { b.insert(b.end(), p, p + n); }
+    void Zeros(std::size_t n) { b.insert(b.end(), n, 0); }
+};
+void PatchU32(std::vector<std::uint8_t>& b, std::size_t off, std::uint32_t v) {
+    b[off] = static_cast<std::uint8_t>(v >> 24);
+    b[off + 1] = static_cast<std::uint8_t>(v >> 16);
+    b[off + 2] = static_cast<std::uint8_t>(v >> 8);
+    b[off + 3] = static_cast<std::uint8_t>(v);
+}
+std::size_t BoxBegin(PB& pb, const char* type) {
+    const std::size_t at = pb.b.size();
+    pb.U32(0);
+    pb.FourCC(type);
+    return at;
+}
+void BoxEnd(PB& pb, std::size_t at) { PatchU32(pb.b, at, static_cast<std::uint32_t>(pb.b.size() - at)); }
+
+struct BitWriter {
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t hold = 0;
+    int bits = 0;
+    void Put(std::uint32_t v, int n) {
+        hold |= v << bits;
+        bits += n;
+        while (bits >= 8) {
+            bytes.push_back(static_cast<std::uint8_t>(hold));
+            hold >>= 8;
+            bits -= 8;
+        }
+    }
+    void Code(std::uint32_t code, int n) {
+        for (int i = n - 1; i >= 0; --i) Put((code >> i) & 1, 1);
+    }
+    void Align() {
+        if (bits > 0) Put(0, 8 - bits);
+    }
+};
+std::vector<std::uint8_t> DeflateStored(const std::vector<std::uint8_t>& data) {
+    BitWriter w;
+    w.Put(1, 1);
+    w.Put(0, 2);
+    w.Align();
+    const std::uint16_t len = static_cast<std::uint16_t>(data.size());
+    const std::uint16_t nlen = static_cast<std::uint16_t>(~len);
+    w.bytes.push_back(static_cast<std::uint8_t>(len));
+    w.bytes.push_back(static_cast<std::uint8_t>(len >> 8));
+    w.bytes.push_back(static_cast<std::uint8_t>(nlen));
+    w.bytes.push_back(static_cast<std::uint8_t>(nlen >> 8));
+    w.bytes.insert(w.bytes.end(), data.begin(), data.end());
+    return w.bytes;
+}
+std::vector<std::uint8_t> DeflateFixedLiterals(const std::vector<std::uint8_t>& data) {
+    BitWriter w;
+    w.Put(1, 1);
+    w.Put(1, 2);
+    for (std::uint8_t byte : data) {
+        const int sym = byte;
+        if (sym < 144) w.Code(0x30 + sym, 8);
+        else w.Code(0x190 + (sym - 144), 9);
+    }
+    w.Code(0, 7);   // end of block (256)
+    w.Align();
+    return w.bytes;
+}
+// zlib raw stream for the 24x24 formula data in TestPaintProject (dynamic
+// Huffman + matches), generated with Python zlib from that same formula.
+const std::uint8_t kDynStream[] = {
+    237,83,203,14,0,32,8,66,253,113,255,188,214,195,99,91,
+    173,46,21,71,25,50,116,0,136,38,192,60,65,28,80,171,
+    67,3,203,80,192,206,128,4,67,130,97,54,177,54,102,104,
+    8,107,8,187,95,236,231,155,67,143,251,97,194,182,253,48,
+    97,172,54,171,253,192,227,153,176,109,63,11,194,25};
+
+struct PaintLayerSpec {
+    int w = 0, h = 0;
+    std::vector<std::uint8_t> bgra;   // stream-order pixels (ignored for mode 3)
+    int mode = 0;                    // 0 stored deflate, 1 fixed literals, 2 raw, 3 embedded dynamic
+    int channels = 4;
+};
+
+std::vector<std::uint8_t> BuildPaintFile(int canvasW, int canvasH,
+                                         const std::vector<PaintLayerSpec>& layers,
+                                         const std::vector<std::pair<int, int>>& offsets,
+                                         bool useIovl, bool paintIlocLayout, bool corrupt,
+                                         const char* brand = "mif1") {
+    const int n = static_cast<int>(layers.size());
+    const int iovlId = n + 1;
+    std::vector<std::vector<std::uint8_t>> streams;
+    bool anyCompressed = false;
+    for (const PaintLayerSpec& layer : layers) {
+        if (layer.mode == 0) { streams.push_back(DeflateStored(layer.bgra)); anyCompressed = true; }
+        else if (layer.mode == 1) { streams.push_back(DeflateFixedLiterals(layer.bgra)); anyCompressed = true; }
+        else if (layer.mode == 3) { streams.emplace_back(kDynStream, kDynStream + sizeof(kDynStream)); anyCompressed = true; }
+        else streams.push_back(layer.bgra);
+    }
+    if (corrupt && !streams.empty() && streams[0].size() > 3) streams[0][3] ^= 0xFF;   // stored NLEN
+
+    // Properties (1-based indices into ipco, in emission order).
+    struct PropBody { const char* type; std::vector<std::uint8_t> body; };
+    std::vector<PropBody> props;
+    int cmpCIndex = 0;
+    if (anyCompressed) {
+        PB p; p.U32(0); p.FourCC("defl"); p.U8(0);
+        props.push_back({"cmpC", p.b});
+        cmpCIndex = 1;
+    }
+    std::vector<int> ispeIndex, pixiIndex;
+    for (const PaintLayerSpec& layer : layers) {
+        PB p; p.U32(0); p.U32(static_cast<std::uint32_t>(layer.w)); p.U32(static_cast<std::uint32_t>(layer.h));
+        props.push_back({"ispe", p.b});
+        ispeIndex.push_back(static_cast<int>(props.size()));
+        PB q; q.U32(0); q.U8(static_cast<std::uint32_t>(layer.channels));
+        for (int i = 0; i < layer.channels; ++i) q.U8(8);
+        props.push_back({"pixi", q.b});
+        pixiIndex.push_back(static_cast<int>(props.size()));
+    }
+    int colrIndex = 0, cmpdIndex = 0, uncCIndex = 0;
+    {
+        PB p; p.FourCC("nclx"); p.U16(1); p.U16(13); p.U16(0); p.U8(0x80);
+        props.push_back({"colr", p.b});
+        colrIndex = static_cast<int>(props.size());
+        PB d; d.U16(0); d.U16(4); d.U16(4); d.U16(5); d.U16(6); d.U16(7);   // Paint layout
+        props.push_back({"cmpd", d.b});
+        cmpdIndex = static_cast<int>(props.size());
+        PB u; u.U32(0); u.FourCC("gene"); u.Zeros(16);
+        props.push_back({"uncC", u.b});
+        uncCIndex = static_cast<int>(props.size());
+    }
+
+    // iovl payload: version u16, background+fields (8 bytes), canvas u16
+    // pair, then one (x, y) i16 pair per layer.
+    std::vector<std::uint8_t> iovlPayload;
+    if (useIovl) {
+        PB p; p.U16(0);
+        for (int i = 0; i < 8; ++i) p.U8(0xFF);
+        p.U16(static_cast<std::uint32_t>(canvasW));
+        p.U16(static_cast<std::uint32_t>(canvasH));
+        for (const auto& off : offsets) {
+            p.U16(static_cast<std::uint32_t>(off.first) & 0xFFFF);
+            p.U16(static_cast<std::uint32_t>(off.second) & 0xFFFF);
+        }
+        iovlPayload = p.b;
+    }
+
+    const int itemCount = useIovl ? n + 1 : n;
+    PB meta;
+    meta.U32(0);   // meta FullBox version/flags
+    {
+        const std::size_t at = BoxBegin(meta, "hdlr");
+        meta.U32(0); meta.U32(0); meta.FourCC("pict"); meta.Zeros(12); meta.U8(0);
+        BoxEnd(meta, at);
+    }
+    {
+        const std::size_t at = BoxBegin(meta, "pitm");
+        meta.U32(0);
+        meta.U16(static_cast<std::uint32_t>(useIovl ? iovlId : 1));
+        BoxEnd(meta, at);
+    }
+    {
+        const std::size_t at = BoxBegin(meta, "iinf");
+        meta.U32(0);
+        meta.U16(static_cast<std::uint32_t>(itemCount));
+        for (int i = 0; i < itemCount; ++i) {
+            const std::size_t iat = BoxBegin(meta, "infe");
+            meta.U32(0x02000000);
+            meta.U16(static_cast<std::uint32_t>(i + 1));
+            meta.U16(0);
+            meta.FourCC(i + 1 == iovlId && useIovl ? "iovl" : "unci");
+            meta.U8(0);
+            BoxEnd(meta, iat);
+        }
+        BoxEnd(meta, at);
+    }
+    // iloc with placeholder extents; patch positions recorded for the
+    // mdat-relative lengths/offsets once the meta size is known.
+    std::vector<std::size_t> ilocPatch;
+    {
+        const std::size_t at = BoxBegin(meta, "iloc");
+        meta.U32(0x01000000);
+        meta.U8(0x44);
+        meta.U8(0);
+        meta.U16(static_cast<std::uint32_t>(itemCount));
+        for (int i = 0; i < itemCount; ++i) {
+            const bool isIovl = useIovl && (i + 1 == iovlId);
+            meta.U16(static_cast<std::uint32_t>(i + 1));
+            meta.U16(isIovl ? 1 : 0);          // data_reference_index (1 = idat)
+            if (paintIlocLayout) meta.U16(0);  // Paint's extra u16
+            meta.U16(1);                       // extent_count
+            ilocPatch.push_back(meta.b.size());
+            meta.U32(0);                       // offset (patched below / 0 for idat)
+            meta.U32(isIovl ? static_cast<std::uint32_t>(iovlPayload.size())
+                            : static_cast<std::uint32_t>(streams[static_cast<std::size_t>(i)].size()));
+        }
+        BoxEnd(meta, at);
+    }
+    {
+        const std::size_t at = BoxBegin(meta, "iprp");
+        const std::size_t cat = BoxBegin(meta, "ipco");
+        for (const PropBody& prop : props) {
+            const std::size_t pat = BoxBegin(meta, prop.type);
+            meta.Bytes(prop.body.data(), prop.body.size());
+            BoxEnd(meta, pat);
+        }
+        BoxEnd(meta, cat);
+        const std::size_t iat = BoxBegin(meta, "ipma");
+        meta.U32(0);
+        meta.U32(static_cast<std::uint32_t>(n));
+        for (int i = 0; i < n; ++i) {
+            meta.U16(static_cast<std::uint32_t>(i + 1));
+            const bool compressed = layers[static_cast<std::size_t>(i)].mode != 2;
+            const int assocCount = (compressed ? 1 : 0) + 5;
+            meta.U8(static_cast<std::uint32_t>(assocCount));
+            if (compressed) meta.U8(static_cast<std::uint32_t>(cmpCIndex | 0x80));
+            meta.U8(static_cast<std::uint32_t>(ispeIndex[static_cast<std::size_t>(i)]));
+            meta.U8(static_cast<std::uint32_t>(colrIndex));
+            meta.U8(static_cast<std::uint32_t>(cmpdIndex | 0x80));
+            meta.U8(static_cast<std::uint32_t>(uncCIndex | 0x80));
+            meta.U8(static_cast<std::uint32_t>(pixiIndex[static_cast<std::size_t>(i)]));
+        }
+        BoxEnd(meta, iat);
+        BoxEnd(meta, at);
+    }
+    if (useIovl) {
+        const std::size_t rat = BoxBegin(meta, "iref");
+        meta.U32(0);
+        const std::size_t dat = BoxBegin(meta, "dimg");
+        meta.U16(static_cast<std::uint32_t>(iovlId));
+        meta.U16(static_cast<std::uint32_t>(n));
+        for (int i = 0; i < n; ++i) meta.U16(static_cast<std::uint32_t>(i + 1));
+        BoxEnd(meta, dat);
+        BoxEnd(meta, rat);
+        const std::size_t idat = BoxBegin(meta, "idat");
+        meta.Bytes(iovlPayload.data(), iovlPayload.size());
+        BoxEnd(meta, idat);
+    }
+
+    PB ftyp;
+    {
+        const std::size_t at = BoxBegin(ftyp, "ftyp");
+        ftyp.FourCC(brand);
+        ftyp.U32(0);
+        ftyp.FourCC("mif1");
+        ftyp.FourCC("miaf");
+        BoxEnd(ftyp, at);
+    }
+    // Patch iloc offsets (absolute file offsets of the mdat payloads).
+    const std::size_t filePrefix = ftyp.b.size() + 8 + 8 + meta.b.size();   // + mdat box header
+    std::uint32_t running = static_cast<std::uint32_t>(filePrefix);
+    for (int i = 0; i < n; ++i) {
+        if (!paintIlocLayout || true) {
+            // ilocPatch holds one entry per item in order; skip the iovl one.
+            const std::size_t patchAt = ilocPatch[static_cast<std::size_t>(i)];
+            PatchU32(meta.b, patchAt, running);
+        }
+        running += static_cast<std::uint32_t>(streams[static_cast<std::size_t>(i)].size());
+    }
+
+    std::vector<std::uint8_t> file = ftyp.b;
+    // meta box wrapper
+    {
+        PB wrapped;
+        const std::size_t at = BoxBegin(wrapped, "meta");
+        wrapped.Bytes(meta.b.data(), meta.b.size());
+        BoxEnd(wrapped, at);
+        file.insert(file.end(), wrapped.b.begin(), wrapped.b.end());
+    }
+    {
+        PB mdat;
+        const std::size_t at = BoxBegin(mdat, "mdat");
+        for (const auto& stream : streams) mdat.Bytes(stream.data(), stream.size());
+        BoxEnd(mdat, at);
+        file.insert(file.end(), mdat.b.begin(), mdat.b.end());
+    }
+    return file;
+}
+}  // namespace
+
+static void TestPaintProject() {
+    auto solidLayer = [](int w, int h, std::uint8_t B, std::uint8_t G, std::uint8_t R, std::uint8_t A, int mode) {
+        PaintLayerSpec layer;
+        layer.w = w;
+        layer.h = h;
+        layer.mode = mode;
+        for (int i = 0; i < w * h; ++i) {
+            layer.bgra.push_back(B);
+            layer.bgra.push_back(G);
+            layer.bgra.push_back(R);
+            layer.bgra.push_back(A);
+        }
+        return layer;
+    };
+
+    // Two layers: 4x4 stored-deflate bottom, 2x2 fixed-literal top at (1,1).
+    {
+        const std::vector<PaintLayerSpec> layers = {
+            solidLayer(4, 4, 10, 20, 30, 255, 0),
+            solidLayer(2, 2, 200, 100, 50, 255, 1),
+        };
+        const std::vector<std::pair<int, int>> offsets = {{0, 0}, {1, 1}};
+        for (bool paintLayout : {true, false}) {
+            const auto bytes = BuildPaintFile(4, 4, layers, offsets, true, paintLayout, false);
+            auto stack = DecodePaintProject(bytes);
+            CHECK(stack != nullptr);
+            if (!stack) return;
+            CHECK(stack->size().w == 4 && stack->size().h == 4);
+            CHECK(stack->Layers().size() == 2);
+            CHECK(stack->Layers()[0].Metadata().name == "Layer 1");
+            CHECK(stack->Layers()[1].Metadata().name == "Layer 2");
+            CHECK(stack->Layers()[0].Bitmap().GetPixel(Point{3, 3}).argb == MakeColor(30, 20, 10).argb);
+            CHECK(stack->Layers()[1].Bitmap().GetPixel(Point{0, 0}).argb == 0);
+            CHECK(stack->Layers()[1].Bitmap().GetPixel(Point{1, 1}).argb == MakeColor(50, 100, 200).argb);
+            auto flat = stack->Flatten();
+            CHECK(flat->GetPixel(Point{1, 1}).argb == MakeColor(50, 100, 200).argb);
+            CHECK(flat->GetPixel(Point{0, 0}).argb == MakeColor(30, 20, 10).argb);
+        }
+        // Truncated, corrupted and wrong-brand files are rejected whole.
+        auto bytes = BuildPaintFile(4, 4, layers, offsets, true, true, false);
+        std::vector<std::uint8_t> truncated = bytes;
+        truncated.resize(bytes.size() / 2);
+        CHECK(DecodePaintProject(truncated) == nullptr);
+        CHECK(DecodePaintProject(BuildPaintFile(4, 4, layers, offsets, true, true, true)) == nullptr);
+        CHECK(DecodePaintProject(BuildPaintFile(4, 4, layers, offsets, true, true, false, "xxxx")) == nullptr);
+        std::vector<PaintLayerSpec> threeChannel = layers;
+        threeChannel[0].channels = 3;
+        threeChannel[0].bgra.resize(3 * 4 * 4);
+        CHECK(DecodePaintProject(BuildPaintFile(4, 4, threeChannel, offsets, true, true, false)) == nullptr);
+        // File round trip through LoadPaintProject.
+        const std::filesystem::path path = std::filesystem::temp_directory_path() / "pr_paint_test.paint";
+        {
+            std::ofstream out(path, std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+        auto loaded = LoadPaintProject(path);
+        CHECK(loaded != nullptr && loaded->Layers().size() == 2);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        CHECK(LoadPaintProject(path) == nullptr);
+    }
+
+    // Dynamic-Huffman stream (embedded zlib vector), single layer, no iovl.
+    {
+        PaintLayerSpec layer;
+        layer.w = 24;
+        layer.h = 24;
+        layer.mode = 3;
+        const auto bytes = BuildPaintFile(24, 24, {layer}, {{0, 0}}, false, true, false);
+        auto stack = DecodePaintProject(bytes);
+        CHECK(stack != nullptr && stack->Layers().size() == 1);
+        if (stack && !stack->Layers().empty()) {
+            const std::uint8_t alpha[9] = {0, 0, 0, 1, 2, 3, 128, 255, 255};
+            auto streamByte = [&alpha](int i) {
+                const std::uint32_t h = static_cast<std::uint32_t>(i) * 2654435761u;
+                return alpha[(h >> 28) % 9];
+            };
+            const int probes[][2] = {{0, 0}, {5, 7}, {23, 23}, {11, 3}};
+            for (const auto& probe : probes) {
+                const int x = probe[0], y = probe[1];
+                const int i = (y * 24 + x) * 4;
+                const Color want = MakeColor(streamByte(i + 2), streamByte(i + 1), streamByte(i), streamByte(i + 3));
+                CHECK(stack->Layers()[0].Bitmap().GetPixel(Point{x, y}).argb == want.argb);
+            }
+        }
+    }
+
+    // Raw (uncompressed) single layer with no cmpC property.
+    {
+        PaintLayerSpec layer = solidLayer(2, 1, 1, 2, 3, 255, 2);
+        layer.bgra = {9, 8, 7, 255, 6, 5, 4, 128};
+        const auto bytes = BuildPaintFile(2, 1, {layer}, {{0, 0}}, false, true, false);
+        auto stack = DecodePaintProject(bytes);
+        CHECK(stack != nullptr && stack->Layers().size() == 1);
+        if (stack && !stack->Layers().empty()) {
+            CHECK(stack->Layers()[0].Bitmap().GetPixel(Point{0, 0}).argb == MakeColor(7, 8, 9, 255).argb);
+            CHECK(stack->Layers()[0].Bitmap().GetPixel(Point{1, 0}).argb == MakeColor(4, 5, 6, 128).argb);
+        }
+    }
 }
 
 static void TestShapes() {
@@ -3096,6 +3480,7 @@ int main() {
     TestProjectAndClipboard();
     TestProjectMalformed();
     TestPaintImportDetect();
+    TestPaintProject();
     TestShapes();
     TestFidelityTools();
     TestShapeBrushStyles();

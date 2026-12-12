@@ -426,3 +426,32 @@ Rulers, Ribbon, Full screen, Thumbnail and Print preview; Text is contextual.
 Command-bar icons were enlarged (compact 16->20, icon-only 20->24, labelled
 24->28 px) using the exact-size source PNGs. Verified with PrintWindow captures
 of all four tabs.
+
+**`.paint` project format (2026-12-13, Session 258):** Paint 11.2609.441.0
+is installed on DR-WADOOD-HP15, so real samples were made with its
+Save as project (1 layer 64x48, 1 layer 32x24, 2 layers) and read back.
+Observations: the file is ISOBMFF/HEIF, not a ZIP — `ftyp` major brand
+`mif1`, one `meta` box, `mdat`. Each layer is an `unci` item (4x8-bit
+components per `pixi`, stream order BGRA verified pixel-exact against the
+source PNGs, raw-deflate per `cmpC`=`defl`, `ispe` layer size, `colr`
+nclx sRGB, `cmpd` component ids {4,5,6,7} = B,G,R,A). The primary item
+(`pitm`) is an `iovl` overlay: `dimg` references in `iref` list the layer
+items bottom-to-top; its payload carries the canvas size at offset 10
+(BE u16 pair) and one 4-byte (x, y) record per layer after it (Paint
+writes full-canvas layers at (0,0)). An `Exif` item (resolution tags)
+rides along. Paint's `iloc` carries one extra u16 per item before the
+extent count. REA cross-check on the vendored `ProjectFile.dll`
+(SHA-256 `68ebd66bf891ef757d180bc8fbdd50c76beb8bfa5a110f065ad697095ab96f8b`):
+no `.paint` string and no `iovl`/`unci`/`cmpd`/`iloc` byte patterns
+(evidence `ev_0a5990e094c1c9e95a0726692c0352ef139c64d2cc41d5fcdd7ea805ef762355`,
+`ev_31fc662efdb19390928ff07b30b2c5bbb311c4bba22307eaf2c827631d9ac5cc`,
+`ev_3c713b5728361791544054ef5d9d5a4f753222479eb1ea8b53a438cb4cb26226`,
+`ev_32e01d97a641b8aae819c055d5cb9fb2d12b8c312e0bcebf796976d2b96ba89b`,
+`ev_1fa140dceea548def931f5e8ab2b70072f47b9fd08bb8c0befb49da66969fc41`)
+— the box writing is delegated to the OS HEIF codec, so the format
+evidence is the generated samples. Inference: per-layer opacity /
+visibility / blend storage was not located in the samples (no field
+differed between the opacity-100 samples); the importer therefore uses
+Normal/100%/visible and generated layer names (Paint writes empty item
+names). Importer: `src/core/paint_import.*`, hand-written inflate,
+dual-layout `iloc` parse, 1150 -> 1185 self-test checks.

@@ -171,7 +171,7 @@ Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/fr
 
 Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / Effects menu, Advanced; `src/core/stylize.*`; registry-only, so no ribbon change).
 
-Later, only if wanted: (none left) RAW opening is offered in Open (decoding needs the system RAW codec); plugins are done (2026-12-10, ``plugins\pr_plugin.h``); history video export is done (2026-12-11). Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE).
+Later, only if wanted: (none left) RAW opening is offered in Open (decoding needs the system RAW codec); plugins are done (2026-12-10, ``plugins\pr_plugin.h``); history video export is done (2026-12-11). Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE). `.paint` import: DONE 2026-12-13 (Session 258, `src/core/paint_import.*`, HEIF layered project — layers, order and offsets; per-layer opacity/visibility/blend not decoded, no sample evidence for where Paint stores them).
 
 ### Sharing with FastStone (DELAYED by the owner 2026-12-10; not in the active plan)
 Kept here only as a note for when it is resumed:
