@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "curves_dialog.h"
+#include "ui_theme.h"
 
 namespace {
 
@@ -86,7 +87,7 @@ void Draw(HDC dc) {
     const RECT g = GraphRect();
     FillRect(dc, &g, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
     HGDIOBJ oldPen = SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCPenColor(dc, RGB(225, 225, 225));
+    SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kDivider);
     for (int k = 1; k < 4; ++k) {
         const int o = k * kGraph / 4;
         MoveToEx(dc, g.left + o, g.top, nullptr);
@@ -97,14 +98,14 @@ void Draw(HDC dc) {
     if (g_state.histogram) {
         double peak = 1;
         for (int v : *g_state.histogram) peak = std::max(peak, std::sqrt(static_cast<double>(v)));
-        SetDCPenColor(dc, RGB(200, 200, 205));
+        SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kCardBorder);
         for (int x = 0; x < kGraph; ++x) {
             const int h = static_cast<int>(std::sqrt(static_cast<double>((*g_state.histogram)[x])) / peak * (kGraph - 8));
             MoveToEx(dc, g.left + x, g.bottom - 1, nullptr);
             LineTo(dc, g.left + x, g.bottom - 1 - h);
         }
     }
-    SetDCPenColor(dc, RGB(190, 190, 190));   // the "no change" diagonal
+    SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kSwatchOutline);   // the "no change" diagonal
     MoveToEx(dc, g.left, g.bottom - 1, nullptr);
     LineTo(dc, g.right, g.top);
 
@@ -128,7 +129,7 @@ void Draw(HDC dc) {
         Rectangle(dc, s.x - 4, s.y - 4, s.x + 5, s.y + 5);
     }
     SelectObject(dc, oldBrush);
-    SetDCPenColor(dc, RGB(120, 120, 120));
+    SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kGroupText);
     SelectObject(dc, GetStockObject(NULL_BRUSH));
     Rectangle(dc, g.left - 1, g.top - 1, g.right + 1, g.bottom + 1);
     SelectObject(dc, oldPen);
@@ -287,6 +288,21 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
                 DestroyWindow(hwnd);
             }
             return 0;
+        }
+        case WM_ERASEBKGND: {
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            FillRect(reinterpret_cast<HDC>(wParam), &rc, pr::ui_theme::ThemeBrush());
+            return 1;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT: {
+            const HDC dc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(dc, pr::ui_theme::ActiveTokens().kTextPrimary);
+            SetBkMode(dc, TRANSPARENT);
+            return reinterpret_cast<LRESULT>(pr::ui_theme::ThemeBrush());
         }
         case WM_CLOSE:
             g_state.running = false;

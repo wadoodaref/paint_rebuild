@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "layers_panel.h"
+#include "ui_theme.h"
 
 #include <algorithm>
 #include <string>
@@ -56,7 +57,7 @@ void Paint(HWND hwnd) {
     HDC dc = BeginPaint(hwnd, &ps);
     RECT cr;
     GetClientRect(hwnd, &cr);
-    HBRUSH bg = CreateSolidBrush(RGB(243, 243, 243));
+    HBRUSH bg = CreateSolidBrush(pr::ui_theme::ActiveTokens().kSurface);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
     SetBkMode(dc, TRANSPARENT);
@@ -73,11 +74,11 @@ void Paint(HWND hwnd) {
         const int top = RowTop(row);
         RECT rr{0, top, cr.right, top + kRowH};
         if (li == doc.Active()) {
-            HBRUSH hb = CreateSolidBrush(RGB(205, 228, 250));
+            HBRUSH hb = CreateSolidBrush(pr::ui_theme::ActiveTokens().kBtnChecked);
             FillRect(dc, &rr, hb);
             DeleteObject(hb);
         }
-        HPEN sep = CreatePen(PS_SOLID, 1, RGB(222, 222, 222));
+        HPEN sep = CreatePen(PS_SOLID, 1, pr::ui_theme::ActiveTokens().kDivider);
         HGDIOBJ op = SelectObject(dc, sep);
         MoveToEx(dc, 0, rr.bottom - 1, nullptr);
         LineTo(dc, cr.right, rr.bottom - 1);
@@ -85,7 +86,7 @@ void Paint(HWND hwnd) {
         DeleteObject(sep);
         // eye: Segoe Fluent / MDL2 glyph (visible = eye, hidden = eye with slash)
         const bool vis = doc.Visible(li);
-        SetTextColor(dc, vis ? RGB(40, 40, 40) : RGB(150, 150, 150));
+        SetTextColor(dc, vis ? pr::ui_theme::ActiveTokens().kTextPrimary : pr::ui_theme::ActiveTokens().kDisabledText);
         RECT er{kPad, top, kPad + kEyeW, top + kRowH};
         HFONT icons = CreateFontW(-18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                   OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
@@ -97,14 +98,14 @@ void Paint(HWND hwnd) {
         DeleteObject(icons);
         DrawThumb(dc, doc.LayerImage(li, live), kPad + kEyeW + 4, top + (kRowH - kThumbH) / 2);
         RECT nr{kPad + kEyeW + kThumbW + 14, top, cr.right - kPad, top + kRowH};
-        SetTextColor(dc, RGB(30, 30, 30));
+        SetTextColor(dc, pr::ui_theme::ActiveTokens().kTextPrimary);
         const std::string& name = doc.Name(li);
         const std::wstring wname(name.begin(), name.end());
         DrawTextW(dc, wname.c_str(), -1, &nr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     // toolbar
     const int ty = cr.bottom - kToolbarH;
-    HBRUSH tb = CreateSolidBrush(RGB(235, 235, 235));
+    HBRUSH tb = CreateSolidBrush(pr::ui_theme::ActiveTokens().kBtnHover);
     RECT tr{0, ty, cr.right, cr.bottom};
     FillRect(dc, &tr, tb);
     DeleteObject(tb);
@@ -113,11 +114,13 @@ void Paint(HWND hwnd) {
         const bool enabled = !((b == 5 || b == 4) && (n < 2 || (b == 4 && doc.Active() == 0))) &&
                              !(b == 2 && doc.Active() >= n - 1) && !(b == 3 && doc.Active() == 0);
         RECT br{b * bw + 2, ty + 3, (b + 1) * bw - 2, cr.bottom - 3};
-        HBRUSH bb = CreateSolidBrush(RGB(250, 250, 250));
+        HBRUSH bb = CreateSolidBrush(pr::ui_theme::ActiveTokens().kSurfaceTop);
         FillRect(dc, &br, bb);
         DeleteObject(bb);
-        FrameRect(dc, &br, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
-        SetTextColor(dc, enabled ? RGB(30, 30, 30) : RGB(165, 165, 165));
+        HBRUSH edge = CreateSolidBrush(pr::ui_theme::ActiveTokens().kCardBorder);
+        FrameRect(dc, &br, edge);
+        DeleteObject(edge);
+        SetTextColor(dc, enabled ? pr::ui_theme::ActiveTokens().kTextPrimary : pr::ui_theme::ActiveTokens().kDisabledText);
         DrawTextW(dc, kBtnLabel[b], -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     SelectObject(dc, oldFont);

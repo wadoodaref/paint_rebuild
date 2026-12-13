@@ -9,6 +9,7 @@
 #include <cwchar>
 
 #include "print_win.h"
+#include "ui_theme.h"
 
 namespace {
 
@@ -34,7 +35,11 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
             HDC hdc = BeginPaint(hwnd, &ps);
             RECT client;
             GetClientRect(hwnd, &client);
-            FillRect(hdc, &client, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
+            {
+                HBRUSH ws = CreateSolidBrush(pr::ui_theme::ActiveTokens().kWorkspaceBg);
+                FillRect(hdc, &client, ws);
+                DeleteObject(ws);
+            }
             const int margin = 24;
             const RECT page{margin, margin, client.right - margin, client.bottom - margin};
             FillRect(hdc, const_cast<RECT*>(&page),
@@ -53,6 +58,7 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPar
                                              0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             HGDIOBJ oldFont = SelectObject(hdc, pfont);
             SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, pr::ui_theme::ActiveTokens().kTextPrimary);
             const wchar_t* label = L"Page 1 of 1";
             TextOutW(hdc, (client.right - 70) / 2, client.bottom - 20, label,
                      static_cast<int>(wcslen(label)));

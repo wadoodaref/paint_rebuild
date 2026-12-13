@@ -1728,14 +1728,17 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     SetIconDisabled(!enabled);
     if (icon) {
         if (compactHoriz) {
-            const int isz = ScaledIconSize(20);
+            const int isz = ScaledIconSize(18);
             DrawIconAtSize(hdc, icon, r.left + ui_theme::Px(5), r.top + (bh - isz) / 2, isz);
         } else {
-            int isz = ScaledIconSize(iconOnly ? 28 : 30);
+            // Paint 11 measured (Session 259): 20px icons in 40px tool buttons,
+            // 30px in its 50x67 split buttons. Ours sit between: 24px in the
+            // tall labelled buttons, 20px icon-only.
+            int isz = ScaledIconSize(iconOnly ? 20 : 24);
             // An icon-only button keeps a small margin so the icon never outgrows its box.
             if (iconOnly) isz = std::max(8, std::min(isz, std::min(bw, bh) - ui_theme::Px(6)));
             const int ix = r.left + (bw - isz) / 2;
-            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : ui_theme::Px(12));
+            const int iy = r.top + (iconOnly ? (bh - isz) / 2 : ui_theme::Px(10));
             DrawIconFilled(hdc, icon, ix, iy, isz);
         }
     }
@@ -1745,7 +1748,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
         SetTextColor(hdc, enabled ? ui_theme::ActiveTokens().kTextPrimary : ui_theme::ActiveTokens().kDisabledText);
         if (compactHoriz) {
             // The label starts after the icon as drawn (which shrinks with the ribbon).
-            const int lead = icon ? ui_theme::Px(5) + ScaledIconSize(20) + ui_theme::Px(3) : ui_theme::Px(4);
+            const int lead = icon ? ui_theme::Px(5) + ScaledIconSize(18) + ui_theme::Px(3) : ui_theme::Px(4);
             const RECT tr{r.left + lead, r.top, r.right - (dropdown ? 13 : ui_theme::Px(3)), r.bottom};
             // Too narrow even for small type: the icon (with its tooltip) stands alone. A button
             // without an icon has nothing else to show, so its label is cut instead.
@@ -1754,7 +1757,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
                 DrawTextW(hdc, label, -1, &cut, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             }
         } else {
-            const RECT tr{r.left + 2, r.top + ui_theme::Px(44), r.right - 2, r.bottom - ui_theme::Px(4)};
+            const RECT tr{r.left + 2, r.top + ui_theme::Px(40), r.right - 2, r.bottom - ui_theme::Px(4)};
             if (!DrawFittedLabel(hdc, label, tr, DT_CENTER | DT_VCENTER) && !icon) {
                 RECT cut = tr;
                 DrawTextW(hdc, label, -1, &cut, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -1764,7 +1767,7 @@ static void DrawCmdBtn(HDC hdc, const RECT& r, const char* icon, const wchar_t* 
     if (dropdown) {
         const int cx = r.right - 8;
         // On a large button the arrow sits beside the icon, clear of the label.
-        const int cy = bh <= ui_theme::Px(40) ? (r.top + bh / 2) : (r.top + ui_theme::Px(27));
+        const int cy = bh <= ui_theme::Px(40) ? (r.top + bh / 2) : (r.top + ui_theme::Px(23));
         POINT pts[3] = {{cx - 3, cy - 1}, {cx + 3, cy - 1}, {cx, cy + 2}};
         const COLORREF arrowCol = enabled ? ui_theme::ActiveTokens().kGroupText : ui_theme::ActiveTokens().kDisabledText;
         HBRUSH ar = CreateSolidBrush(arrowCol);
@@ -1993,13 +1996,13 @@ CommandLayout BuildCommandLayout() {
     const char* selIcon =
         (g.toolKind == PaintToolKind::MagicSelect) ? "magic.png"
         : (g.toolKind == PaintToolKind::FreeFormSelection) ? "freeform.png" : "select.png";
-    addBtn(x + 4, top + 4, 56, 72, 9004, L"Select", selIcon, selActive, true);
-    addBtn(x + 64, top + 4, 48, 72, 407, L"Crop", "crop.png", false, false, hasSel);
-    addBtn(x + 116, top + 4, 56, 72, 405, L"Resize", "resize.png", false, false);
-    addBtn(x + 176, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
-    addBtn(x + 176, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
-    addBtn(x + 270, top + 4, 66, 72, 421, L"Cutout", "remove_bg.png");
-    x += 340;
+    addBtn(x + 4, top + 4, 48, 72, 9004, L"Select", selIcon, selActive, true);
+    addBtn(x + 56, top + 4, 44, 72, 407, L"Crop", "crop.png", false, false, hasSel);
+    addBtn(x + 104, top + 4, 48, 72, 405, L"Resize", "resize.png", false, false);
+    addBtn(x + 156, top + 4, 78, 34, 9006, L"Rotate", "rotate.png", false, true);
+    addBtn(x + 156, top + 42, 78, 34, 9005, L"Flip", "flip.png", false, true);
+    addBtn(x + 238, top + 4, 58, 72, 421, L"Cutout", "remove_bg.png");
+    x += 300;
     L.groups.push_back({L"Image", imgLeft, x});
     x += 6;
 
@@ -2008,15 +2011,15 @@ CommandLayout BuildCommandLayout() {
     // is hidden rather than duplicated. Every other Home group is unchanged.
     if (RibbonToolsGroupVisible(g_mode)) {
     const int toolsLeft = x;
-    const int tx[] = {x + 4, x + 42, x + 80};
-    addBtn(tx[0], top + 4, 34, 34, 806, nullptr, "pencil.png", g.toolKind == PaintToolKind::Pencil);
-    addBtn(tx[1], top + 4, 34, 34, 803, nullptr, "fill.png", g.toolKind == PaintToolKind::FloodFill);
-    addBtn(tx[2], top + 4, 34, 34, 810, nullptr, "text.png", g.toolKind == PaintToolKind::Text);
-    addBtn(tx[0], top + 42, 34, 34, 802, nullptr, "eraser.png", g.toolKind == PaintToolKind::Eraser);
-    addBtn(tx[1], top + 42, 34, 34, 804, nullptr, "picker.png", g.toolKind == PaintToolKind::PickColor);
-    addBtn(tx[2], top + 42, 34, 34, 805, nullptr, "zoom.png", g.toolKind == PaintToolKind::Zoom);
-    addBtn(x + 118, top + 4, 34, 34, 325, nullptr, "hand_glyph.png", g_handMode);
-    x += 156;
+    const int tx[] = {x + 4, x + 38, x + 72};
+    addBtn(tx[0], top + 4, 30, 34, 806, nullptr, "pencil.png", g.toolKind == PaintToolKind::Pencil);
+    addBtn(tx[1], top + 4, 30, 34, 803, nullptr, "fill.png", g.toolKind == PaintToolKind::FloodFill);
+    addBtn(tx[2], top + 4, 30, 34, 810, nullptr, "text.png", g.toolKind == PaintToolKind::Text);
+    addBtn(tx[0], top + 42, 30, 34, 802, nullptr, "eraser.png", g.toolKind == PaintToolKind::Eraser);
+    addBtn(tx[1], top + 42, 30, 34, 804, nullptr, "picker.png", g.toolKind == PaintToolKind::PickColor);
+    addBtn(tx[2], top + 42, 30, 34, 805, nullptr, "zoom.png", g.toolKind == PaintToolKind::Zoom);
+    addBtn(x + 106, top + 4, 30, 34, 325, nullptr, "hand_glyph.png", g_handMode);
+    x += 140;
     L.groups.push_back({L"Tools", toolsLeft, x});
     x += 6;
     }
@@ -2027,12 +2030,12 @@ CommandLayout BuildCommandLayout() {
             // Compact groups: the main command stays a button and the rest
             // live in one dropdown each, so the tab fits a normal window.
             const int photoLeft = x;
-            addBtn(x + 4, top + 4, 100, 34, 430, L"Auto fix", "autofix_glyph.png");
-            addBtn(x + 4, top + 42, 100, 34, 431, L"Levels", "levels_glyph.png");
-            addBtn(x + 108, top + 4, 100, 34, 438, L"Curves", "curves_glyph.png");
-            addBtn(x + 108, top + 42, 100, 34, 504, PageFixActive() ? L"Apply / Cancel" : L"More photo",
+            addBtn(x + 4, top + 4, 88, 34, 430, L"Auto fix", "autofix_glyph.png");
+            addBtn(x + 4, top + 42, 88, 34, 431, L"Levels", "levels_glyph.png");
+            addBtn(x + 96, top + 4, 88, 34, 438, L"Curves", "curves_glyph.png");
+            addBtn(x + 96, top + 42, 88, 34, 504, PageFixActive() ? L"Apply / Cancel" : L"More photo",
                    PageFixActive() ? "apply_glyph.png" : "page_glyph.png", PageFixActive(), true);
-            x += 212;
+            x += 188;
             L.groups.push_back({L"Photo", photoLeft, x});
             x += 6;
             const int detailLeft = x;
@@ -2053,35 +2056,29 @@ CommandLayout BuildCommandLayout() {
         }
         // Image tab: large image-operation buttons with sibling-style glyphs.
         const int imgLeft = x;
-        addBtn(x + 4, top + 4, 64, 72, 407, L"Crop", "crop.png", false, false, hasSel);
-        addBtn(x + 72, top + 4, 90, 34, 9006, L"Rotate", "rotate.png", false, true);
-        addBtn(x + 72, top + 42, 90, 34, 9005, L"Flip", "flip.png", false, true);
-        addBtn(x + 166, top + 4, 68, 72, 405, L"Resize", "resize.png");
-        addBtn(x + 238, top + 4, 76, 72, 505, L"More", "properties.png", false, true);
-        x += 322;
+        addBtn(x + 4, top + 4, 56, 72, 407, L"Crop", "crop.png", false, false, hasSel);
+        addBtn(x + 64, top + 4, 78, 34, 9006, L"Rotate", "rotate.png", false, true);
+        addBtn(x + 64, top + 42, 78, 34, 9005, L"Flip", "flip.png", false, true);
+        addBtn(x + 146, top + 4, 58, 72, 405, L"Resize", "resize.png");
+        addBtn(x + 208, top + 4, 64, 72, 505, L"More", "properties.png", false, true);
+        x += 276;
         L.groups.push_back({L"Image", imgLeft, x});
         x += 6;
     }
 
     if (tab == 2) {
         // View tab: zoom, grid/rulers, window modes and print preview.
+        // Zoom presets live in one dropdown (like browser tab overflow): the
+        // commands and percentages are unchanged, the group is 330px not 616px.
         const int viewLeft = x;
-        addBtn(x + 4, top + 4, 66, 34, 326, L"50%", "zoom.png");
-        addBtn(x + 4, top + 42, 66, 34, 327, L"25%", "zoom.png");
-        addBtn(x + 4, top + 80, 66, 34, 328, L"12.5%", "zoom.png");
-        addBtn(x + 74, top + 4, 66, 34, 300, L"100%", "zoom.png");
-        addBtn(x + 74, top + 42, 66, 34, 301, L"200%", "zoom.png");
-        addBtn(x + 74, top + 80, 66, 34, 302, L"400%", "zoom.png");
-        addBtn(x + 144, top + 4, 66, 34, 303, L"800%", "zoom.png");
-        addBtn(x + 214, top + 4, 74, 34, 304, L"Grid", "grid.png", g.showGrid);
-        addBtn(x + 214, top + 42, 74, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
-        addBtn(x + 292, top + 4, 94, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
-        addBtn(x + 292, top + 42, 94, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
-        addBtn(x + 390, top + 4, 106, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
-        addBtn(x + 390, top + 42, 106, 34, 108, L"Print preview", "printpreview.png");
-        addBtn(x + 500, top + 4, 110, 34, 311, L"Fit to window", "fit_window.png");
-        addBtn(x + 500, top + 42, 110, 34, 312, L"Status bar", "statusbar.png", g_statusBarVisible);
-        x += 616;
+        addBtn(x + 4, top + 4, 64, 72, 506, L"Zoom", "zoom.png", false, true);
+        addBtn(x + 72, top + 4, 66, 34, 304, L"Grid", "grid.png", g.showGrid);
+        addBtn(x + 72, top + 42, 66, 34, 307, L"Rulers", "ruler.png", g_rulerVisible);
+        addBtn(x + 142, top + 4, 84, 34, 308, L"Ribbon", "ribbon.png", g_commandBarVisible);
+        addBtn(x + 142, top + 42, 84, 34, 309, L"Full screen", "fullscreen.png", IsFullScreen());
+        addBtn(x + 230, top + 4, 96, 34, 310, L"Thumbnail", "thumbnail.png", IsThumbnailVisible());
+        addBtn(x + 230, top + 42, 96, 34, 108, L"Print preview", "printpreview.png");
+        x += 330;
         L.groups.push_back({L"View", viewLeft, x});
         x += 6;
         if (g_mode == EditorMode::Advanced) {
@@ -2110,19 +2107,19 @@ CommandLayout BuildCommandLayout() {
     if (tab == 4) {
         // Edit tab: everything the old "Menu" button held (Edit / View mode / Help).
         const int editLeft = x;
-        addBtn(x + 4, top + 4, 112, 34, 206, L"Select all", "select.png");
-        addBtn(x + 4, top + 42, 112, 34, 207, L"Copy merged", "office_copy.png");
-        addBtn(x + 120, top + 4, 124, 34, 208, L"Invert selection", "invert.png", false, false, hasSel);
-        addBtn(x + 120, top + 42, 124, 34, 112, L"Paste from...", "office_paste.png");
-        addBtn(x + 248, top + 4, 112, 34, 205, L"Clear image", "eraser.png");
-        addBtn(x + 248, top + 42, 112, 34, 113, L"Copy to...", "office_copy.png");
-        x += 366;
+        addBtn(x + 4, top + 4, 96, 34, 206, L"Select all", "select.png");
+        addBtn(x + 4, top + 42, 96, 34, 207, L"Copy merged", "office_copy.png");
+        addBtn(x + 104, top + 4, 104, 34, 208, L"Invert selection", "invert.png", false, false, hasSel);
+        addBtn(x + 104, top + 42, 104, 34, 112, L"Paste from...", "office_paste.png");
+        addBtn(x + 212, top + 4, 96, 34, 205, L"Clear image", "eraser.png");
+        addBtn(x + 212, top + 42, 96, 34, 113, L"Copy to...", "office_copy.png");
+        x += 312;
         L.groups.push_back({L"Edit", editLeft, x});
         x += 6;
         const int modeLeft = x;
-        addBtn(x + 4, top + 4, 128, 34, 320, L"Advanced mode", "ms_palette.png", g_mode == EditorMode::Advanced);
-        addBtn(x + 4, top + 42, 128, 34, 321, L"View mode", "thumbnail.png");
-        x += 138;
+        addBtn(x + 4, top + 4, 112, 34, 320, L"Advanced mode", "ms_palette.png", g_mode == EditorMode::Advanced);
+        addBtn(x + 4, top + 42, 112, 34, 321, L"View mode", "thumbnail.png");
+        x += 120;
         L.groups.push_back({L"Mode", modeLeft, x});
         x += 6;
         const int helpLeft = x;
@@ -2186,23 +2183,23 @@ CommandLayout BuildCommandLayout() {
                               : (g.toolKind == PaintToolKind::Calligraphic ||
                                  g.toolKind == PaintToolKind::CalligraphyBrush) ? "calligraphy.png"
                               : "brush.png";
-        addBtn(x + 6, top + 4, 76, 72, 807, L"Brushes", brushIcon, brushActive, true);
-        x += 84;
+        addBtn(x + 6, top + 4, 64, 72, 807, L"Brushes", brushIcon, brushActive, true);
+        x += 72;
         L.groups.push_back({L"Brushes", brushLeft, x});
         x += 6;
 
         // Stickers group (Paint 3D 2D feature): vector stickers pasted as a floating selection
         const int stickerLeft = x;
-        addBtn(x + 6, top + 4, 66, 72, 830, L"Stickers", "heart_sticker.png", false, true);
-        x += 74;
+        addBtn(x + 6, top + 4, 58, 72, 830, L"Stickers", "heart_sticker.png", false, true);
+        x += 66;
         L.groups.push_back({L"Stickers", stickerLeft, x});
         x += 6;
 
         // Layers group (source module): opens the Layers panel
         const int layersLeft = x;
-        addBtn(x + 6, top + 4, 66, 72, kLayerToggle, L"Layers", "layers_glyph.png", IsLayersPanelVisible() || DockedPanelsVisible(g_mode), false);
-        addBtn(x + 6 + 74, top + 4, 66, 72, 9900, L"History", "history_glyph.png", DockedPanelsVisible(g_mode), false);
-        x += 148;
+        addBtn(x + 6, top + 4, 58, 72, kLayerToggle, L"Layers", "layers_glyph.png", IsLayersPanelVisible() || DockedPanelsVisible(g_mode), false);
+        addBtn(x + 68, top + 4, 58, 72, 9900, L"History", "history_glyph.png", DockedPanelsVisible(g_mode), false);
+        x += 132;
         L.groups.push_back({L"Layers", layersLeft, x});
         x += 6;
 
@@ -2251,23 +2248,23 @@ CommandLayout BuildCommandLayout() {
         x += 192;
         int outlineThickness = 1;
         g.attributes.GetValue(1, outlineThickness);
-        addBtn(x + 2, top + 4, 94, 34, 9001, L"Outline",
+        addBtn(x + 2, top + 4, 82, 34, 9001, L"Outline",
                outlineThickness > 0 ? "shape_outline.png" : "shape_nofill.png",
                outlineThickness > 0, true);
-        addBtn(x + 2, top + 42, 94, 34, 9002, L"Fill",
+        addBtn(x + 2, top + 42, 82, 34, 9002, L"Fill",
                g_shapeFilled ? "shape_fill.png" : "shape_nofill.png",
                g_shapeFilled, true);
-        x += 100;
+        x += 88;
         L.groups.push_back({L"Shapes", shapesLeft, x});
         x += 6;
 
         // Size group
         const int sizeLeft = x;
-        addBtn(x + 4, top + 4, 48, 72, 9003, L"Size", "ms_size.png", false, true);
-        x += 56;
+        addBtn(x + 4, top + 4, 44, 72, 9003, L"Size", "ms_size.png", false, true);
+        x += 52;
         if (g.toolKind == PaintToolKind::FloodFill || g.toolKind == PaintToolKind::MagicSelect) {
-            addBtn(x + 4, top + 4, 64, 72, 9007, L"Tolerance", "ms_tolerance.png", false, true);
-            x += 72;
+            addBtn(x + 4, top + 4, 58, 72, 9007, L"Tolerance", "ms_tolerance.png", false, true);
+            x += 66;
         }
         L.groups.push_back({L"Size", sizeLeft, x});
         x += 6;
@@ -2280,11 +2277,11 @@ CommandLayout BuildCommandLayout() {
     for (int i = 0; i < 30; ++i) {   // two rows of standard colours, one of custom colours
         const int col = i % 10;
         const int row = i / 10;
-        L.palette.push_back(RECT{x + 56 + col * 23, top + 7 + row * 24,
-                                 x + 56 + col * 23 + 19, top + 7 + row * 24 + 19});
+        L.palette.push_back(RECT{x + 56 + col * 21, top + 7 + row * 22,
+                                 x + 56 + col * 21 + 17, top + 7 + row * 22 + 17});
     }
-    L.editColors = RECT{x + 290, top + 20, x + 334, top + 62};
-    x += 340;
+    L.editColors = RECT{x + 266, top + 20, x + 306, top + 62};
+    x += 310;
     L.groups.push_back({L"Colors", colorsLeft, x});
 
     // UI size scale: grow every rect around the layout origin (x=8, y=top).
@@ -2329,8 +2326,14 @@ CommandLayout BuildCommandLayout() {
     const int newColorsLeft = client.right - 8 - colorsW;
     const int viewRight = newColorsLeft - 4;
     const int contentRight = static_cast<int>(colorsGroup.left);
+    // Fit first (shrink moderately to fit, like a browser tab bar compressing):
+    // only when shrinking would make the ribbon unreadably small does it
+    // scroll instead, with the overflow arrows at the end of the icons.
+    const double fitScale = (maxRight > 8 && available > 8)
+                                ? static_cast<double>(available - 8) / static_cast<double>(maxRight - 8)
+                                : 1.0;
     if (maxRight > 8 && available > 8 && maxRight > available && L.groups.size() > 1 &&
-        viewRight >= ui_theme::Px(320)) {
+        viewRight >= ui_theme::Px(320) && fitScale < 0.72) {
         g_ribbonMaxScroll = std::max(0, contentRight - viewRight);
         g_ribbonScroll = std::max(0, std::min(g_ribbonScroll, g_ribbonMaxScroll));
         const int dxScroll = -g_ribbonScroll;
@@ -2549,15 +2552,19 @@ void DrawCommandBar(HDC hdc) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, ui_theme::ActiveTokens().kTextPrimary);
         const int aw = ui_theme::Px(16);
+        const int inset = ui_theme::Px(4);
+        // Overflow arrows sit at the end of the icons (like browser tab
+        // overflow), just before the pinned Colors group — never at the
+        // left screen edge.
         if (g_ribbonScroll > 0) {
-            RECT a{L.scrollClip.left, L.scrollClip.top, L.scrollClip.left + aw, L.scrollClip.bottom};
+            RECT a{L.scrollClip.right - inset - 2 * aw, L.scrollClip.top, L.scrollClip.right - inset - aw, L.scrollClip.bottom};
             HBRUSH ab = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
             FillRect(hdc, &a, ab);
             DeleteObject(ab);
             DrawTextW(hdc, L"\u2039", -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         if (g_ribbonScroll < g_ribbonMaxScroll) {
-            RECT a{L.scrollClip.right - aw, L.scrollClip.top, L.scrollClip.right, L.scrollClip.bottom};
+            RECT a{L.scrollClip.right - inset - aw, L.scrollClip.top, L.scrollClip.right - inset, L.scrollClip.bottom};
             HBRUSH ab = CreateSolidBrush(ui_theme::ActiveTokens().kBtnHover);
             FillRect(hdc, &a, ab);
             DeleteObject(ab);
@@ -3158,7 +3165,7 @@ static const char* PanelIconForId(UINT id) {
         case 208: case 400: return "invert.png";
         case 801: return "freeform.png";
         case 818: return "magic.png";
-        case 300: case 301: case 302: case 303: case 326: case 327: return "zoom.png";
+        case 300: case 301: case 302: case 303: case 326: case 327: case 328: return "zoom.png";
         case 304: return "grid.png";
         case 307: return "ruler.png";
         case 308: return "ribbon.png";
@@ -3280,13 +3287,15 @@ bool HandleCommandBarClick(int x, int y, bool rightButton) {
         return false;
     CommandLayout L = BuildCommandLayout();
     if (L.scrollClip.right > L.scrollClip.left) {
-        const int aw = ui_theme::Px(16), step = ui_theme::Px(240);
-        if (g_ribbonScroll > 0 && x >= L.scrollClip.left && x < L.scrollClip.left + aw) {
+        const int aw = ui_theme::Px(16), step = ui_theme::Px(240), inset = ui_theme::Px(4);
+        if (g_ribbonScroll > 0 && x >= L.scrollClip.right - inset - 2 * aw &&
+            x < L.scrollClip.right - inset - aw) {
             g_ribbonScroll = std::max(0, g_ribbonScroll - step);
             InvalidateRect(g.hwnd, nullptr, FALSE);
             return true;
         }
-        if (g_ribbonScroll < g_ribbonMaxScroll && x >= L.scrollClip.right - aw && x < L.scrollClip.right) {
+        if (g_ribbonScroll < g_ribbonMaxScroll && x >= L.scrollClip.right - inset - aw &&
+            x < L.scrollClip.right - inset) {
             g_ribbonScroll = std::min(g_ribbonMaxScroll, g_ribbonScroll + step);
             InvalidateRect(g.hwnd, nullptr, FALSE);
             return true;
@@ -3451,6 +3460,7 @@ const wchar_t* CommandTooltipText(int cmd) {
         case 503: return L"Detail: sharpen and reduce noise";
         case 504: return L"More photo fixes: hue, straighten, fix page, crop ratio, uncurve";
         case 505: return L"More image commands: invert, adjust, transparency, canvas size, effects";
+        case 506: return L"Zoom: 12.5% to 800%, fit to window, status bar";
         case 435: return L"Select a fixed shape, then press Crop";
         case 436: return L"Apply page fix (Enter)";
         case 437: return L"Cancel page fix (Esc)";
@@ -6434,6 +6444,24 @@ static bool DoPhotoCommand(WORD id) {
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, 319, L"Canvas size...");
         AppendMenuW(m, MF_STRING, 9008, L"Effects...");
+        POINT pt; GetCursorPos(&pt);
+        const int sel = PanelMenu(m, pt.x, pt.y);
+        DestroyMenu(m);
+        if (sel) DoCommand(static_cast<WORD>(sel));
+        return true;
+    }
+    if (id == 506) {   // Zoom dropdown (View tab)
+        HMENU m = CreatePopupMenu();
+        AppendMenuW(m, MF_STRING, 328, L"Zoom 12.5%");
+        AppendMenuW(m, MF_STRING, 327, L"Zoom 25%");
+        AppendMenuW(m, MF_STRING, 326, L"Zoom 50%");
+        AppendMenuW(m, MF_STRING, 300, L"Zoom 100%");
+        AppendMenuW(m, MF_STRING, 301, L"Zoom 200%");
+        AppendMenuW(m, MF_STRING, 302, L"Zoom 400%");
+        AppendMenuW(m, MF_STRING, 303, L"Zoom 800%");
+        AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(m, MF_STRING, 311, L"Fit to window");
+        AppendMenuW(m, MF_STRING | (g_statusBarVisible ? MF_CHECKED : 0), 312, L"Status bar");
         POINT pt; GetCursorPos(&pt);
         const int sel = PanelMenu(m, pt.x, pt.y);
         DestroyMenu(m);

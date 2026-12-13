@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "dialogs_win.h"
+#include "ui_theme.h"
 
 namespace {
 
@@ -288,6 +289,21 @@ LRESULT CALLBACK DialogProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 DestroyWindow(hwnd);
             }
             return 0;
+        }
+        case WM_ERASEBKGND: {
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            FillRect(reinterpret_cast<HDC>(wParam), &rc, pr::ui_theme::ThemeBrush());
+            return 1;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT: {
+            const HDC dc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(dc, pr::ui_theme::ActiveTokens().kTextPrimary);
+            SetBkMode(dc, TRANSPARENT);
+            return reinterpret_cast<LRESULT>(pr::ui_theme::ThemeBrush());
         }
         case WM_CLOSE:
             g_dialog.running = false;

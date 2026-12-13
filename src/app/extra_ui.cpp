@@ -10,6 +10,7 @@
 
 #include "../core/codec.h"
 #include "extra_ui.h"
+#include "ui_theme.h"
 
 namespace {
 
@@ -27,7 +28,7 @@ LRESULT CALLBACK ThumbnailProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lP
             HDC hdc = BeginPaint(hwnd, &ps);
             RECT client;
             GetClientRect(hwnd, &client);
-            FillRect(hdc, &client, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+            FillRect(hdc, &client, pr::ui_theme::ThemeBrush());
             if (g_thumbnailImage) {
                 const int w = g_thumbnailImage->width();
                 const int h = g_thumbnailImage->height();

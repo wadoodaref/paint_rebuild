@@ -44,7 +44,7 @@ void Paint(HWND hwnd) {
     HBRUSH bg = CreateSolidBrush(ui_theme::ActiveTokens().kSurfaceTop);
     FillRect(hdc, &client, bg);
     DeleteObject(bg);
-    HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
+    HBRUSH border = CreateSolidBrush(ui_theme::ActiveTokens().kCardBorder);
     FrameRect(hdc, &client, border);
     DeleteObject(border);
     SetBkMode(hdc, TRANSPARENT);
@@ -65,7 +65,7 @@ void Paint(HWND hwnd) {
             FillRect(hdc, &r, fill);
             DeleteObject(fill);
         }
-        SetTextColor(hdc, idx > g_h.current ? RGB(150, 150, 150) : ui_theme::ActiveTokens().kTextPrimary);   // undone = dimmed
+        SetTextColor(hdc, idx > g_h.current ? ui_theme::ActiveTokens().kDisabledText : ui_theme::ActiveTokens().kTextPrimary);   // undone = dimmed
         RECT t = r;
         t.left += ui_theme::Px(8);
         t.right -= ui_theme::Px(8);
@@ -76,7 +76,7 @@ void Paint(HWND hwnd) {
         const int thumbH = std::max(ui_theme::Px(16), trackH * g_h.visible / Count());
         const int thumbY = g_h.head + (trackH - thumbH) * g_h.top / std::max(1, Count() - g_h.visible);
         RECT th{g_h.width - ui_theme::Px(5), thumbY, g_h.width - ui_theme::Px(2), thumbY + thumbH};
-        HBRUSH tb = CreateSolidBrush(RGB(190, 190, 190));
+        HBRUSH tb = CreateSolidBrush(ui_theme::ActiveTokens().kSliderTrack);
         FillRect(hdc, &th, tb);
         DeleteObject(tb);
     }

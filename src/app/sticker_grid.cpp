@@ -151,7 +151,7 @@ void Paint(HWND hwnd) {
     RECT client;
     GetClientRect(hwnd, &client);
     Fill(hdc, client, ui_theme::ActiveTokens().kSurfaceTop);
-    HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
+    HBRUSH border = CreateSolidBrush(ui_theme::ActiveTokens().kCardBorder);
     FrameRect(hdc, &client, border);
     DeleteObject(border);
     SetBkMode(hdc, TRANSPARENT);
@@ -185,7 +185,7 @@ void Paint(HWND hwnd) {
         DrawTextW(hdc, row.label, -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
 
-    HPEN sep = CreatePen(PS_SOLID, 1, RGB(222, 222, 222));
+    HPEN sep = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
     HGDIOBJ oldPen = SelectObject(hdc, sep);
     MoveToEx(hdc, g_s.pad, GridBottom() - g_s.pad / 2, nullptr);
     LineTo(hdc, g_s.width - g_s.pad, GridBottom() - g_s.pad / 2);

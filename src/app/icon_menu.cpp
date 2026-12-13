@@ -98,7 +98,7 @@ void Paint(HWND hwnd) {
         const Entry& e = s.items[i];
         const int t = RowTop(s, i);
         if (e.separator) {
-            HPEN p = CreatePen(PS_SOLID, 1, RGB(222, 222, 222));
+            HPEN p = CreatePen(PS_SOLID, 1, ui_theme::ActiveTokens().kDivider);
             HGDIOBJ old = SelectObject(hdc, p);
             MoveToEx(hdc, s.pad * 2, t + s.sepH / 2, nullptr);
             LineTo(hdc, s.width - s.pad * 2, t + s.sepH / 2);
@@ -111,7 +111,7 @@ void Paint(HWND hwnd) {
         const bool hot = s.hover == i && !e.disabled;
         if (hot || e.checked) {   // button look: filled rounded plate, accent edge when checked
             HBRUSH f = CreateSolidBrush(e.checked ? ui_theme::ActiveTokens().kBtnChecked : ui_theme::ActiveTokens().kBtnHover);
-            HPEN p = CreatePen(PS_SOLID, 1, e.checked ? ui_theme::ActiveTokens().kBtnCheckedBorder : RGB(200, 198, 196));
+            HPEN p = CreatePen(PS_SOLID, 1, e.checked ? ui_theme::ActiveTokens().kBtnCheckedBorder : ui_theme::ActiveTokens().kBtnActive);
             HGDIOBJ of = SelectObject(hdc, f), op = SelectObject(hdc, p);
             RoundRect(hdc, r.left, r.top, r.right, r.bottom, ui_theme::Px(8), ui_theme::Px(8));
             SelectObject(hdc, of); SelectObject(hdc, op);
@@ -124,17 +124,17 @@ void Paint(HWND hwnd) {
             SelectObject(mem, ob);
             DeleteDC(mem);
         } else if (e.icon) DrawIconAtSize(hdc, e.icon, r.left + ui_theme::Px(8), r.top + (r.bottom - r.top - isz) / 2, isz);
-        SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::ActiveTokens().kTextPrimary);
+        SetTextColor(hdc, e.disabled ? ui_theme::ActiveTokens().kDisabledText : ui_theme::ActiveTokens().kTextPrimary);
         RECT tr{r.left + ui_theme::Px(8) + isz + ui_theme::Px(10), r.top, r.right - ui_theme::Px(8), r.bottom};
         if (e.sub) {
             RECT a = tr;
             DrawTextW(hdc, L"›", -1, &a, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             tr.right -= ui_theme::Px(16);
         } else if (!e.shortcut.empty()) {
-            SetTextColor(hdc, RGB(130, 130, 130));
+            SetTextColor(hdc, ui_theme::ActiveTokens().kGroupText);
             RECT a = tr;
             DrawTextW(hdc, e.shortcut.c_str(), -1, &a, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-            SetTextColor(hdc, e.disabled ? RGB(160, 160, 160) : ui_theme::ActiveTokens().kTextPrimary);
+            SetTextColor(hdc, e.disabled ? ui_theme::ActiveTokens().kDisabledText : ui_theme::ActiveTokens().kTextPrimary);
             SIZE sz{};
             GetTextExtentPoint32W(hdc, e.shortcut.c_str(), static_cast<int>(e.shortcut.size()), &sz);
             tr.right -= sz.cx + ui_theme::Px(12);
@@ -145,7 +145,7 @@ void Paint(HWND hwnd) {
                              : DT_END_ELLIPSIS;
         DrawTextW(hdc, e.label.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | cut);
     }
-    HBRUSH border = CreateSolidBrush(RGB(204, 204, 204));
+    HBRUSH border = CreateSolidBrush(ui_theme::ActiveTokens().kCardBorder);
     FrameRect(hdc, &client, border);
     DeleteObject(border);
     EndPaint(hwnd, &ps);

@@ -150,6 +150,22 @@ inline const ThemeTokens& ActiveTokens() {
 inline void SetTheme(Theme theme) { g_activeTheme = theme; }
 inline Theme CurrentTheme() { return g_activeTheme; }
 
+// Shared brush for dialog backgrounds (WM_ERASEBKGND / WM_CTLCOLOR*), so
+// modal dialogs paint with the active theme instead of COLOR_BTNFACE.
+// Recreated when the theme colour changes; dialogs are modal, so no theme
+// switch can happen while one is open.
+inline HBRUSH ThemeBrush() {
+    static HBRUSH brush = nullptr;
+    static COLORREF color = CLR_INVALID;
+    const COLORREF now = ActiveTokens().kSurface;
+    if (!brush || color != now) {
+        if (brush) DeleteObject(brush);
+        brush = CreateSolidBrush(now);
+        color = now;
+    }
+    return brush;
+}
+
 // mode.txt persistence: theme is one char, 'D' dark / 'L' light. Any other
 // char (including a missing 3rd byte in old 2-byte files) loads as Light.
 inline char EncodeThemeChar(Theme theme) { return theme == Theme::Dark ? 'D' : 'L'; }

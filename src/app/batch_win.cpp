@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "batch_win.h"
+#include "ui_theme.h"
 
 #include <shobjidl.h>
 
@@ -293,6 +294,21 @@ LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
             if (id == kStart) { Start(hwnd); return 0; }
             if (id == kClose) { ReadOptions(hwnd); g_open = false; DestroyWindow(hwnd); return 0; }
             return 0;
+        }
+        case WM_ERASEBKGND: {
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            FillRect(reinterpret_cast<HDC>(wParam), &rc, ui_theme::ThemeBrush());
+            return 1;
+        }
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORBTN:
+        case WM_CTLCOLOREDIT: {
+            const HDC dc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(dc, ui_theme::ActiveTokens().kTextPrimary);
+            SetBkMode(dc, TRANSPARENT);
+            return reinterpret_cast<LRESULT>(ui_theme::ThemeBrush());
         }
         case WM_CLOSE:
             if (g_running) { g_cancel = true; return 0; }
