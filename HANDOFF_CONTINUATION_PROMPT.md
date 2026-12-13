@@ -9,6 +9,16 @@ push).
 
 **Next session: read `NEXT_AI_PROMPT.md` first (precise plan, conventions, test-harness tips).**
 
+## Prompt for the next AI (2026-12-13)
+
+> Open the paint_rebuild repository (`wadoodaref/paint_rebuild`, branch `main`) and work through
+> "Remaining work" in `PROJECT_PLAN.md`. First read `general_rules_read_first_v8.md`,
+> `interrupted.md`, this handoff and the tail of `chat.md`, then `git fetch` and pull. Build and test
+> with `build.ps1` and `build\pr_selftest.exe`. These are mostly checks: open the app, try each item,
+> fix what is wrong. Keep our icons and the tabbed ribbon. One coherent change = one `chat.md` entry,
+> one commit, one push; rebuild the portable after each completed stage. Do not add admin, cloud,
+> licence or hardware features. Report plainly what was not verified.
+
 ## Current state (2026-12-12 - the plan is complete)
 
 - `main` is the only branch in use. Self-test: 1185 checks, 0 FAIL (MSVC on DR-WADOOD-HP15).
@@ -28,8 +38,7 @@ push).
 - Curves (Advanced, Image tab > Photo) done 2026-12-09; redraw after a layer-setting change reuses the layers below the active one (Session 216).
 - Redraw: while painting only the changed area is recomposited (`CompositeCache`) and rescaled
   (`src/core/view_scale.*`). A layer setting change (opacity slider, blend, effects) still redraws everything.
-- Open: `.paint` import is DELAYED by the owner (2026-12-10, removed from the plan; it needed a real
-  sample file); FastStone sharing is delayed the same way;
+- Open: `.paint` import was done in Session 258; FastStone sharing is delayed by the owner (2026-12-10);
   Windows share sheet: `ShowShareUIForWindow` verified to succeed in a scripted run (Session 228); picking a share target untried; the Text-tab tool-palette icons were looked at (Session 235): they fit their boxes now. The style-mask cache that was uncommitted in `src/core/layer_doc.*` was taken over, rewritten thread-safe and committed (Session 236).
 - Older sections below are history.
 

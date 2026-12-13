@@ -136,6 +136,19 @@ Simple mode, Paint 3D (2D):
 
 Not planned: Copilot / AI items (see Non-goals).
 
+## Remaining work (added 2026-12-13, after Session 259)
+
+Excluded: admin, cloud, licence and hardware items. FastStone sharing stays delayed by the owner.
+
+- [ ] `.paint` layer opacity, visibility and blend mode: not decoded. Needs a sample saved from
+      Paint 11 with these set (Paint 11 is on DR-WADOOD-HP15).
+- [ ] Try in the running app with a real mouse: View > Zoom dropdown; ribbon scroll arrows in a very
+      small window; record and replay of Crop and resize-to-pixels; guides kept after save and reopen;
+      `.paint` layers and the save-as-project redirect.
+- [ ] Look at the Photo and Curves dialogs in dark theme.
+- [ ] Try the retouch tools on a real photo, and send a picture to a target from the Windows share sheet.
+- [ ] Dark-theme colours are estimates: measure them from Paint 11 and correct the tokens.
+
 ## Advanced mode plan (proposed 2026-12-08; A1 done the same day)
 
 Already there: docked tool palette; Layers, History and Effects panels; blend modes

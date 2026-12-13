@@ -3049,3 +3049,8 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Files: src/app/main.cpp, src/app/ui_theme.h, src/app/icon_menu.cpp, src/app/brush_grid.cpp, src/app/sticker_grid.cpp, src/app/history_popup.cpp, src/app/layers_panel.cpp, src/app/curves_dialog.cpp, src/app/dialogs_win.cpp, src/app/photo_dialog.cpp, src/app/export_dialog.cpp, src/app/batch_win.cpp, src/app/extra_ui.cpp, src/app/print_win.cpp.
 - Verification: MSVC 0 warnings; pr_selftest 1185 / 0 FAIL. Screenshots (PrintWindow, DPI-aware): light Home tab at 1766px shows every group fitting with no scroll; dark Home tab shows the ribbon and the docked Layers/History panels in dark theme; the Image Properties dialog in dark theme has a dark background with light text (buttons remain system grey). Theme was toggled back afterwards and mode.txt restored byte-for-byte.
 - Not verified: real mouse on the View Zoom dropdown and the end-of-icons scroll arrows at a tiny window size; the Photo/Curves dialogs visually in dark theme (only Image Properties was captured).
+
+## Session 260 - 2026-12-13 - Remaining work listed, with a prompt for the next AI
+- Request: add what is left (outside admin, cloud, licence and hardware modules) to the project plan with a prompt for another AI.
+- Changed: PROJECT_PLAN.md ("Remaining work"), HANDOFF_CONTINUATION_PROMPT.md (prompt; corrected the stale line saying .paint import was delayed), NEXT_AI_PROMPT.md (marked superseded), chat.md. No code change.
+- Verification: build and self-test on C4-CLINIC at Session 259 before this commit. The app was not opened.

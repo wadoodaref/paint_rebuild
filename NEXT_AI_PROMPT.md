@@ -1,5 +1,7 @@
 # Prompt and plan for the next AI session — PaintRebuild
 
+**Superseded (2026-12-13):** use the prompt at the top of `HANDOFF_CONTINUATION_PROMPT.md`. The text below is from Session 219.
+
 Written 2026-12-09 (end of Session 219). Paste the "Prompt" section to the next AI, or just
 point it at this file. This file is a snapshot; `HANDOFF_CONTINUATION_PROMPT.md` stays the
 authoritative state and `chat.md` the log.
