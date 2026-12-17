@@ -200,7 +200,6 @@ std::unique_ptr<LayerStack> LoadProject(const std::filesystem::path& path) {
     // A stored DPI of 0 is invalid (nothing in the app divides by it today, but a 0 DPI
     // document must not be created by a load); fall back to 96 like a fresh document.
     stack->SetDpi(dpiX == 0 ? 96.0 : dpiX / 100.0, dpiY == 0 ? 96.0 : dpiY / 100.0);
-    const std::uint64_t totalPixels = static_cast<std::uint64_t>(w) * h;
     try {
         for (std::uint32_t i = 0; i < layerCount; ++i) {
             std::uint32_t nameLength = 0;

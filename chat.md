@@ -3061,3 +3061,16 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Audit: no TODO/FIXME/stub in src; no dead disabled controls (greyed items are state-dependent); dark-theme token contrast computed (text/surface 16.29, group 10.15, status 11.61, ruler 7.98 — all pass; disabled 3.64, exempt). Dark values remain estimates until measured from Paint 11 on Windows.
 - Added .paint robustness sweep to TestPaintProject: every truncation length of the synthetic 2-layer file is rejected whole, and a single-byte corruption at every offset either rejects or yields a bounded non-empty stack (a flip in the canvas-size field legitimately changes the canvas). Self-test now **1187 checks** (first sweep run executed in the VM: 1187 with the sanity bound initially too tight for a canvas-size flip; bound corrected to the decoder's own 65536 cap and compile-verified — Wine disappeared from the VM mid-round, so the corrected run is for the next PC session).
 - Remaining (unchanged, PC/sample-bound): .paint per-layer opacity/visibility/blend sample from Paint 11; real-mouse checks (Zoom dropdown, ribbon scroll arrows, Crop/resize record+replay, guides save/reopen, .paint save redirect); Photo/Curves dialogs visually in dark theme; retouch on a real photo + share-sheet target; dark-theme colour measurement from Paint 11.
+
+## Session 262 - 2026-12-17 - Final gap scan: parser robustness sweeps + hostile-header fixes
+- Request: owner asked whether any more gaps can be fixed or tests done (VM round).
+- Corrected Session 261 self-test re-run in the VM (Wine is back): **1187 checks, 0 FAIL** — the pending PC rerun is no longer needed for that change.
+- Whole-app MinGW compile: all 24 app units clean (`main.cpp` first hit "No space left on device" in the VM temp dir; retry with a workspace temp dir compiled clean). Sticker test (GDI+/Wine): 15 checks, 0 FAIL. MSVC 0-warnings and real-mouse checks remain PC-session items.
+- New `TestRobustnessSweeps` (19 checks): the Session 261 truncation/single-byte-corruption sweep extended to PSD, BMP and `.prproj`, plus hostile headers. Fixes it exposed:
+  - `DetectFormat`: `.jpeg`/`.tiff` never matched (compared 4 chars against a 5-char extension) and a 4-char name read before the string; both fixed.
+  - PSD: RLE row-count table was allocated from header claims (1x120M x 56 channels = billions of counts) before checking the file holds them; pixel planes likewise. Both now validated against the actual file size first.
+  - JPEG lossless: no pixel cap, so a tiny file claiming 65535x65535 was "supported" and the coefficient grid would be allocated from the header; capped at 200 Mpx like the step replay. SOF component records must now lie wholly inside their segment.
+  - BMP: height `INT32_MIN` rejected (negating it overflows). Steps: crop/resize-percent arithmetic widened so hostile coordinates cannot overflow.
+  - Removed an unused variable in `LoadProject` (MinGW warning).
+- Verification: MinGW build + Wine run **1206 checks, 0 FAIL**.
+- Remaining (unchanged, PC/sample-bound): .paint per-layer opacity/visibility/blend sample from Paint 11; real-mouse checks; Photo/Curves dialogs visually in dark theme; retouch on a real photo + share-sheet target; dark-theme colour measurement from Paint 11; MSVC build.

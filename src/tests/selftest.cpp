@@ -3485,6 +3485,134 @@ static void TestSteps() {
     o.applySteps = true;
     CHECK(!BatchIsCopyOnly(ImageFormat::Jpeg, Size{10, 10}, o));
 }
+
+static void TestRobustnessSweeps() {
+    // Session 262: the same truncation/corruption sweep .paint got in Session 261,
+    // for the other untrusted-input parsers (PSD, BMP, .prproj), plus the specific
+    // hostile headers the sweep design exposed. Every case must reject cleanly or
+    // yield a bounded result -- never crash or allocate from header claims alone.
+    const std::filesystem::path dir = std::filesystem::temp_directory_path();
+    std::error_code ec;
+    auto writeBytes = [&](const char* name, const std::vector<std::uint8_t>& bytes) {
+        const std::filesystem::path path = dir / name;
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        return path;
+    };
+    auto readBytes = [&](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)),
+                                         std::istreambuf_iterator<char>());
+    };
+
+    // Format detection: 5-char extensions and short names.
+    CHECK(DetectFormat(L"photo.jpeg") == ImageFormat::Jpeg);
+    CHECK(DetectFormat(L"photo.JPEG") == ImageFormat::Jpeg);
+    CHECK(DetectFormat(L"scan.tiff") == ImageFormat::Tiff);
+    CHECK(DetectFormat(L"scan.tif") == ImageFormat::Tiff);
+    CHECK(DetectFormat(L"jpeg") == ImageFormat::Unknown);
+    CHECK(DetectFormat(L"x.jpg") == ImageFormat::Jpeg);
+
+    // PSD: every truncation rejected; every single-byte corruption rejected or bounded.
+    {
+        std::vector<std::uint8_t> raw = {'8','B','P','S',0,1,0,0,0,0,0,0,0,3,
+            0,0,0,2,0,0,0,3,0,8,0,3, 0,0,0,0,0,0,0,0,0,0,0,0, 0,0};
+        for (int i = 0; i < 18; ++i) raw.push_back(static_cast<std::uint8_t>(i * 7));
+        CHECK(DecodePsd(raw) != nullptr);
+        bool truncOk = true;
+        for (std::size_t n = 0; n < raw.size(); ++n)
+            truncOk = truncOk && !DecodePsd(std::vector<std::uint8_t>(raw.begin(), raw.begin() + n));
+        CHECK(truncOk);
+        bool corruptOk = true;
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            auto bad = raw; bad[i] ^= 0xFF;
+            auto img = DecodePsd(bad);
+            corruptOk = corruptOk && (!img || (img->width() > 0 && img->height() > 0 &&
+                static_cast<long long>(img->width()) * img->height() <= 120000000LL));
+        }
+        CHECK(corruptOk);
+        // Hostile header: 1x120M, 56 channels, RLE, no row counts in the file.
+        std::vector<std::uint8_t> hostile = {'8','B','P','S',0,1,0,0,0,0,0,0,0,56,
+            0x07,0x27,0x0E,0x00, 0,0,0,1, 0,8,0,1, 0,0,0,0,0,0,0,0,0,0,0,0, 0,1};
+        CHECK(!DecodePsd(hostile));
+    }
+
+    // BMP: round-trip bytes, then truncation/corruption sweeps through LoadBmp.
+    {
+        auto image = Image::Create(Size{5, 4}, MakeColor(9, 8, 7, 255));
+        const std::wstring bmpPath = (dir / L"pr_sweep.bmp").wstring();
+        CHECK(SaveBmp(*image, bmpPath));
+        const auto bytes = readBytes(dir / "pr_sweep.bmp");
+        bool truncOk = true;
+        for (std::size_t n = 0; n < bytes.size(); ++n) {
+            writeBytes("pr_sweep.bmp", std::vector<std::uint8_t>(bytes.begin(), bytes.begin() + n));
+            truncOk = truncOk && !LoadBmp(bmpPath);
+        }
+        CHECK(truncOk);
+        bool corruptOk = true;
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            auto bad = bytes; bad[i] ^= 0xFF;
+            writeBytes("pr_sweep.bmp", bad);
+            auto img = LoadBmp(bmpPath);
+            corruptOk = corruptOk && (!img || (img->width() > 0 && img->height() > 0 &&
+                static_cast<long long>(img->width()) * img->height() <=
+                    static_cast<long long>(bytes.size())));
+        }
+        CHECK(corruptOk);
+        // Height = INT32_MIN (negating it would overflow).
+        auto bad = bytes;
+        bad[22] = 0; bad[23] = 0; bad[24] = 0; bad[25] = 0x80;
+        writeBytes("pr_sweep.bmp", bad);
+        CHECK(!LoadBmp(bmpPath));
+        std::filesystem::remove(dir / "pr_sweep.bmp", ec);
+    }
+
+    // .prproj: truncation sweep on a real saved project; corruption stays bounded.
+    {
+        LayerStack stack(Size{4, 3});
+        stack.InsertLayer(Image::Create(Size{4, 3}, palette::Blue()), "L1");
+        const std::string projPath = (dir / "pr_sweep.prproj").string();
+        CHECK(SaveProject(stack, projPath));
+        const auto bytes = readBytes(dir / "pr_sweep.prproj");
+        bool truncOk = true;
+        for (std::size_t n = 0; n < bytes.size(); ++n) {
+            writeBytes("pr_sweep.prproj", std::vector<std::uint8_t>(bytes.begin(), bytes.begin() + n));
+            truncOk = truncOk && !LoadProject(dir / "pr_sweep.prproj");
+        }
+        CHECK(truncOk);
+        bool corruptOk = true;
+        for (std::size_t i = 0; i < bytes.size(); ++i) {
+            auto bad = bytes; bad[i] ^= 0xFF;
+            writeBytes("pr_sweep.prproj", bad);
+            auto loaded = LoadProject(dir / "pr_sweep.prproj");
+            corruptOk = corruptOk && (!loaded || (loaded->size().w > 0 && loaded->size().h > 0 &&
+                static_cast<long long>(loaded->size().w) * loaded->size().h <= 100000000LL &&
+                loaded->Layers().size() <= 1024));
+        }
+        CHECK(corruptOk);
+        std::filesystem::remove(dir / "pr_sweep.prproj", ec);
+    }
+
+    // JPEG: a tiny file claiming 65535x65535 is not "supported" for lossless work
+    // (the coefficient grid would be allocated from the header claim).
+    {
+        std::vector<std::uint8_t> jpg = {0xFF,0xD8, 0xFF,0xC0, 0,17, 8, 0xFF,0xFF, 0xFF,0xFF, 3,
+            1,0x11,0, 2,0x11,0, 3,0x11,0,
+            0xFF,0xDA, 0,12, 3, 1,0x00, 2,0x11, 3,0x11, 0,63,0, 0x7F, 0xFF,0xD9};
+        writeBytes("pr_huge.jpg", jpg);
+        const auto info = InspectJpeg((dir / L"pr_huge.jpg").wstring());
+        CHECK(info.width == 65535 && !info.supported);
+        std::filesystem::remove(dir / "pr_huge.jpg", ec);
+    }
+
+    // Steps: hostile crop coordinates reject without overflow, picture unchanged.
+    {
+        Image img(Size{10, 10}, palette::Red());
+        Step crop; crop.kind = StepKind::Crop; crop.p = {2147483647, 0, 2147483647, 5};
+        CHECK(!ApplyStep(img, crop, nullptr) && img.width() == 10 && img.height() == 10);
+    }
+}
 int main() {
     CHECK(sizeof(std::uint32_t) == 4);  // Stage 0 harness check
     TestGeometry();
@@ -3557,6 +3685,7 @@ int main() {
 
     TestBatch();
     TestSteps();
+    TestRobustnessSweeps();
     std::printf("pr_selftest: %d checks, %d FAIL\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

@@ -89,10 +89,10 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             return true;
         case StepKind::ResizePercent: {
             if (s.p[0] < 1 || s.p[0] > 1000) return false;
-            const int w = std::max(1, static_cast<int>((static_cast<long long>(image.width()) * s.p[0] + 50) / 100));
-            const int h = std::max(1, static_cast<int>((static_cast<long long>(image.height()) * s.p[0] + 50) / 100));
-            if (static_cast<long long>(w) * h > 200000000LL) return false;
-            image.Resize(Size{w, h}, ResizeMode::Bilinear, ResizeDirection::Both);
+            const long long w = std::max(1LL, (static_cast<long long>(image.width()) * s.p[0] + 50) / 100);
+            const long long h = std::max(1LL, (static_cast<long long>(image.height()) * s.p[0] + 50) / 100);
+            if (w * h > 200000000LL) return false;
+            image.Resize(Size{static_cast<int>(w), static_cast<int>(h)}, ResizeMode::Bilinear, ResizeDirection::Both);
             return true;
         }
         case StepKind::ResizePixels: {
@@ -106,7 +106,9 @@ bool ApplyStep(Image& image, const Step& s, const EffectRunner& effect) {
             const int x = s.p[0], y = s.p[1], w = s.p[2], h = s.p[3];
             // Checked against the picture before Image::Crop, which clamps: a replayed crop
             // that does not fit must fail, not silently cut a different region.
-            if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > image.width() || y + h > image.height())
+            if (x < 0 || y < 0 || w < 1 || h < 1 ||
+                static_cast<long long>(x) + w > image.width() ||
+                static_cast<long long>(y) + h > image.height())
                 return false;
             return image.Crop(Rect{x, y, w, h});
         }

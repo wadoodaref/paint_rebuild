@@ -53,11 +53,11 @@ ImageFormat DetectFormat(const std::wstring& path) {
     const std::wstring lower = Lower(path);
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".bmp") == 0) return ImageFormat::Bmp;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".png") == 0) return ImageFormat::Png;
-    if (lower.size() >= 4 && (lower.compare(lower.size() - 4, 4, L".jpg") == 0 ||
-                              lower.compare(lower.size() - 5, 4, L".jpeg") == 0)) return ImageFormat::Jpeg;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".jpg") == 0) return ImageFormat::Jpeg;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".jpeg") == 0) return ImageFormat::Jpeg;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".gif") == 0) return ImageFormat::Gif;
-    if (lower.size() >= 4 && (lower.compare(lower.size() - 4, 4, L".tif") == 0 ||
-                              lower.compare(lower.size() - 5, 4, L".tiff") == 0)) return ImageFormat::Tiff;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".tif") == 0) return ImageFormat::Tiff;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".tiff") == 0) return ImageFormat::Tiff;
     return ImageFormat::Unknown;
 }
 
@@ -124,7 +124,7 @@ std::unique_ptr<Image> LoadBmp(const std::wstring& path) {
     const std::int32_t rawHeight = static_cast<std::int32_t>(GetU32(bytes, 22));
     const std::uint16_t bpp = GetU16(bytes, 28);
     const std::uint32_t compression = GetU32(bytes, 30);
-    if (rawWidth <= 0 || rawHeight == 0 || compression != 0 ||
+    if (rawWidth <= 0 || rawHeight == 0 || rawHeight == INT32_MIN || compression != 0 ||
         (bpp != 24 && bpp != 32) || pixelOffset > bytes.size())
         return nullptr;
 

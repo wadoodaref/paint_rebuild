@@ -157,7 +157,7 @@ bool ParseJpeg(const std::vector<std::uint8_t>& b, JpegInfo& info, HuffTables& t
             const int nf = p[5];
             info.comps.clear();
             info.maxHSamp = info.maxVSamp = 1;
-            for (int c = 0; c < nf && 6 + c * 3 <= static_cast<int>(plen); ++c) {
+            for (int c = 0; c < nf && 6 + c * 3 + 3 <= static_cast<int>(plen); ++c) {  // whole component record inside the segment
                 const std::uint8_t* cp = p + 6 + c * 3;
                 Component comp;
                 comp.id = cp[0];
@@ -230,6 +230,9 @@ bool ParseJpeg(const std::vector<std::uint8_t>& b, JpegInfo& info, HuffTables& t
 }
 
 bool IsSupported(const JpegInfo& info) {
+    // A header can claim 65535x65535 in a tiny file; the coefficient grid is
+    // allocated from those dimensions, so cap pixels like the other loaders.
+    if (static_cast<long long>(info.width) * info.height > 200000000LL) return false;
     if (info.sofMarker != 0xC0 && info.sofMarker != 0xC2) return false;
     if (info.arithmetic) return false;
     if (info.precision != 8) return false;

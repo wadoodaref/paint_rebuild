@@ -89,6 +89,10 @@ std::unique_ptr<Image> DecodePsd(const std::vector<std::uint8_t>& bytes) {
     const std::size_t rows = static_cast<std::size_t>(height) * channels;
     std::vector<unsigned> rowCounts;
     if (compression == 1) {
+        // Each row count is 2 bytes in the file: a header claiming more rows than
+        // the file can hold counts for is corrupt. Check before allocating, or a
+        // 1x120M header with 56 channels asks for billions of counts.
+        if (rows > static_cast<std::size_t>(r.end - r.p) / 2) return nullptr;
         rowCounts.resize(rows);
         for (std::size_t i = 0; i < rows; ++i) {
             unsigned n = 0;
@@ -99,6 +103,19 @@ std::unique_ptr<Image> DecodePsd(const std::vector<std::uint8_t>& bytes) {
 
     // Only the colour planes and the first alpha channel are needed; the rest
     // are skipped (they are extra saved channels or spot colours).
+    // The pixel data must actually be in the file before planes are allocated:
+    // raw needs channels*width*height bytes, RLE needs the sum of its row counts.
+    {
+        const std::size_t remaining = static_cast<std::size_t>(r.end - r.p);
+        if (compression == 0) {
+            const std::uint64_t need = static_cast<std::uint64_t>(channels) * width * height;
+            if (need > remaining) return nullptr;
+        } else {
+            std::uint64_t need = 0;
+            for (unsigned n : rowCounts) need += n;
+            if (need > remaining) return nullptr;
+        }
+    }
     const unsigned wanted = std::min<unsigned>(channels, colorChannels + 1);
     std::vector<std::vector<std::uint8_t>> planes(wanted);
     for (unsigned c = 0; c < wanted; ++c) planes[c].resize(static_cast<std::size_t>(width) * height);
