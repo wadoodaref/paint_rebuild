@@ -773,6 +773,30 @@ static void TestPaintProject() {
         std::vector<std::uint8_t> truncated = bytes;
         truncated.resize(bytes.size() / 2);
         CHECK(DecodePaintProject(truncated) == nullptr);
+        // Robustness sweep (2026-12-17): every truncation length and a
+        // single-byte corruption at every offset must be handled without a
+        // crash; a result is either rejected whole or a sane 4x4 stack.
+        {
+            int rejected = 0;
+            for (std::size_t n = 0; n < bytes.size(); ++n) {
+                std::vector<std::uint8_t> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(n));
+                if (DecodePaintProject(cut) == nullptr) ++rejected;
+            }
+            CHECK(rejected == static_cast<int>(bytes.size()));
+            int sane = 0;
+            for (std::size_t i = 0; i < bytes.size(); ++i) {
+                std::vector<std::uint8_t> mutated = bytes;
+                mutated[i] ^= 0xFF;
+                auto decoded = DecodePaintProject(mutated);
+                // A flip inside the canvas-size field legitimately yields a
+                // different canvas; sane means bounded and non-empty.
+                if (!decoded || (decoded->size().w > 0 && decoded->size().h > 0 &&
+                                  decoded->size().w <= 65536 && decoded->size().h <= 65536 &&
+                                  !decoded->Layers().empty() && decoded->Layers().size() <= 1024))
+                    ++sane;
+            }
+            CHECK(sane == static_cast<int>(bytes.size()));
+        }
         CHECK(DecodePaintProject(BuildPaintFile(4, 4, layers, offsets, true, true, true)) == nullptr);
         CHECK(DecodePaintProject(BuildPaintFile(4, 4, layers, offsets, true, true, false, "xxxx")) == nullptr);
         std::vector<PaintLayerSpec> threeChannel = layers;
