@@ -157,7 +157,16 @@ inline void ApplyControlTheme(HWND control) {
         HMODULE ux = LoadLibraryW(L"uxtheme.dll");
         return ux ? reinterpret_cast<SetWindowThemeFn>(GetProcAddress(ux, "SetWindowTheme")) : nullptr;
     }();
-    if (fn) fn(control, L"DarkMode_Explorer", nullptr);
+    if (!fn) return;
+    // Combo boxes use the CFD dark theme; buttons, trackbars and scroll bars use Explorer.
+    wchar_t cls[32] = {};
+    GetClassNameW(control, cls, 32);
+    const bool combo = _wcsicmp(cls, L"ComboBox") == 0;
+    // Themed radio buttons draw their own (black) label; the classic style honours the dialog's text colour.
+    const LONG_PTR style = GetWindowLongPtrW(control, GWL_STYLE);
+    const bool radio = _wcsicmp(cls, L"Button") == 0 && ((style & BS_TYPEMASK) == BS_RADIOBUTTON || (style & BS_TYPEMASK) == BS_AUTORADIOBUTTON);
+    if (radio) { fn(control, L"", L""); return; }
+    fn(control, combo ? L"DarkMode_CFD" : L"DarkMode_Explorer", nullptr);
 }
 
 // Dark caption bar and text on a dialog window (same DWM attributes the main

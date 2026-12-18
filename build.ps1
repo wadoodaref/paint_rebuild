@@ -81,7 +81,7 @@ try {
         $src = ($testSrc + $coreSrc + $toolSrc) -join ' '
         Build-Step 'selftest' 'pr_selftest.exe' "call `"$vcvars`" >nul && cl $common $src /Fe:pr_selftest.exe /link /SUBSYSTEM:CONSOLE"
         $appAll = ($appSrc + $coreSrc + $toolSrc) -join ' '
-        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib mfplat.lib mfreadwrite.lib mfuuid.lib mf.lib"
+        Build-Step 'app' 'paintrebuild.exe' "call `"$vcvars`" >nul && cl $common $appAll /Fe:paintrebuild.exe /link /MANIFEST:EMBED /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comctl32.lib comdlg32.lib shell32.lib ole32.lib advapi32.lib windowscodecs.lib msimg32.lib uuid.lib gdiplus.lib windowsapp.lib mfplat.lib mfreadwrite.lib mfuuid.lib mf.lib"
         Build-Step 'app' 'launcher.exe' "call `"$vcvars`" >nul && cl $common ..\tools\launcher.cpp /Fe:launcher.exe /link /SUBSYSTEM:WINDOWS user32.lib"
         # Sample plugin (plugins\pr_plugin.h) so the plugin host has something to load.
         New-Item -ItemType Directory -Force -Path (Join-Path $build 'plugins') | Out-Null
