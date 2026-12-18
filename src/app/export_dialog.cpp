@@ -100,6 +100,7 @@ HWND Make(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int
                              reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
     static HFONT font = CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    pr::ui_theme::ApplyControlTheme(c);
     return c;
 }
 
@@ -195,6 +196,7 @@ bool ShowExportDialog(HWND owner, const pr::Image& flat, pr::ExportOptions& opti
                                 o.top + std::max(0, static_cast<int>((o.bottom - o.top - h) / 2)), w, h, owner, nullptr,
                                 GetModuleHandleW(nullptr), nullptr);
     if (!hwnd) return false;
+    pr::ui_theme::ApplyDialogChrome(hwnd);
     EnableWindow(owner, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     MSG msg;

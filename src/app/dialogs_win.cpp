@@ -81,6 +81,7 @@ HWND AddControl(HWND parent, const wchar_t* classname, const wchar_t* text,
                                    parent, reinterpret_cast<HMENU>(static_cast<intptr_t>(id)),
                                    nullptr, nullptr);
     if (control && font) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    pr::ui_theme::ApplyControlTheme(control);
     return control;
 }
 
@@ -357,6 +358,7 @@ bool RunModal(HWND owner, DialogKind kind, const wchar_t* title, int width, int 
                                         GetModuleHandle(nullptr), nullptr);
     }
     if (!g_dialog.hwnd) return false;
+    pr::ui_theme::ApplyDialogChrome(g_dialog.hwnd);
 
     EnableWindow(owner, FALSE);
     ShowWindow(g_dialog.hwnd, SW_SHOW);

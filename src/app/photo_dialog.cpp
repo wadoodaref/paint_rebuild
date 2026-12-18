@@ -46,6 +46,7 @@ HWND Add(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int 
     HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent,
                              reinterpret_cast<HMENU>(static_cast<intptr_t>(id)), nullptr, nullptr);
     if (c) SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    pr::ui_theme::ApplyControlTheme(c);
     return c;
 }
 
@@ -199,6 +200,7 @@ bool ShowPhotoDialog(HWND owner, const wchar_t* title, const std::vector<PhotoSl
                                 std::max<int>(o.top, o.bottom - h - 48), w, h, owner, nullptr,
                                 GetModuleHandle(nullptr), nullptr);
     if (!hwnd) return false;
+    pr::ui_theme::ApplyDialogChrome(hwnd);
     EnableWindow(owner, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);

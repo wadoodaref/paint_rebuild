@@ -6,6 +6,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef _MSC_VER
+// Common Controls v6 so buttons, combo boxes and trackbars use visual styles (and the dark theme).
+#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#endif
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>

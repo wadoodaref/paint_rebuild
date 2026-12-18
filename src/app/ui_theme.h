@@ -147,6 +147,36 @@ inline const ThemeTokens& ActiveTokens() {
 inline void SetTheme(Theme theme) { g_activeTheme = theme; }
 inline Theme CurrentTheme() { return g_activeTheme; }
 
+// Gives a dialog control the dark Win32 visual style (DarkMode_Explorer) so
+// combo boxes, buttons and trackbars stop painting light faces in dark theme.
+// uxtheme is loaded at run time (no extra link library); light theme is untouched.
+inline void ApplyControlTheme(HWND control) {
+    if (!control || g_activeTheme != Theme::Dark) return;
+    using SetWindowThemeFn = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+    static SetWindowThemeFn fn = [] {
+        HMODULE ux = LoadLibraryW(L"uxtheme.dll");
+        return ux ? reinterpret_cast<SetWindowThemeFn>(GetProcAddress(ux, "SetWindowTheme")) : nullptr;
+    }();
+    if (fn) fn(control, L"DarkMode_Explorer", nullptr);
+}
+
+// Dark caption bar and text on a dialog window (same DWM attributes the main
+// window sets), so modal dialogs do not show a light title bar in dark theme.
+inline void ApplyDialogChrome(HWND hwnd) {
+    if (!hwnd) return;
+    using DwmSetFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+    static DwmSetFn fn = [] {
+        HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+        return dwm ? reinterpret_cast<DwmSetFn>(GetProcAddress(dwm, "DwmSetWindowAttribute")) : nullptr;
+    }();
+    if (!fn) return;
+    const COLORREF cap = ActiveTokens().kSurface;
+    const COLORREF txt = ActiveTokens().kTextPrimary;
+    const BOOL dark = g_activeTheme == Theme::Dark ? TRUE : FALSE;
+    fn(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof(dark));
+    fn(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof(cap));
+    fn(hwnd, 36 /*DWMWA_TEXT_COLOR*/, &txt, sizeof(txt));
+}
 // Shared brush for dialog backgrounds (WM_ERASEBKGND / WM_CTLCOLOR*), so
 // modal dialogs paint with the active theme instead of COLOR_BTNFACE.
 // Recreated when the theme colour changes; dialogs are modal, so no theme

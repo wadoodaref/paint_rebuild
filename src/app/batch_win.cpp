@@ -62,6 +62,7 @@ HWND Add(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int 
     HWND c = CreateWindowExW(exStyle, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent,
                              reinterpret_cast<HMENU>(static_cast<intptr_t>(id)), nullptr, nullptr);
     if (c) SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    pr::ui_theme::ApplyControlTheme(c);
     return c;
 }
 void Label(HWND p, const wchar_t* t, int x, int y, int w) { Add(p, L"Static", t, 0, 0, x, y + 3, w, 18); }
@@ -391,6 +392,7 @@ void ShowBatchDialog(HWND owner, const std::wstring& startWith, int stepCount,
                                 WS_POPUP | WS_CAPTION | WS_SYSMENU, o.left + (o.right - o.left - w) / 2,
                                 o.top + (o.bottom - o.top - h) / 2, w, h, owner, nullptr, GetModuleHandle(nullptr), nullptr);
     if (!hwnd) { g_open = false; return; }
+    pr::ui_theme::ApplyDialogChrome(hwnd);
     EnableWindow(owner, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     SetForegroundWindow(hwnd);
