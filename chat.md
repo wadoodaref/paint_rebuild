@@ -3089,7 +3089,7 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: MSVC 0 warnings; pr_selftest 1206 / 0 FAIL; dark screenshots of the main window, Curves and Levels dialogs; the app replay test and the `.paint` open/save-redirect check above. mode.txt and the recordings folder were restored afterwards.
 - Not verified: the remaining real-mouse items (Zoom dropdown click, scroll arrows at a tiny window, Crop recording, guides after save/reopen); the `.paint` opacity sample.
 
-## Session 263 - 2026-12-18 - Curves dialog follows the dark theme; History says "Curves"
+## Session 264 - 2026-12-18 - Curves dialog follows the dark theme; History says "Curves"
 - Looked at in the real app (dark theme, Advanced mode, synthetic photo): the Curves dialog caption, labels and radio buttons were already themed, but the graph area was a hard white box and the default curve was near-black. Fixed in `src/app/curves_dialog.cpp`: graph background is `kSurfaceTop`, histogram uses `kBtnActive`, the "All colours" curve uses `kTextPrimary`. Re-checked on screen: dark graph, light diagonal and curve, histogram visible. Light theme unchanged in look.
 - Fixed: applying Curves was recorded in History as "Invert colors"; it now reads "Curves" (`g_nextOpLabel`, same mechanism as Session 232).
 - Limits: the Quick fix combo box and the OK/Cancel/Reset buttons stay system-styled (white combo) in dark theme. The Photo/Levels dialog in dark theme and the View > Zoom dropdown were not looked at this session.
