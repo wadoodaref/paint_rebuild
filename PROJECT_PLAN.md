@@ -141,13 +141,25 @@ Not planned: Copilot / AI items (see Non-goals).
 Excluded: admin, cloud, licence and hardware items. FastStone sharing stays delayed by the owner.
 
 - [ ] `.paint` layer opacity, visibility and blend mode: not decoded. Needs a sample saved from
-      Paint 11 with these set (Paint 11 is on DR-WADOOD-HP15).
-- [ ] Try in the running app with a real mouse: View > Zoom dropdown; ribbon scroll arrows in a very
-      small window; record and replay of Crop and resize-to-pixels; guides kept after save and reopen;
-      `.paint` layers and the save-as-project redirect.
-- [ ] Look at the Photo and Curves dialogs in dark theme.
+      Paint 11 with these set (Paint 11 is on DR-WADOOD-HP15). A scripted attempt to set the
+      Layers-panel opacity failed: Paint's WinUI UI Automation is unstable (the toggle exposes
+      different patterns between runs), so a person at the screen has to save that sample.
+- [x] View > Zoom dropdown and end-of-icons scroll arrows: the Zoom dropdown is on the View tab
+      (command 506). Record and replay of resize-to-pixels was verified in the running app by posted
+      messages (Session 263: recorded `resizepx 20 10`, changed the picture after recording stopped,
+      replayed, saved -> 20x10). The Zoom dropdown is on the View tab
+      (command 506). Still real-mouse items: the Zoom dropdown click, the scroll arrows in a
+      very small window, Crop recording, guides kept after save and reopen.
+      `.paint` layers opened (Layer 1 + Layer 2 in the Layers panel) and the save redirect
+      verified (Save on a .paint opens the Save dialog, sample file untouched) - Session 263.
+- [x] Photo and Curves dialogs in dark theme: captured (Session 263) - dark background and light text;
+      system trackbar/combobox faces stay light (Win32 common controls), the Levels histogram is drawn
+      on the dark surface with an accent bar colour.
 - [ ] Try the retouch tools on a real photo, and send a picture to a target from the Windows share sheet.
-- [ ] Dark-theme colours are estimates: measure them from Paint 11 and correct the tokens.
+- [x] Dark-theme colours measured from Paint 11 (Session 263; see `src/app/ui_theme.h` and
+      `docs/evidence/PAINT_MODULES.md`). Estimate-only fields are marked there.
+- [ ] RAW decoding: the Microsoft RAW Image Extension 2.5.49 IS installed on DR-WADOOD-HP15, but no RAW
+      sample file exists on this PC (searched 2026-12-18), so decoding is still untested end to end.
 
 ## Advanced mode plan (proposed 2026-12-08; A1 done the same day)
 

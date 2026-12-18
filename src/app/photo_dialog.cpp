@@ -54,13 +54,17 @@ int Top() { return g_state.histogram ? kHistogramHeight + 24 : 16; }
 void DrawHistogram(HDC dc) {
     if (!g_state.histogram) return;
     const RECT box{16, 12, kWidth - 16, 12 + kHistogramHeight};
-    FillRect(dc, &box, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    const auto& tokens = pr::ui_theme::ActiveTokens();
+    const bool dark = pr::ui_theme::CurrentTheme() == pr::ui_theme::Theme::Dark;
+    HBRUSH bg = CreateSolidBrush(dark ? tokens.kSurfaceTop : RGB(255, 255, 255));
+    FillRect(dc, &box, bg);
+    DeleteObject(bg);
     // square-root height so a big flat background does not hide everything else
     double peak = 1;
     for (int v : *g_state.histogram) peak = std::max(peak, std::sqrt(static_cast<double>(v)));
     const int width = box.right - box.left;
     HGDIOBJ old = SelectObject(dc, GetStockObject(DC_PEN));
-    SetDCPenColor(dc, RGB(80, 80, 80));
+    SetDCPenColor(dc, dark ? tokens.kBtnCheckedBorder : RGB(80, 80, 80));
     for (int x = 0; x < width; ++x) {
         const int h = static_cast<int>(std::sqrt(static_cast<double>((*g_state.histogram)[x * 256 / width])) /
                                        peak * (kHistogramHeight - 4));

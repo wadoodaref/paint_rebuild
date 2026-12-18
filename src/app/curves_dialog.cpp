@@ -39,7 +39,7 @@ COLORREF ChannelColor(int c) {
         case 1: return RGB(210, 40, 40);
         case 2: return RGB(40, 150, 40);
         case 3: return RGB(40, 80, 220);
-        default: return RGB(30, 30, 30);
+        default: return pr::ui_theme::ActiveTokens().kTextPrimary;
     }
 }
 
@@ -85,7 +85,11 @@ void SetReadout(HWND hwnd, int i) {
 
 void Draw(HDC dc) {
     const RECT g = GraphRect();
-    FillRect(dc, &g, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    {   // graph background follows the theme (was always white)
+        HBRUSH bg = CreateSolidBrush(pr::ui_theme::ActiveTokens().kSurfaceTop);
+        FillRect(dc, &g, bg);
+        DeleteObject(bg);
+    }
     HGDIOBJ oldPen = SelectObject(dc, GetStockObject(DC_PEN));
     SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kDivider);
     for (int k = 1; k < 4; ++k) {
@@ -98,7 +102,7 @@ void Draw(HDC dc) {
     if (g_state.histogram) {
         double peak = 1;
         for (int v : *g_state.histogram) peak = std::max(peak, std::sqrt(static_cast<double>(v)));
-        SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kCardBorder);
+        SetDCPenColor(dc, pr::ui_theme::ActiveTokens().kBtnActive);
         for (int x = 0; x < kGraph; ++x) {
             const int h = static_cast<int>(std::sqrt(static_cast<double>((*g_state.histogram)[x])) / peak * (kGraph - 8));
             MoveToEx(dc, g.left + x, g.bottom - 1, nullptr);

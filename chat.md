@@ -3074,3 +3074,17 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
   - Removed an unused variable in `LoadProject` (MinGW warning).
 - Verification: MinGW build + Wine run **1206 checks, 0 FAIL**.
 - Remaining (unchanged, PC/sample-bound): .paint per-layer opacity/visibility/blend sample from Paint 11; real-mouse checks; Photo/Curves dialogs visually in dark theme; retouch on a real photo + share-sheet target; dark-theme colour measurement from Paint 11; MSVC build.
+
+## Session 263 - 2026-12-18 - Paint 11 dark theme measured; dark dialogs verified; step replay checked in the app
+- Request: "read .md files, proceed to finish, use deep rea when needed".
+- Pulled Sessions 260-262 (VM robustness sweeps). Baseline MSVC build and self-test on this PC: **1206 checks, 0 FAIL** - the VM record is now re-verified with MSVC, so that pending item is closed.
+- Took over the uncommitted Curves theming change found in the working tree (graph background, histogram and line colours from the theme), finished and verified it in dark theme.
+- Dark theme measured from the installed Paint 11 (method and values in docs/evidence/PAINT_MODULES.md; tokens in src/app/ui_theme.h): command surface #272727, app/title/workspace/status #202020, divider #3A3A3A, group text #CECECE, slider track #9A9A9A, accent #4CC2FF. A first capture with a warm cast on every surface was discarded. Hover/pressed states, ruler ticks, shadows and disabled text remain marked estimates.
+- Captured the Photo (Levels) and Curves dialogs in dark theme: dark chrome and light text; the Levels histogram now paints on the dark surface with the accent colour in dark mode (white/grey in light). System trackbar/combobox faces stay light (Win32 common-control limit).
+- Record and replay of resize-to-pixels verified in the running app by posted messages: recorded `resizepx 20 10`, changed the picture after recording stopped, replayed, saved -> the saved picture is 20x10. Note: Undo during recording removes the step from the recording by design (found while testing).
+- `.paint` workflow in the app: the 2-layer sample opens with Layer 1 + Layer 2 in the Layers panel, and pressing Save on a `.paint` document opens the Save dialog instead of overwriting it (the sample's timestamp is unchanged).
+- RAW: the Microsoft RAW Image Extension 2.5.49 is installed on this PC, but a bounded drive search found no RAW file, so decoding stays untested (needs a sample).
+- `.paint` opacity/visibility: a scripted attempt to set the Layers-panel opacity failed - Paint's WinUI UI Automation exposes different patterns between runs - so it still needs a sample saved by a person at the screen.
+- Files: src/app/ui_theme.h, src/app/curves_dialog.cpp (taken over), src/app/photo_dialog.cpp, docs/evidence/PAINT_MODULES.md, PROJECT_PLAN.md, HANDOFF_CONTINUATION_PROMPT.md.
+- Verification: MSVC 0 warnings; pr_selftest 1206 / 0 FAIL; dark screenshots of the main window, Curves and Levels dialogs; the app replay test and the `.paint` open/save-redirect check above. mode.txt and the recordings folder were restored afterwards.
+- Not verified: the remaining real-mouse items (Zoom dropdown click, scroll arrows at a tiny window, Crop recording, guides after save/reopen); the `.paint` opacity sample.
