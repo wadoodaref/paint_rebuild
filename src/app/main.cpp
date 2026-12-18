@@ -6223,6 +6223,7 @@ static void RunCurves() {
     g.image->AssignPixels(*original);
     if (ok && !curves.IsIdentity()) {
         const bool record = RecordThis();
+        g_nextOpLabel = L"Curves";
         WholeImageOperation(OperationKind::InvertColors,
                             SelectionAwareEffect([curves](Image& i) { pr::ApplyCurves(i, curves); }));
         if (record) {
