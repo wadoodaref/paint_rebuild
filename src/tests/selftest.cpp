@@ -1,4 +1,7 @@
 // Headless self-test harness. No UI, no Paint dependency, no external libs.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -730,6 +733,37 @@ std::vector<std::uint8_t> BuildPaintFile(int canvasW, int canvasH,
 }
 }  // namespace
 
+// Opt-in (PR_BIG_TEST=1): two 5000x4000 raw layers, the size class of a big camera photo project.
+static void TestPaintLarge() {
+    if (!std::getenv("PR_BIG_TEST")) return;
+    const int W = 5000, H = 4000;
+    auto t0 = std::chrono::steady_clock::now();
+    std::vector<PaintLayerSpec> layers(2);
+    for (int i = 0; i < 2; ++i) {
+        layers[i].w = W;
+        layers[i].h = H;
+        layers[i].mode = 2;   // raw, no compression: the loader's allocation and copy path
+        layers[i].bgra.resize(static_cast<std::size_t>(W) * H * 4);
+        for (std::size_t p = 0; p < layers[i].bgra.size(); p += 4) {
+            layers[i].bgra[p] = static_cast<std::uint8_t>(p >> 10);
+            layers[i].bgra[p + 1] = static_cast<std::uint8_t>(i * 100);
+            layers[i].bgra[p + 2] = 200;
+            layers[i].bgra[p + 3] = 255;
+        }
+    }
+    const auto bytes = BuildPaintFile(W, H, layers, {{0, 0}, {0, 0}}, true, true, false);
+    auto t1 = std::chrono::steady_clock::now();
+    auto stack = DecodePaintProject(bytes);
+    auto t2 = std::chrono::steady_clock::now();
+    CHECK(stack != nullptr && stack->Layers().size() == 2);
+    if (stack && stack->Layers().size() == 2) {
+        CHECK(stack->Layers()[0].Bitmap().width() == W && stack->Layers()[0].Bitmap().height() == H);
+        const Color c = stack->Layers()[1].Bitmap().GetPixel(Point{W - 1, H - 1});
+        CHECK(c.argb == MakeColor(200, 100, static_cast<std::uint8_t>(((static_cast<std::size_t>(H - 1) * W + (W - 1)) * 4) >> 10), 255).argb);
+    }
+    const auto ms = [](auto a, auto b) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count()); };
+    std::printf("      large .paint: %zu MB file, build %lld ms, decode %lld ms\n", bytes.size() >> 20, ms(t0, t1), ms(t1, t2));
+}
 static void TestPaintProject() {
     auto solidLayer = [](int w, int h, std::uint8_t B, std::uint8_t G, std::uint8_t R, std::uint8_t A, int mode) {
         PaintLayerSpec layer;
@@ -3633,6 +3667,7 @@ int main() {
     TestProjectMalformed();
     TestPaintImportDetect();
     TestPaintProject();
+    TestPaintLarge();
     TestShapes();
     TestFidelityTools();
     TestShapeBrushStyles();
