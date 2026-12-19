@@ -889,6 +889,83 @@ static void TestPaintProject() {
     }
 }
 
+
+static void TestPaintWriter() {
+    // Round trip: two full-canvas layers + background through the writer
+    // and back through the importer, pixel-exact.
+    LayerStack stack(Size{3, 2});
+    stack.GetBackground().color = MakeColor(9, 8, 7, 255);
+    stack.GetBackground().visible = true;
+    auto bottom = Image::Create(Size{3, 2}, MakeColor(30, 20, 10, 255));
+    bottom->SetPixel(Point{2, 1}, MakeColor(1, 2, 3, 128));
+    stack.InsertLayer(std::move(bottom), "Base");
+    auto top = Image::Create(Size{3, 2}, Color{0});
+    top->SetPixel(Point{0, 0}, MakeColor(200, 100, 50, 255));
+    stack.InsertLayer(std::move(top), "Top");
+    const auto bytes = EncodePaintProject(stack);
+    CHECK(!bytes.empty());
+    CHECK(LooksLikePaintProject(bytes));
+    auto back = DecodePaintProject(bytes);
+    CHECK(back != nullptr && back->Layers().size() == 2);
+    if (back && back->Layers().size() == 2) {
+        CHECK(back->size().w == 3 && back->size().h == 2);
+        CHECK(back->Layers()[0].Bitmap().GetPixel(Point{0, 0}).argb == MakeColor(30, 20, 10, 255).argb);
+        CHECK(back->Layers()[0].Bitmap().GetPixel(Point{2, 1}).argb == MakeColor(1, 2, 3, 128).argb);
+        CHECK(back->Layers()[1].Bitmap().GetPixel(Point{0, 0}).argb == MakeColor(200, 100, 50, 255).argb);
+        CHECK(back->Layers()[1].Bitmap().GetPixel(Point{1, 1}).argb == 0);
+        CHECK(back->GetBackground().visible &&
+              back->GetBackground().color.argb == MakeColor(9, 8, 7, 255).argb);
+        // Names are not stored (Paint writes empty item names).
+        CHECK(back->Layers()[0].Metadata().name == "Layer 1");
+    }
+    // A layer bigger than one stored deflate block (65535 bytes) round-trips.
+    {
+        LayerStack big(Size{200, 100});
+        auto img = Image::Create(Size{200, 100}, MakeColor(5, 6, 7, 255));
+        img->SetPixel(Point{199, 99}, MakeColor(250, 251, 252, 255));
+        big.InsertLayer(std::move(img), "Big");
+        auto decoded = DecodePaintProject(EncodePaintProject(big));
+        CHECK(decoded != nullptr && decoded->Layers().size() == 1);
+        if (decoded && !decoded->Layers().empty())
+            CHECK(decoded->Layers()[0].Bitmap().GetPixel(Point{199, 99}).argb ==
+                  MakeColor(250, 251, 252, 255).argb);
+    }
+    // File round trip through SavePaintProject / LoadPaintProject.
+    {
+        const std::filesystem::path path =
+            std::filesystem::temp_directory_path() / "pr_paint_writer_test.paint";
+        CHECK(SavePaintProject(stack, path));
+        auto loaded = LoadPaintProject(path);
+        CHECK(loaded != nullptr && loaded->Layers().size() == 2);
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+    // Stacks the format cannot represent without loss are refused whole.
+    {
+        LayerStack empty(Size{2, 2});
+        CHECK(EncodePaintProject(empty).empty());
+        LayerStack hidden(Size{2, 2});
+        hidden.InsertLayer(Image::Create(Size{2, 2}), "H");
+        hidden.Layers()[0].Metadata().visible = false;
+        CHECK(EncodePaintProject(hidden).empty());
+        LayerStack faded(Size{2, 2});
+        faded.InsertLayer(Image::Create(Size{2, 2}), "F");
+        faded.Layers()[0].Metadata().opacity = 50;
+        CHECK(EncodePaintProject(faded).empty());
+        LayerStack blended(Size{2, 2});
+        blended.InsertLayer(Image::Create(Size{2, 2}), "B");
+        blended.Layers()[0].Metadata().blend = 1;
+        CHECK(EncodePaintProject(blended).empty());
+        LayerStack guided(Size{2, 2});
+        guided.InsertLayer(Image::Create(Size{2, 2}), "G");
+        guided.GetGuides().vertical.push_back(1);
+        CHECK(EncodePaintProject(guided).empty());
+        LayerStack mismatched(Size{4, 4});
+        mismatched.InsertLayer(Image::Create(Size{2, 2}), "M");
+        CHECK(EncodePaintProject(mismatched).empty());
+    }
+}
+
 static void TestShapes() {
     const auto diamond = ShapePoints(ShapeKind::Diamond, Rect{0, 0, 10, 10});
     CHECK(diamond.size() == 4);
@@ -3216,18 +3293,213 @@ static void TestPsd() {
         CHECK(Alpha(grey->GetPixel(Point{1, 1})) == 255 && Alpha(grey->GetPixel(Point{2, 1})) == 0);
     }
 
-    // Rejections: not a PSD, truncated, 16-bit and PSB.
+    // Rejections: not a PSD, truncated.
     Bytes junk = {1, 2, 3, 4};
     CHECK(!LooksLikePsd(junk) && !DecodePsd(junk));
     Bytes cut = raw;
     cut.resize(30);
     CHECK(!DecodePsd(cut));
-    Bytes sixteen = raw;
-    sixteen[22] = 0; sixteen[23] = 16;   // depth 16
-    CHECK(!DecodePsd(sixteen));
-    Bytes psb = raw;
-    psb[5] = 2;                          // version 2
-    CHECK(!DecodePsd(psb));
+    CHECK(!DecodePsdLayers(raw));   // no layer section: caller uses the composite
+
+    auto headerV = [&](Bytes& b, unsigned version, unsigned channels, unsigned h, unsigned w,
+                       unsigned depth, unsigned mode, const Bytes& layerSection) {
+        b.insert(b.end(), {'8', 'B', 'P', 'S'});
+        u16(b, version);
+        for (int i = 0; i < 6; ++i) b.push_back(0);
+        u16(b, channels); u32(b, h); u32(b, w); u16(b, depth); u16(b, mode);
+        u32(b, 0); u32(b, 0);   // colour mode data, resources
+        if (version == 2) u32(b, 0);   // PSB layer/mask length is 8 bytes
+        u32(b, static_cast<unsigned>(layerSection.size()));
+        b.insert(b.end(), layerSection.begin(), layerSection.end());
+    };
+
+    // 16-bit RGB raw, 2x1: samples scale to 8-bit (0x8000 -> 128).
+    {
+        Bytes b;
+        headerV(b, 1, 3, 1, 2, 16, 3, {});
+        u16(b, 0);
+        const unsigned planes[3][2] = {{0xFFFF, 0x8000}, {0x0000, 0x4000}, {0x1234, 0xFF00}};
+        for (auto& plane : planes)
+            for (unsigned v : plane) u16(b, v);
+        auto img16 = DecodePsd(b);
+        CHECK(img16 && img16->width() == 2);
+        if (img16) {
+            CHECK(Red(img16->GetPixel(Point{0, 0})) == 255 && Green(img16->GetPixel(Point{0, 0})) == 0 &&
+                  Blue(img16->GetPixel(Point{0, 0})) == 0x12);
+            CHECK(Red(img16->GetPixel(Point{1, 0})) == 128 && Green(img16->GetPixel(Point{1, 0})) == 64 &&
+                  Blue(img16->GetPixel(Point{1, 0})) == 254);
+        }
+    }
+
+    // ZIP (2) and ZIP-with-prediction (3) composite, 4x2 RGB. Streams are
+    // real zlib output (Python zlib.compress) over the planes / row diffs.
+    {
+        const std::uint8_t zipStream[] = {120,218,227,18,145,211,48,178,113,11,96,100,98,102,97,101,
+                                          99,231,56,177,111,203,170,5,211,122,154,0,53,184,6,181};
+        const std::uint8_t predStream[] = {120,218,227,226,226,226,50,2,98,70,32,96,5,226,19,223,
+                                           190,125,91,0,196,0,42,4,7,177};
+        for (int compression = 2; compression <= 3; ++compression) {
+            Bytes b;
+            headerV(b, 1, 3, 2, 4, 8, 3, {});
+            u16(b, static_cast<unsigned>(compression));
+            const std::uint8_t* stream = compression == 2 ? zipStream : predStream;
+            const std::size_t streamSize = compression == 2 ? sizeof(zipStream) : sizeof(predStream);
+            b.insert(b.end(), stream, stream + streamSize);
+            auto imgZip = DecodePsd(b);
+            CHECK(imgZip && imgZip->width() == 4 && imgZip->height() == 2);
+            if (imgZip) {
+                CHECK(imgZip->GetPixel(Point{0, 0}).argb == MakeColor(10, 1, 200).argb);
+                CHECK(imgZip->GetPixel(Point{3, 1}).argb == MakeColor(80, 8, 130).argb);
+            }
+        }
+    }
+
+    // RLE composite with unequal row lengths: counts are channel-major
+    // (all rows of R, then G, then B), matching the planar data order.
+    {
+        Bytes b;
+        headerV(b, 1, 3, 2, 3, 8, 3, {});
+        u16(b, 1);
+        // R rows: literal 3 (4 bytes), run of 3 (2 bytes). G: run, literal. B: literal, literal.
+        const unsigned counts[6] = {4, 2, 2, 4, 4, 4};
+        for (unsigned n : counts) u16(b, n);
+        const std::uint8_t data[] = {2, 10, 20, 30, 254, 99,        // R
+                                     254, 7, 2, 1, 2, 3,             // G
+                                     2, 200, 201, 202, 2, 203, 204, 205};   // B
+        b.insert(b.end(), data, data + sizeof(data));
+        auto imgRle = DecodePsd(b);
+        CHECK(imgRle != nullptr);
+        if (imgRle) {
+            CHECK(imgRle->GetPixel(Point{0, 0}).argb == MakeColor(10, 7, 200).argb);
+            CHECK(imgRle->GetPixel(Point{2, 0}).argb == MakeColor(30, 7, 202).argb);
+            CHECK(imgRle->GetPixel(Point{1, 1}).argb == MakeColor(99, 2, 204).argb);
+        }
+    }
+
+    // PSB composite: raw and RLE (u32 row counts).
+    {
+        Bytes b;
+        headerV(b, 2, 3, 1, 2, 8, 3, {});
+        u16(b, 0);
+        const std::uint8_t planes[] = {255, 0, 10, 20, 1, 2};
+        b.insert(b.end(), planes, planes + sizeof(planes));
+        auto imgPsb = DecodePsd(b);
+        CHECK(imgPsb && imgPsb->GetPixel(Point{0, 0}).argb == MakeColor(255, 10, 1).argb);
+        Bytes r;
+        headerV(r, 2, 1, 2, 3, 8, 1, {});
+        u16(r, 1);
+        u32(r, 4); u32(r, 2);   // row counts are 4 bytes in PSB
+        const std::uint8_t rows[] = {2, 10, 20, 30, 254, 77};
+        r.insert(r.end(), rows, rows + sizeof(rows));
+        auto greyPsb = DecodePsd(r);
+        CHECK(greyPsb && Red(greyPsb->GetPixel(Point{2, 0})) == 30 &&
+              Red(greyPsb->GetPixel(Point{1, 1})) == 77);
+    }
+
+    // Layered PSD: 4x3 canvas, full-canvas base + offset 2x2 top layer
+    // (multiply, 50% opacity, hidden, Unicode name wins).
+    auto buildLayered = [&](unsigned version) {
+        Bytes layerInfo;
+        u16(layerInfo, static_cast<unsigned>(-2) & 0xFFFF);   // 2 layers, alpha is transparency
+        struct Chan { int id; Bytes data; };   // data includes compression code
+        auto record = [&](int top, int left, int bottom, int right,
+                          const std::vector<Chan>& chans, const char* blendKey,
+                          unsigned opacity, unsigned flags, const std::string& name,
+                          const std::string& unicodeName) {
+            u32(layerInfo, static_cast<unsigned>(top));
+            u32(layerInfo, static_cast<unsigned>(left));
+            u32(layerInfo, static_cast<unsigned>(bottom));
+            u32(layerInfo, static_cast<unsigned>(right));
+            u16(layerInfo, static_cast<unsigned>(chans.size()));
+            for (const Chan& c : chans) {
+                u16(layerInfo, static_cast<unsigned>(c.id) & 0xFFFF);
+                if (version == 2) u32(layerInfo, 0);   // PSB channel length is 8 bytes
+                u32(layerInfo, static_cast<unsigned>(c.data.size()));
+            }
+            layerInfo.insert(layerInfo.end(), {'8', 'B', 'I', 'M'});
+            for (int i = 0; i < 4; ++i) layerInfo.push_back(static_cast<std::uint8_t>(blendKey[i]));
+            layerInfo.push_back(static_cast<std::uint8_t>(opacity));
+            layerInfo.push_back(0);   // clipping
+            layerInfo.push_back(static_cast<std::uint8_t>(flags));
+            layerInfo.push_back(0);   // filler
+            Bytes extra;
+            u32(extra, 0);   // layer mask data
+            u32(extra, 0);   // blending ranges
+            extra.push_back(static_cast<std::uint8_t>(name.size()));
+            extra.insert(extra.end(), name.begin(), name.end());
+            const std::size_t namePad = (4 - (name.size() + 1) % 4) % 4;
+            for (std::size_t i = 0; i < namePad; ++i) extra.push_back(0);
+            if (!unicodeName.empty()) {
+                extra.insert(extra.end(), {'8', 'B', 'I', 'M', 'l', 'u', 'n', 'i'});
+                u32(extra, static_cast<unsigned>(4 + unicodeName.size() * 2));
+                u32(extra, static_cast<unsigned>(unicodeName.size()));
+                for (char ch : unicodeName) u16(extra, static_cast<unsigned>(ch));
+            }
+            u32(layerInfo, static_cast<unsigned>(extra.size()));
+            layerInfo.insert(layerInfo.end(), extra.begin(), extra.end());
+        };
+        auto rawChan = [&](int id, std::vector<std::uint8_t> plane) {
+            Bytes data;
+            u16(data, 0);   // raw
+            data.insert(data.end(), plane.begin(), plane.end());
+            return Chan{id, data};
+        };
+        // Base 4x3: R=30 G=20 B=10 A=255 everywhere.
+        std::vector<Chan> base = {rawChan(0, std::vector<std::uint8_t>(12, 30)),
+                                  rawChan(1, std::vector<std::uint8_t>(12, 20)),
+                                  rawChan(2, std::vector<std::uint8_t>(12, 10)),
+                                  rawChan(-1, std::vector<std::uint8_t>(12, 255))};
+        // Top 2x2 at (1,1): RLE red rows, raw green/blue/alpha.
+        Bytes redRle;
+        u16(redRle, 1);
+        if (version == 2) { u32(redRle, 2); u32(redRle, 3); }   // PSB row counts are u32
+        else { u16(redRle, 2); u16(redRle, 3); }
+        redRle.push_back(255); redRle.push_back(200);   // run of 2
+        redRle.push_back(1); redRle.push_back(201); redRle.push_back(202);
+        std::vector<Chan> top = {Chan{0, redRle}, rawChan(1, {100, 100, 100, 100}),
+                                 rawChan(2, {50, 50, 50, 50}), rawChan(-1, {255, 255, 128, 255})};
+        record(0, 0, 3, 4, base, "norm", 255, 0x08, "Base", "");
+        record(1, 1, 3, 3, top, "mul ", 128, 0x0A, "Top", "TopU");
+        for (const Chan& c : base) layerInfo.insert(layerInfo.end(), c.data.begin(), c.data.end());
+        for (const Chan& c : top) layerInfo.insert(layerInfo.end(), c.data.begin(), c.data.end());
+        Bytes section;
+        if (version == 2) u32(section, 0);
+        u32(section, static_cast<unsigned>(layerInfo.size()));
+        section.insert(section.end(), layerInfo.begin(), layerInfo.end());
+        Bytes b;
+        headerV(b, version, 3, 3, 4, 8, 3, section);
+        u16(b, 0);   // composite: raw planes
+        for (int i = 0; i < 36; ++i) b.push_back(9);
+        return b;
+    };
+    for (unsigned version : {1u, 2u}) {
+        const Bytes layered = buildLayered(version);
+        auto stack = DecodePsdLayers(layered);
+        CHECK(stack != nullptr && stack->Layers().size() == 2);
+        if (stack && stack->Layers().size() == 2) {
+            CHECK(stack->size().w == 4 && stack->size().h == 3);
+            CHECK(stack->Layers()[0].Metadata().name == "Base");
+            CHECK(stack->Layers()[0].Metadata().visible &&
+                  stack->Layers()[0].Metadata().opacity == 100 &&
+                  stack->Layers()[0].Metadata().blend == 0);
+            CHECK(stack->Layers()[0].Bitmap().GetPixel(Point{3, 2}).argb == MakeColor(30, 20, 10).argb);
+            CHECK(stack->Layers()[1].Metadata().name == "TopU");
+            CHECK(!stack->Layers()[1].Metadata().visible);
+            CHECK(stack->Layers()[1].Metadata().opacity == 50);
+            CHECK(stack->Layers()[1].Metadata().blend == 1);   // multiply
+            CHECK(stack->Layers()[1].Bitmap().GetPixel(Point{0, 0}).argb == 0);
+            CHECK(stack->Layers()[1].Bitmap().GetPixel(Point{1, 1}).argb == MakeColor(200, 100, 50).argb);
+            CHECK(stack->Layers()[1].Bitmap().GetPixel(Point{2, 2}).argb == MakeColor(202, 100, 50).argb);
+            CHECK(Alpha(stack->Layers()[1].Bitmap().GetPixel(Point{1, 2})) == 128);
+        }
+        // The composite still decodes from the same file.
+        auto composite = DecodePsd(layered);
+        CHECK(composite && composite->GetPixel(Point{0, 0}).argb == MakeColor(9, 9, 9).argb);
+        // Truncating inside the layer section rejects the stack whole.
+        Bytes truncated = layered;
+        truncated.resize(layered.size() - 40);
+        CHECK(!DecodePsdLayers(truncated));
+    }
 }
 
 static void TestUncurve() {
@@ -3547,6 +3819,14 @@ static void TestRobustnessSweeps() {
     CHECK(DetectFormat(L"scan.tif") == ImageFormat::Tiff);
     CHECK(DetectFormat(L"jpeg") == ImageFormat::Unknown);
     CHECK(DetectFormat(L"x.jpg") == ImageFormat::Jpeg);
+    CHECK(DetectFormat(L"a.psd") == ImageFormat::Psd);
+    CHECK(DetectFormat(L"a.PSB") == ImageFormat::Psb);
+    CHECK(DetectFormat(L"a.paint") == ImageFormat::Paint);
+    CHECK(DetectFormat(L"a.webp") == ImageFormat::WebP);
+    CHECK(DetectFormat(L"a.heic") == ImageFormat::Heif);
+    CHECK(DetectFormat(L"a.jfif") == ImageFormat::Jpeg);
+    CHECK(DetectFormat(L"a.dib") == ImageFormat::Bmp);
+    CHECK(DetectFormat(L"paint") == ImageFormat::Unknown);
 
     // PSD: every truncation rejected; every single-byte corruption rejected or bounded.
     {
@@ -3667,6 +3947,7 @@ int main() {
     TestProjectMalformed();
     TestPaintImportDetect();
     TestPaintProject();
+    TestPaintWriter();
     TestPaintLarge();
     TestShapes();
     TestFidelityTools();

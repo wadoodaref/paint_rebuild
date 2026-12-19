@@ -22,7 +22,14 @@ Size BatchSize(const Size& source, const BatchOptions& o) {
 
 ImageFormat BatchOutputFormat(ImageFormat source, const BatchOptions& o) {
     if (o.format != ImageFormat::Unknown) return o.format;
-    return source == ImageFormat::Unknown ? ImageFormat::Png : source;
+    // Formats we can read but not write as a flat picture convert to PNG.
+    switch (source) {
+        case ImageFormat::Bmp: case ImageFormat::Png: case ImageFormat::Jpeg:
+        case ImageFormat::Gif: case ImageFormat::Tiff:
+            return source;
+        default:
+            return ImageFormat::Png;
+    }
 }
 
 bool BatchIsCopyOnly(ImageFormat source, const Size& sourceSize, const BatchOptions& o) {

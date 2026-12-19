@@ -766,4 +766,280 @@ std::unique_ptr<LayerStack> LoadPaintProject(const std::filesystem::path& path) 
     return DecodePaintProject(bytes);
 }
 
+bool InflateRawDeflate(const std::uint8_t* src, std::size_t srcLen, std::size_t expected,
+                       std::vector<std::uint8_t>& out) {
+    return InflateRaw(src, srcLen, expected, out);
+}
+
+namespace {
+
+// ---- .paint writer ----------------------------------------------------------
+// Emits exactly the layout the importer (and the Session 258 samples) use:
+// ftyp(mif1), meta(hdlr, pitm, iinf, iloc in Paint's layout, iprp, iref,
+// idat with the iovl payload), mdat with one raw-deflate BGRA stream per
+// layer. Deflate uses stored blocks: larger than Paint's own output, but a
+// plain RFC 1951 stream any inflater reads.
+struct BoxWriter {
+    std::vector<std::uint8_t> b;
+    void U8(std::uint32_t v) { b.push_back(static_cast<std::uint8_t>(v)); }
+    void U16(std::uint32_t v) { U8(v >> 8); U8(v); }
+    void U32(std::uint32_t v) { U16(v >> 16); U16(v & 0xFFFF); }
+    void FourCC(const char* s) { for (int i = 0; i < 4; ++i) U8(static_cast<std::uint8_t>(s[i])); }
+    void Bytes(const std::uint8_t* p, std::size_t n) { b.insert(b.end(), p, p + n); }
+    void Zeros(std::size_t n) { b.insert(b.end(), n, 0); }
+    std::size_t BoxBegin(const char* type) {
+        const std::size_t at = b.size();
+        U32(0);
+        FourCC(type);
+        return at;
+    }
+    void BoxEnd(std::size_t at) {
+        const std::uint32_t size = static_cast<std::uint32_t>(b.size() - at);
+        b[at] = static_cast<std::uint8_t>(size >> 24);
+        b[at + 1] = static_cast<std::uint8_t>(size >> 16);
+        b[at + 2] = static_cast<std::uint8_t>(size >> 8);
+        b[at + 3] = static_cast<std::uint8_t>(size);
+    }
+};
+
+std::vector<std::uint8_t> DeflateStoredBlocks(const std::uint8_t* data, std::size_t size) {
+    std::vector<std::uint8_t> out;
+    out.reserve(size + size / 65535 * 5 + 5);
+    std::size_t at = 0;
+    do {
+        const std::size_t chunk = std::min<std::size_t>(size - at, 65535);
+        const bool finalBlock = at + chunk == size;
+        out.push_back(finalBlock ? 1 : 0);   // BFINAL, BTYPE=00, then padding to the byte
+        const auto len = static_cast<std::uint16_t>(chunk);
+        const auto nlen = static_cast<std::uint16_t>(~len);
+        out.push_back(static_cast<std::uint8_t>(len));
+        out.push_back(static_cast<std::uint8_t>(len >> 8));
+        out.push_back(static_cast<std::uint8_t>(nlen));
+        out.push_back(static_cast<std::uint8_t>(nlen >> 8));
+        out.insert(out.end(), data + at, data + at + chunk);
+        at += chunk;
+    } while (at < size);
+    return out;
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> EncodePaintProject(const LayerStack& stack) {
+    const int w = stack.size().w;
+    const int h = stack.size().h;
+    const std::size_t n = stack.Layers().size();
+    if (w <= 0 || h <= 0 || w > 65535 || h > 65535) return {};
+    if (static_cast<std::uint64_t>(w) * h > kMaxPixels) return {};
+    if (n == 0 || n > kMaxLayers) return {};
+    if (!stack.Groups().empty() || !stack.GetGuides().Empty()) return {};
+    for (const ImageLayer& layer : stack.Layers()) {
+        const LayerMetadata& m = layer.Metadata();
+        if (layer.Bitmap().width() != w || layer.Bitmap().height() != h) return {};
+        // No proven place in the format for any of these: refuse rather
+        // than write a file that silently loses them.
+        if (!m.visible || m.blend != 0 || m.opacity != 100 || layer.mask || m.style.Any() ||
+            m.adjust != 0 || m.group != 0 || !m.text.empty())
+            return {};
+    }
+
+    // One BGRA deflate stream per layer, bottom first.
+    std::vector<std::vector<std::uint8_t>> streams;
+    streams.reserve(n);
+    for (const ImageLayer& layer : stack.Layers()) {
+        std::vector<std::uint8_t> bgra(static_cast<std::size_t>(w) * h * 4);
+        const std::uint32_t* px = layer.Bitmap().Bitmap();
+        for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; ++i) {
+            bgra[i * 4] = static_cast<std::uint8_t>(px[i]);
+            bgra[i * 4 + 1] = static_cast<std::uint8_t>(px[i] >> 8);
+            bgra[i * 4 + 2] = static_cast<std::uint8_t>(px[i] >> 16);
+            bgra[i * 4 + 3] = static_cast<std::uint8_t>(px[i] >> 24);
+        }
+        streams.push_back(DeflateStoredBlocks(bgra.data(), bgra.size()));
+    }
+
+    const std::uint32_t iovlId = static_cast<std::uint32_t>(n) + 1;
+    // iovl payload: version, background colour, canvas size, (0,0) per layer.
+    BoxWriter iovl;
+    iovl.U16(0);
+    const Color bg = stack.GetBackground().color;
+    iovl.U8(Red(bg));
+    iovl.U8(Green(bg));
+    iovl.U8(Blue(bg));
+    iovl.U8(stack.GetBackground().visible ? Alpha(bg) : 0);
+    iovl.Zeros(4);
+    iovl.U16(static_cast<std::uint32_t>(w));
+    iovl.U16(static_cast<std::uint32_t>(h));
+    iovl.Zeros(4 * n);
+
+    // Properties in emission order (1-based ipma indices).
+    struct PropBody { const char* type; std::vector<std::uint8_t> body; };
+    std::vector<PropBody> props;
+    {
+        BoxWriter p; p.U32(0); p.FourCC("defl"); p.U8(0);
+        props.push_back({"cmpC", p.b});
+    }
+    const int cmpCIndex = 1;
+    std::vector<int> ispeIndex(n), pixiIndex(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        BoxWriter p; p.U32(0); p.U32(static_cast<std::uint32_t>(w)); p.U32(static_cast<std::uint32_t>(h));
+        props.push_back({"ispe", p.b});
+        ispeIndex[i] = static_cast<int>(props.size());
+        BoxWriter q; q.U32(0); q.U8(4); q.U8(8); q.U8(8); q.U8(8); q.U8(8);
+        props.push_back({"pixi", q.b});
+        pixiIndex[i] = static_cast<int>(props.size());
+    }
+    int colrIndex = 0, cmpdIndex = 0, uncCIndex = 0;
+    {
+        BoxWriter p; p.FourCC("nclx"); p.U16(1); p.U16(13); p.U16(0); p.U8(0x80);
+        props.push_back({"colr", p.b});
+        colrIndex = static_cast<int>(props.size());
+        BoxWriter d; d.U16(0); d.U16(4); d.U16(4); d.U16(5); d.U16(6); d.U16(7);   // B,G,R,A
+        props.push_back({"cmpd", d.b});
+        cmpdIndex = static_cast<int>(props.size());
+        BoxWriter u; u.U32(0); u.FourCC("gene"); u.Zeros(16);
+        props.push_back({"uncC", u.b});
+        uncCIndex = static_cast<int>(props.size());
+    }
+    // ipma association indices fit a byte (7 bits + essential flag) only
+    // while the property count stays small; beyond that use the wide form.
+    const bool wideIpma = props.size() > 127;
+
+    BoxWriter meta;
+    meta.U32(0);   // meta FullBox version/flags
+    {
+        const std::size_t at = meta.BoxBegin("hdlr");
+        meta.U32(0); meta.U32(0); meta.FourCC("pict"); meta.Zeros(12); meta.U8(0);
+        meta.BoxEnd(at);
+    }
+    {
+        const std::size_t at = meta.BoxBegin("pitm");
+        meta.U32(0);
+        meta.U16(iovlId);
+        meta.BoxEnd(at);
+    }
+    {
+        const std::size_t at = meta.BoxBegin("iinf");
+        meta.U32(0);
+        meta.U16(static_cast<std::uint32_t>(n) + 1);
+        for (std::uint32_t i = 1; i <= n + 1; ++i) {
+            const std::size_t iat = meta.BoxBegin("infe");
+            meta.U32(0x02000000);
+            meta.U16(i);
+            meta.U16(0);
+            meta.FourCC(i == iovlId ? "iovl" : "unci");
+            meta.U8(0);   // empty item name, like Paint
+            meta.BoxEnd(iat);
+        }
+        meta.BoxEnd(at);
+    }
+    std::vector<std::size_t> ilocPatch;
+    {
+        const std::size_t at = meta.BoxBegin("iloc");
+        meta.U32(0x01000000);   // version 1
+        meta.U8(0x44);          // offset_size = length_size = 4
+        meta.U8(0);             // base_offset_size = index_size = 0
+        meta.U16(static_cast<std::uint32_t>(n) + 1);
+        for (std::uint32_t i = 1; i <= n + 1; ++i) {
+            const bool isIovl = i == iovlId;
+            meta.U16(i);
+            meta.U16(isIovl ? 1 : 0);   // data_reference_index (1 = idat)
+            meta.U16(0);                // Paint's extra u16
+            meta.U16(1);                // extent_count
+            ilocPatch.push_back(meta.b.size());
+            meta.U32(0);                // offset, patched for mdat items below
+            meta.U32(static_cast<std::uint32_t>(isIovl ? iovl.b.size()
+                                                       : streams[i - 1].size()));
+        }
+        meta.BoxEnd(at);
+    }
+    {
+        const std::size_t at = meta.BoxBegin("iprp");
+        const std::size_t cat = meta.BoxBegin("ipco");
+        for (const PropBody& prop : props) {
+            const std::size_t pat = meta.BoxBegin(prop.type);
+            meta.Bytes(prop.body.data(), prop.body.size());
+            meta.BoxEnd(pat);
+        }
+        meta.BoxEnd(cat);
+        const std::size_t iat = meta.BoxBegin("ipma");
+        meta.U32(wideIpma ? 1 : 0);   // flags bit 0: 15-bit association indices
+        meta.U32(static_cast<std::uint32_t>(n));
+        for (std::size_t i = 0; i < n; ++i) {
+            meta.U16(static_cast<std::uint32_t>(i) + 1);
+            const int assocs[6] = {cmpCIndex | 0x8000, ispeIndex[i], colrIndex,
+                                   cmpdIndex | 0x8000, uncCIndex | 0x8000, pixiIndex[i]};
+            meta.U8(6);
+            for (int assoc : assocs) {
+                if (wideIpma) meta.U16(static_cast<std::uint32_t>(assoc));
+                else meta.U8(static_cast<std::uint32_t>(assoc & 0x80 ? (assoc & 0x7F) | 0x80
+                                                                      : assoc));
+            }
+        }
+        meta.BoxEnd(iat);
+        meta.BoxEnd(at);
+    }
+    {
+        const std::size_t rat = meta.BoxBegin("iref");
+        meta.U32(0);
+        const std::size_t dat = meta.BoxBegin("dimg");
+        meta.U16(iovlId);
+        meta.U16(static_cast<std::uint32_t>(n));
+        for (std::uint32_t i = 1; i <= n; ++i) meta.U16(i);
+        meta.BoxEnd(dat);
+        meta.BoxEnd(rat);
+        const std::size_t idat = meta.BoxBegin("idat");
+        meta.Bytes(iovl.b.data(), iovl.b.size());
+        meta.BoxEnd(idat);
+    }
+
+    BoxWriter ftyp;
+    {
+        const std::size_t at = ftyp.BoxBegin("ftyp");
+        ftyp.FourCC("mif1");
+        ftyp.U32(0);
+        ftyp.FourCC("mif1");
+        ftyp.FourCC("miaf");
+        ftyp.BoxEnd(at);
+    }
+    // Patch iloc offsets: absolute file offsets of the mdat payloads.
+    std::uint64_t running = ftyp.b.size() + 8 + meta.b.size() + 8;   // meta + mdat headers
+    for (std::size_t i = 0; i < n; ++i) {
+        if (running > 0xFFFFFFFFULL) return {};
+        const std::size_t patchAt = ilocPatch[i];
+        meta.b[patchAt] = static_cast<std::uint8_t>(running >> 24);
+        meta.b[patchAt + 1] = static_cast<std::uint8_t>(running >> 16);
+        meta.b[patchAt + 2] = static_cast<std::uint8_t>(running >> 8);
+        meta.b[patchAt + 3] = static_cast<std::uint8_t>(running);
+        running += streams[i].size();
+    }
+    if (running > 0xFFFFFFFFULL) return {};
+
+    std::vector<std::uint8_t> file = ftyp.b;
+    {
+        BoxWriter wrapped;
+        const std::size_t at = wrapped.BoxBegin("meta");
+        wrapped.Bytes(meta.b.data(), meta.b.size());
+        wrapped.BoxEnd(at);
+        file.insert(file.end(), wrapped.b.begin(), wrapped.b.end());
+    }
+    {
+        BoxWriter mdat;
+        const std::size_t at = mdat.BoxBegin("mdat");
+        for (const auto& stream : streams) mdat.Bytes(stream.data(), stream.size());
+        mdat.BoxEnd(at);
+        file.insert(file.end(), mdat.b.begin(), mdat.b.end());
+    }
+    return file;
+}
+
+bool SavePaintProject(const LayerStack& stack, const std::filesystem::path& path) {
+    const std::vector<std::uint8_t> bytes = EncodePaintProject(stack);
+    if (bytes.empty()) return false;
+    std::ofstream file(path, std::ios::binary);
+    if (!file) return false;
+    file.write(reinterpret_cast<const char*>(bytes.data()),
+               static_cast<std::streamsize>(bytes.size()));
+    return static_cast<bool>(file);
+}
+
 }  // namespace pr

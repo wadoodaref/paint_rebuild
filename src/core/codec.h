@@ -10,7 +10,9 @@
 
 namespace pr {
 
-enum class ImageFormat { Unknown, Bmp, Png, Jpeg, Gif, Tiff };
+// Psd/Psb/Paint are read by the core readers (psd.h, paint_import.h);
+// WebP/Heif are recognised so callers can route them to WIC by name.
+enum class ImageFormat { Unknown, Bmp, Png, Jpeg, Gif, Tiff, Psd, Psb, Paint, WebP, Heif };
 
 ImageFormat DetectFormat(const std::wstring& path);
 

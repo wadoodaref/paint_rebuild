@@ -58,6 +58,15 @@ ImageFormat DetectFormat(const std::wstring& path) {
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".gif") == 0) return ImageFormat::Gif;
     if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".tif") == 0) return ImageFormat::Tiff;
     if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".tiff") == 0) return ImageFormat::Tiff;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".psd") == 0) return ImageFormat::Psd;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".psb") == 0) return ImageFormat::Psb;
+    if (lower.size() >= 6 && lower.compare(lower.size() - 6, 6, L".paint") == 0) return ImageFormat::Paint;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".webp") == 0) return ImageFormat::WebP;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".heic") == 0) return ImageFormat::Heif;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".heif") == 0) return ImageFormat::Heif;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".avif") == 0) return ImageFormat::Heif;
+    if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, L".jfif") == 0) return ImageFormat::Jpeg;
+    if (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, L".dib") == 0) return ImageFormat::Bmp;
     return ImageFormat::Unknown;
 }
 
@@ -68,6 +77,11 @@ const wchar_t* FormatName(ImageFormat format) {
         case ImageFormat::Jpeg: return L"JPEG";
         case ImageFormat::Gif: return L"GIF";
         case ImageFormat::Tiff: return L"TIFF";
+        case ImageFormat::Psd: return L"PSD";
+        case ImageFormat::Psb: return L"PSB";
+        case ImageFormat::Paint: return L"Paint project";
+        case ImageFormat::WebP: return L"WebP";
+        case ImageFormat::Heif: return L"HEIF";
         default: return L"Unknown";
     }
 }

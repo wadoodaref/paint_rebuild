@@ -3881,6 +3881,7 @@ static void AddRecentFile(const std::wstring& path);
 bool OpenDocumentPath(const std::wstring& p);
 static bool IsProjectPath(const std::wstring& p);
 static bool IsPaintProjectPath(const std::wstring& p);
+static bool IsPsdPath(const std::wstring& p);
 static bool LoadLayersProject(const std::wstring& p);
 
 bool OpenAdjacentFile(int delta) {
@@ -3906,9 +3907,13 @@ bool OpenAdjacentFile(int delta) {
 }
 
 bool OpenDocumentPath(const std::wstring& p) {
-    if (IsProjectPath(p) || IsPaintProjectPath(p)) {
+    // A PSD/PSB with a usable layer section opens layered; one without
+    // (or whose layers we cannot read) falls through to the composite.
+    if (IsProjectPath(p) || IsPaintProjectPath(p) || IsPsdPath(p)) {
         FinishTextEditor(false);
-        if (!LoadLayersProject(p)) return false;
+        if (!LoadLayersProject(p)) {
+            if (!IsPsdPath(p)) return false;
+        } else {
         g.stock.Clear();
         g.filePath = p;
         g_layersDirty = false;
@@ -3922,6 +3927,7 @@ bool OpenDocumentPath(const std::wstring& p) {
         InvalidateRect(g.hwnd, nullptr, TRUE);
         AddRecentFile(p);
         return true;
+        }
     }
     std::unique_ptr<Image> loaded = TakePrefetched(p);
     if (!loaded) loaded = LoadImageFile(p);
@@ -5052,11 +5058,11 @@ void SelectFile(bool save, bool project = false) {
     ofn.hwndOwner = g.hwnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.paint;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (flattened)\0*.psd\0Camera RAW (needs the Windows RAW codec)\0*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf\0Paint project (layers)\0*.prproj\0Paint 11 project (layers)\0*.paint\0All files\0*.*\0\0";
+    ofn.lpstrFilter = L"Paint images\0*.bmp;*.png;*.jpg;*.jpeg;*.gif;*.tif;*.psd;*.psb;*.paint;*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf;*.prproj\0BMP\0*.bmp\0PNG\0*.png\0JPEG\0*.jpg\0Photoshop (layers)\0*.psd;*.psb\0Camera RAW (needs the Windows RAW codec)\0*.dng;*.cr2;*.cr3;*.nef;*.arw;*.orf;*.rw2;*.raf\0Paint project (layers)\0*.prproj\0Paint 11 project (layers)\0*.paint\0All files\0*.*\0\0";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST;
     ofn.lpstrDefExt = L"bmp";
     if (project) {   // preselect the layered project type
-        ofn.nFilterIndex = 5;
+        ofn.nFilterIndex = 7;   // Paint project (layers)
         ofn.lpstrDefExt = L"prproj";
     }
     const BOOL ok = save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
@@ -5179,9 +5185,13 @@ static bool IsPaintProjectPath(const std::wstring& p) {
     const size_t dot = p.rfind(L'.');
     return dot != std::wstring::npos && _wcsicmp(p.c_str() + dot, L".paint") == 0;
 }
-// Save every layer (not a flattened image) as a PaintRebuild project.
-static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live,
-                              const pr::Guides& guides) {
+static bool IsPsdPath(const std::wstring& p) {
+    const pr::ImageFormat format = pr::DetectFormat(p);
+    return format == pr::ImageFormat::Psd || format == pr::ImageFormat::Psb;
+}
+// The document as a layer stack, for the layered project writers.
+static pr::LayerStack BuildLayerStack(const pr::LayerDoc& layers, const pr::Image& live,
+                                      const pr::Guides& guides) {
     pr::LayerStack stack(live.size());
     stack.GetBackground().visible = false;
     for (int i = 0; i < layers.Count(); ++i) {
@@ -5198,10 +5208,16 @@ static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers,
     }
     stack.Groups() = layers.Groups();
     stack.GetGuides() = guides;
-    return pr::SaveProject(stack, std::filesystem::path(p));
+    return stack;
+}
+// Save every layer (not a flattened image) as a PaintRebuild project.
+static bool SaveLayersProject(const std::wstring& p, const pr::LayerDoc& layers, const pr::Image& live,
+                              const pr::Guides& guides) {
+    return pr::SaveProject(BuildLayerStack(layers, live, guides), std::filesystem::path(p));
 }
 static bool LoadLayersProject(const std::wstring& p) {
     auto stack = IsPaintProjectPath(p) ? pr::LoadPaintProject(std::filesystem::path(p))
+                 : IsPsdPath(p)        ? pr::LoadPsdLayers(std::filesystem::path(p))
                                        : pr::LoadProject(std::filesystem::path(p));
     if (!stack || stack->Layers().empty()) return false;
     std::vector<std::unique_ptr<pr::Image>> images;
@@ -5323,10 +5339,15 @@ static void OfferRecovery(HWND hwnd) {
 }
 
 static bool SaveDocumentTo(const std::wstring& p) {
-    // A .paint file is Paint 11's own format: never overwrite it (no writer
-    // for it here). Saving such a document goes through Save as project
-    // (.prproj) instead; see command 102.
-    if (IsPaintProjectPath(p)) return false;
+    // Plain Save on an opened .paint/.psd document redirects to Save as
+    // project (command 102), so this only sees a .paint path the user
+    // explicitly chose in Save As: write it with the .paint writer, which
+    // refuses stacks it cannot represent without loss (hidden/blended/
+    // faded layers and friends), rather than dropping those settings.
+    if (IsPaintProjectPath(p))
+        return pr::SavePaintProject(BuildLayerStack(g_layers, *g.image, g_guides),
+                                    std::filesystem::path(p));
+    if (IsPsdPath(p)) return false;   // no PSD writer; Save As picks another format
     if (IsProjectPath(p)) return SaveLayersProject(p, g_layers, *g.image, g_guides);
     if (g_layers.NeedsComposite()) {   // flattened export of the visible layers
         auto flat = g_layers.Composite(*g.image);
@@ -7236,9 +7257,9 @@ void DoCommand(WORD id) {
             break;
         case 102:
             if (g_selDrag.floatingPending && !g_selDrag.active) CommitFloatingSelection();
-            if (!g.filePath.empty() && IsPaintProjectPath(g.filePath)) {
-                // Saving writes our .prproj format, never Paint's .paint:
-                // ask where to put the project instead of overwriting it.
+            if (!g.filePath.empty() && (IsPaintProjectPath(g.filePath) || IsPsdPath(g.filePath))) {
+                // Plain Save never overwrites a .paint or .psd document:
+                // ask where to put the project instead.
                 SelectFile(true, true);
                 break;
             }

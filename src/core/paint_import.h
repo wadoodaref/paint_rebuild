@@ -22,6 +22,11 @@
 // Not decoded (no sample evidence for where they live): per-layer
 // opacity/visibility/blend and layer names (Paint writes empty item names),
 // so imported layers come in Normal / 100% / visible with generated names.
+// The writer below therefore refuses a stack carrying any of those (or a
+// mask/style/adjustment/group/text record, which likewise have no proven
+// place in the format) instead of silently dropping them; what it writes
+// is exactly the layout above, which our importer reads back pixel-exact.
+// Whether Paint 11 itself opens our files is not yet verified on Windows.
 // Unsupported variants (non-BGRA component order we cannot map, non-`defl`
 // compression, more/fewer than 4x8-bit components, YCbCr colour) are
 // rejected with nullptr instead of being mis-decoded, like the PSD reader.
@@ -58,5 +63,19 @@ std::unique_ptr<LayerStack> DecodePaintProject(const std::vector<std::uint8_t>& 
 
 // Reads the file and decodes it; nullptr when it cannot be opened as one.
 std::unique_ptr<LayerStack> LoadPaintProject(const std::filesystem::path& path);
+
+// Encodes a layer stack as a `.paint` project in the layout above (empty
+// vector when the stack cannot be represented without loss: no layers, a
+// layer that is not full-canvas, hidden / blended / non-100%-opacity
+// layers, masks, styles, adjustments, groups, text records, guides, or a
+// canvas over the importer's 100 Mpx / 65535-px / 1024-layer caps).
+// Layer names are not stored (Paint writes empty item names).
+std::vector<std::uint8_t> EncodePaintProject(const LayerStack& stack);
+bool SavePaintProject(const LayerStack& stack, const std::filesystem::path& path);
+
+// Inflates one raw deflate stream (no zlib wrapper) to exactly `expected`
+// bytes. Shared with the PSD reader's ZIP compression modes.
+bool InflateRawDeflate(const std::uint8_t* src, std::size_t srcLen, std::size_t expected,
+                       std::vector<std::uint8_t>& out);
 
 }  // namespace pr

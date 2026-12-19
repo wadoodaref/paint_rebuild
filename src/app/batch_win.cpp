@@ -10,6 +10,8 @@
 #include <cwchar>
 
 #include "text_render.h"
+#include "../core/paint_import.h"
+#include "../core/psd.h"
 
 namespace {
 
@@ -333,7 +335,12 @@ BatchReport RunBatchJob(const std::vector<std::wstring>& files, const std::wstri
         bool ok = false;
         const ImageFormat in = DetectFormat(src);
         const ImageFormat out = BatchOutputFormat(in, o);
-        std::unique_ptr<Image> img = in == ImageFormat::Bmp ? LoadBmp(src) : LoadImageWic(src);
+        std::unique_ptr<Image> img;
+        if (in == ImageFormat::Bmp) img = LoadBmp(src);
+        else if (in == ImageFormat::Psd || in == ImageFormat::Psb) img = LoadPsd(src);
+        else if (in == ImageFormat::Paint) {
+            if (auto stack = LoadPaintProject(std::filesystem::path(src))) img = stack->Flatten();
+        } else img = LoadImageWic(src);
         if (img && o.applySteps && prepare && !prepare(*img)) img.reset();   // steps that cannot run = failed file
         if (img) {
             const Size target = BatchSize(img->size(), o);

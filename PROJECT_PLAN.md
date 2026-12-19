@@ -140,6 +140,10 @@ Not planned: Copilot / AI items (see Non-goals).
 
 Excluded: admin, cloud, licence and hardware items. FastStone sharing stays delayed by the owner.
 
+- [x] PSD/PSB depth, compression and layers, and a `.paint` writer (Session 268): PSD and PSB,
+      8/16-bit, raw/RLE/ZIP/ZIP-with-prediction, layered open with name/opacity/visibility/blend;
+      `.paint` writing in the import layout, refusing stacks it cannot represent without loss.
+      Still to verify on Windows: a real Photoshop file, and Paint 11 opening our `.paint` output.
 - [ ] `.paint` layer opacity, visibility and blend mode: not decoded. Needs a sample saved from
       Paint 11 with these set (Paint 11 is on DR-WADOOD-HP15). A scripted attempt to set the
       Layers-panel opacity failed: Paint's WinUI UI Automation is unstable (the toggle exposes
@@ -196,7 +200,7 @@ Frame mask, Lens and Bump map: DONE 2026-12-09 (Image tab > Create; `src/core/fr
 
 Motion blur, Zoom blur, Add noise and Lighting: DONE 2026-12-10 (Effects dock / Effects menu, Advanced; `src/core/stylize.*`; registry-only, so no ribbon change).
 
-Later, only if wanted: (none left) RAW opening is offered in Open (decoding needs the system RAW codec); plugins are done (2026-12-10, ``plugins\pr_plugin.h``); history video export is done (2026-12-11). Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, `src/core/psd.*`, flattened picture, RGB/grey/CMYK, raw or RLE). `.paint` import: DONE 2026-12-13 (Session 258, `src/core/paint_import.*`, HEIF layered project — layers, order and offsets; per-layer opacity/visibility/blend not decoded, no sample evidence for where Paint stores them).
+Later, only if wanted: (none left) RAW opening is offered in Open (decoding needs the system RAW codec); plugins are done (2026-12-10, ``plugins\pr_plugin.h``); history video export is done (2026-12-11). Layer-setting redraw: measured 2026-12-10 (Session 245) at about 90 ms per opacity tick on a 12 MP styled layer; style masks are reused - closed. PSD import: DONE 2026-12-10 (Session 241, flattened picture), expanded Session 268 (`src/core/psd.*`, PSD+PSB, 8/16-bit, raw/RLE/ZIP/prediction, layered open). `.paint` import: DONE 2026-12-13 (Session 258, HEIF layered project); `.paint` writer added Session 268 (`src/core/paint_import.*`; per-layer opacity/visibility/blend still not decoded or written, no sample evidence for where Paint stores them).
 
 ### Sharing with FastStone (DELAYED by the owner 2026-12-10; not in the active plan)
 Kept here only as a note for when it is resumed:
