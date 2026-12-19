@@ -3158,3 +3158,7 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Looked at [V]: the Hue/Saturation result (hue +15, saturation +30: bluer, richer, as asked) and a Heal spot over open water (no visible patch).
 - Not checked: heal on a busy area, Clone/Red-eye with a mouse, the dialogs - human.
 - Credits in Movie Maker export as a still card (same drawtext as Title), so the new still preview matches the export; nothing scrolls in either.
+
+## 2026-12-20 - Final repack (Claude)
+- All of this session's changes are pushed; portable rebuilt at G:\PROJECTS\1output\paint_rebuild (full MSVC build OK). GITIGNORED_FILES_C4-CLINIC.md regenerated (gitignored).
+- Open for a human or a missing file: click-through of each app, Movie Maker live preview of the title card, playback of Dolby Vision output, a .wlmp saved by real Live Movie Maker, a .paint with hidden/half-transparent layers, hardware encoders/capture (copy-code only).
