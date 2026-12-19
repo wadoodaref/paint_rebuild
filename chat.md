@@ -3132,3 +3132,9 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Verification: build.ps1 (MSVC) 0 warnings, 0 errors; pr_selftest 1278 checks, 0 FAIL (the first Windows run of the PSD/PSB/.paint writer tree; before it was only Wine).
 - Nothing buildable is left in this repo: the remaining items need a person-made .paint sample (per-layer opacity/visibility/blend), a RAW sample file, a real Photoshop file, or the Windows share sheet target.
 - Not verified: running app after Session 268, real Photoshop file, Paint 11 opening our .paint output.
+
+## Session 270 - 2026-12-19 - Pulled, built and repacked on C4-CLINIC
+- Request: pull Avidemux, Paint and Movie Maker; finish closable gaps; build first, test later.
+- Result: repo already up to date (d39a710). MSVC build of the full tree: 0 warnings, `build OK`. Portable repacked to `G:\PROJECTS\1output\paint_rebuild` (zip 1252436 bytes, 617 icons; `PR_OUTPUT_ROOT` must be the `1output` folder itself).
+- Gaps: unchanged. What is open needs a person at the screen or evidence that is not here: `.paint` layer opacity/visibility/blend sample from Paint 11, retouch tools on a real photo, the Windows share sheet, a RAW sample, a real Photoshop file, Paint 11 opening our `.paint`. FastStone sharing stays delayed by the owner. Hardware/admin/cloud/licence items stay excluded.
+- Not run (deferred by owner): pr_selftest and GUI checks.
