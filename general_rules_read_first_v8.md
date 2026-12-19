@@ -58,7 +58,7 @@ After **each** meaningful change:
 5. **Regenerate this machine's `GITIGNORED_FILES_<MACHINE_ID>.md`** (see §9) — create it if it does not exist yet on this machine, overwrite it if it does. Every push is the trigger; do not defer this to "whenever it's needed" or skip it because the change felt small — a gitignored file changed by definition every time a build ran or a fetch wrote data, whether or not this push's own diff shows it.
 6. Create **one focused commit** — do not combine unrelated work.
 7. Push that commit to the remote (`git push origin main`) and confirm it succeeded.
-7. Do **not** leave completed changes undocumented or uncommitted.
+8. Do **not** leave completed changes undocumented or uncommitted.
 
 ## 3. Development workflow sequence
 
@@ -319,6 +319,11 @@ to a machine-specific drive path and never only inside a project folder.
 - Use a per-project subfolder under `1output` so bundles from different projects
   never collide. A build script may offer an environment override, but its
   documented default must be `<main projects folder>/1output/<project>/`.
+- **Rebuild the portable bundle after every completed stage** (each coherent
+  change / phase / session milestone), after that stage's verification and
+  before the stage is considered done — not only once at the end of a project.
+  A failed portable rebuild means the stage has not passed; the fresh bundle in
+  `<main projects folder>/1output/<project>/` is part of the stage evidence.
 - This rule is independent of drive letter, hostname and OS user. Do not
   hardcode `G:` in shipped code or documentation as the location.
 - `general_rules_read_first_v8.md` is the current version of this file; projects
