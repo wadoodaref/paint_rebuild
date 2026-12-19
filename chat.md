@@ -3138,3 +3138,6 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Result: repo already up to date (d39a710). MSVC build of the full tree: 0 warnings, `build OK`. Portable repacked to `G:\PROJECTS\1output\paint_rebuild` (zip 1252436 bytes, 617 icons; `PR_OUTPUT_ROOT` must be the `1output` folder itself).
 - Gaps: unchanged. What is open needs a person at the screen or evidence that is not here: `.paint` layer opacity/visibility/blend sample from Paint 11, retouch tools on a real photo, the Windows share sheet, a RAW sample, a real Photoshop file, Paint 11 opening our `.paint`. FastStone sharing stays delayed by the owner. Hardware/admin/cloud/licence items stay excluded.
 - Not run (deferred by owner): pr_selftest and GUI checks.
+
+## Session 271 - 2026-12-19 - Self-test run on C4-CLINIC
+- Request: "Run the tests". `build\pr_selftest.exe` (MSVC build of d39a710): 1278 checks, 0 FAIL. GUI checks and hardware items not run.
