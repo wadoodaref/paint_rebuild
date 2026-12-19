@@ -1,7 +1,7 @@
 # Builds and runs the WIC end-to-end lossless JPEG check.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$vc = @("$env:PR_VCVARS","${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat","$env:ProgramFiles\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$vc = @("$env:PR_VCVARS","${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat","$env:ProgramFiles\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",'H:\apps2\toolchain\msvc\setup_x64.bat') | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $vc) { throw 'MSVC not found' }
 $out = Join-Path $root 'build'
 $src = (@('src\tests\lossless_wic_check.cpp','src\app\codec_wic.cpp') + (Get-ChildItem (Join-Path $root 'src\core') -Filter *.cpp | ForEach-Object { 'src\core\' + $_.Name })) -join ' '

@@ -3150,3 +3150,11 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 - Test: new self-test block (raw and ZIP+prediction 32-bit, 2x1 RGB, built with zlib, expected 255/188/137/255). `pr_selftest`: 1284 checks, 0 FAIL; build 0 warnings.
 - Opened in the running app [V]: all five PSD samples now load with their file name in the title; the Canon `.CR2` opens through the Windows RAW codec (about 0.5 s; first start is slower while the codec warms up). Only the window title was checked, not how the picture looks.
 - Not checked: layer opacity/blend rendering against Photoshop, and the visual look of the RAW picture - human look.
+
+## Session 273 - 2026-12-19 - Real-photo check of the Advanced photo tools
+- Request: finish the remaining gaps except hardware.
+- New: `src/tests/photo_check.cpp` + `tools\verify_photo.ps1 <photo> <outdir>` (builds with the portable MSVC; also taught `verify_lossless.ps1` to find it): loads a real photo through WIC and runs Auto fix, Levels, Hue/Saturation, Curves (contrast), Sharpen, Reduce noise, Lens, Frame mask, Bump map, Border and Heal spot, saving each result as a JPEG.
+- Photo [V]: a 4000x3000 (12 MP) landscape from picsum.photos (Unsplash licence) in `G:\PROJECTS\Pic editors\_samples_downloaded\photos`. All 11 tools finished without a problem; times on 12 MP: Auto fix 0.11 s, Levels 0.04 s, Hue/Sat 0.49 s, Curves 0.06 s, Sharpen 0.46 s, Reduce noise 0.55 s, Lens 0.25 s, Frame mask 0.20 s, Bump map 0.53 s, Border 0.07 s, Heal spot 0.24 s.
+- Looked at [V]: the Hue/Saturation result (hue +15, saturation +30: bluer, richer, as asked) and a Heal spot over open water (no visible patch).
+- Not checked: heal on a busy area, Clone/Red-eye with a mouse, the dialogs - human.
+- Credits in Movie Maker export as a still card (same drawtext as Title), so the new still preview matches the export; nothing scrolls in either.
