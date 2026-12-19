@@ -1,6 +1,7 @@
 #include "psd.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -102,7 +103,7 @@ struct Header {
     unsigned channels = 0;
     unsigned height = 0;
     unsigned width = 0;
-    unsigned depth = 0;   // 8 or 16
+    unsigned depth = 0;   // 8, 16 or 32 (float)
     unsigned mode = 0;    // 1 grey, 3 RGB, 4 CMYK
     unsigned colorChannels = 0;
     // Byte ranges of the layer/mask section and the composite image data.
@@ -126,7 +127,7 @@ bool ParseHeader(const std::vector<std::uint8_t>& bytes, Header& h) {
         return false;
     if (h.width == 0 || h.height == 0 || h.channels < 1 || h.channels > 56) return false;
     if (static_cast<std::uint64_t>(h.width) * h.height > 120000000ULL) return false;
-    if (h.depth != 8 && h.depth != 16) return false;
+    if (h.depth != 8 && h.depth != 16 && h.depth != 32) return false;
     if (h.mode != 1 && h.mode != 3 && h.mode != 4) return false;   // grey, RGB, CMYK
     h.colorChannels = h.mode == 3 ? 3u : h.mode == 4 ? 4u : 1u;
     for (int section = 0; section < 3; ++section) {
@@ -149,6 +150,42 @@ bool ParseHeader(const std::vector<std::uint8_t>& bytes, Header& h) {
 // per-row byte counts (u16 in PSD, u32 in PSB). For the composite the
 // caller slices each plane's span out of the shared stream itself (see
 // DecodeComposite); layer channels arrive as their own spans.
+// Undoes the "ZIP with prediction" step for one row of `width` samples.
+void UndoPrediction(std::uint8_t* row, unsigned width, unsigned depth) {
+    if (depth == 8) {
+        for (unsigned x = 1; x < width; ++x) row[x] = static_cast<std::uint8_t>(row[x] + row[x - 1]);
+    } else if (depth == 16) {
+        for (unsigned x = 1; x < width; ++x) {
+            const unsigned prev = (row[2 * (x - 1)] << 8) | row[2 * (x - 1) + 1];
+            const unsigned diff = (row[2 * x] << 8) | row[2 * x + 1];
+            const unsigned v = (prev + diff) & 0xFFFF;
+            row[2 * x] = static_cast<std::uint8_t>(v >> 8);
+            row[2 * x + 1] = static_cast<std::uint8_t>(v);
+        }
+    } else {
+        // 32-bit float: the differences run over the bytes of the whole row, and the row holds
+        // all first bytes, then all second bytes, and so on; put the samples back together.
+        const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
+        for (std::size_t i = 1; i < rowBytes; ++i) row[i] = static_cast<std::uint8_t>(row[i] + row[i - 1]);
+        std::vector<std::uint8_t> tmp(rowBytes);
+        for (unsigned x = 0; x < width; ++x)
+            for (unsigned b = 0; b < 4; ++b) tmp[static_cast<std::size_t>(x) * 4 + b] = row[static_cast<std::size_t>(b) * width + x];
+        std::memcpy(row, tmp.data(), rowBytes);
+    }
+}
+
+// One big-endian float sample (0..1 = black..white, linear light) as an 8-bit display value.
+std::uint8_t FloatSampleTo8(const std::uint8_t* p) {
+    const std::uint32_t bits = (static_cast<std::uint32_t>(p[0]) << 24) | (static_cast<std::uint32_t>(p[1]) << 16) |
+                               (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
+    float f;
+    std::memcpy(&f, &bits, sizeof f);
+    if (!(f > 0.0f)) return 0;   // also catches NaN
+    if (f >= 1.0f) return 255;
+    const double v = f <= 0.0031308 ? 12.92 * f : 1.055 * std::pow(static_cast<double>(f), 1.0 / 2.4) - 0.055;
+    return static_cast<std::uint8_t>(std::lround(v * 255.0));
+}
+
 bool DecodePlane(const std::uint8_t* src, const std::uint8_t* end, unsigned compression,
                  bool psb, unsigned width, unsigned height, unsigned depth,
                  std::vector<std::uint8_t>& out) {
@@ -198,22 +235,9 @@ bool DecodePlane(const std::uint8_t* src, const std::uint8_t* end, unsigned comp
         if (!InflateRawDeflate(src + 2, static_cast<std::size_t>(end - src) - 2, planeBytes, raw))
             return false;
         if (compression == 3) {
-            // Prediction: each sample was stored as its difference from the
-            // previous sample in the row.
-            for (unsigned y = 0; y < height; ++y) {
-                std::uint8_t* row = raw.data() + static_cast<std::size_t>(y) * rowBytes;
-                if (depth == 8) {
-                    for (unsigned x = 1; x < width; ++x) row[x] = static_cast<std::uint8_t>(row[x] + row[x - 1]);
-                } else {
-                    for (unsigned x = 1; x < width; ++x) {
-                        const unsigned prev = (row[2 * (x - 1)] << 8) | row[2 * (x - 1) + 1];
-                        const unsigned diff = (row[2 * x] << 8) | row[2 * x + 1];
-                        const unsigned v = (prev + diff) & 0xFFFF;
-                        row[2 * x] = static_cast<std::uint8_t>(v >> 8);
-                        row[2 * x + 1] = static_cast<std::uint8_t>(v);
-                    }
-                }
-            }
+            // Prediction: each sample was stored as its difference from the previous one in the row.
+            for (unsigned y = 0; y < height; ++y)
+                UndoPrediction(raw.data() + static_cast<std::size_t>(y) * rowBytes, width, depth);
         }
     } else {
         return false;
@@ -221,6 +245,8 @@ bool DecodePlane(const std::uint8_t* src, const std::uint8_t* end, unsigned comp
     out.resize(static_cast<std::size_t>(width) * height);
     if (depth == 8) {
         std::memcpy(out.data(), raw.data(), out.size());
+    } else if (depth == 32) {
+        for (std::size_t i = 0; i < out.size(); ++i) out[i] = FloatSampleTo8(raw.data() + 4 * i);
     } else {
         for (std::size_t i = 0; i < out.size(); ++i) {
             const unsigned v = (raw[2 * i] << 8) | raw[2 * i + 1];
@@ -335,21 +361,8 @@ std::unique_ptr<Image> DecodeComposite(const std::vector<std::uint8_t>& bytes, c
             const std::size_t rowBytes = static_cast<std::size_t>(h.width) * bytesPerSample;
             for (unsigned c = 0; c < h.channels; ++c) {
                 std::uint8_t* plane = raw.data() + static_cast<std::size_t>(c) * planeBytes;
-                for (unsigned y = 0; y < h.height; ++y) {
-                    std::uint8_t* row = plane + static_cast<std::size_t>(y) * rowBytes;
-                    if (h.depth == 8) {
-                        for (unsigned x = 1; x < h.width; ++x)
-                            row[x] = static_cast<std::uint8_t>(row[x] + row[x - 1]);
-                    } else {
-                        for (unsigned x = 1; x < h.width; ++x) {
-                            const unsigned prev = (row[2 * (x - 1)] << 8) | row[2 * (x - 1) + 1];
-                            const unsigned diff = (row[2 * x] << 8) | row[2 * x + 1];
-                            const unsigned v = (prev + diff) & 0xFFFF;
-                            row[2 * x] = static_cast<std::uint8_t>(v >> 8);
-                            row[2 * x + 1] = static_cast<std::uint8_t>(v);
-                        }
-                    }
-                }
+                for (unsigned y = 0; y < h.height; ++y)
+                    UndoPrediction(plane + static_cast<std::size_t>(y) * rowBytes, h.width, h.depth);
             }
         }
         for (unsigned c = 0; c < wanted; ++c) {

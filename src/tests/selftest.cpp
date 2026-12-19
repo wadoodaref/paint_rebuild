@@ -3331,6 +3331,39 @@ static void TestPsd() {
         }
     }
 
+    // 32-bit float RGB 2x1 (Photoshop HDR): raw and ZIP-with-prediction (bytes shuffled per row, then
+    // differenced). Linear 1.0 / 0.5 / 0.25 / 2.0 become sRGB 255 / 188 / 137 / 255.
+    {
+        const float planes32[3][2] = {{1.0f, 0.5f}, {0.0f, 0.0f}, {0.25f, 2.0f}};
+        Bytes b;
+        headerV(b, 1, 3, 1, 2, 32, 3, {});
+        u16(b, 0);
+        for (auto& plane : planes32)
+            for (float v : plane) {
+                std::uint32_t bits;
+                std::memcpy(&bits, &v, 4);
+                u32(b, bits);
+            }
+        auto raw32 = DecodePsd(b);
+        CHECK(raw32 && raw32->width() == 2);
+        if (raw32) {
+            CHECK(Red(raw32->GetPixel(Point{0, 0})) == 255 && Green(raw32->GetPixel(Point{0, 0})) == 0 &&
+                  Blue(raw32->GetPixel(Point{0, 0})) == 137);
+            CHECK(Red(raw32->GetPixel(Point{1, 0})) == 188 && Blue(raw32->GetPixel(Point{1, 0})) == 255);
+        }
+        const std::uint8_t pred32[] = {120, 156, 179, 103, 112, 108, 96, 64, 2, 118, 76, 14, 96, 62, 0, 28, 20, 2, 1};
+        Bytes z;
+        headerV(z, 1, 3, 1, 2, 32, 3, {});
+        u16(z, 3);
+        z.insert(z.end(), pred32, pred32 + sizeof(pred32));
+        auto zip32 = DecodePsd(z);
+        CHECK(zip32 && zip32->width() == 2);
+        if (zip32) {
+            CHECK(Red(zip32->GetPixel(Point{0, 0})) == 255 && Blue(zip32->GetPixel(Point{0, 0})) == 137);
+            CHECK(Red(zip32->GetPixel(Point{1, 0})) == 188 && Blue(zip32->GetPixel(Point{1, 0})) == 255);
+        }
+    }
+
     // ZIP (2) and ZIP-with-prediction (3) composite, 4x2 RGB. Streams are
     // real zlib output (Python zlib.compress) over the planes / row diffs.
     {

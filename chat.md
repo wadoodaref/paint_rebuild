@@ -3141,3 +3141,12 @@ Removed from the handoff's untried list. Still untried: Add sticker from file (f
 
 ## Session 271 - 2026-12-19 - Self-test run on C4-CLINIC
 - Request: "Run the tests". `build\pr_selftest.exe` (MSVC build of d39a710): 1278 checks, 0 FAIL. GUI checks and hardware items not run.
+
+## Session 272 - 2026-12-19 - 32-bit (float) Photoshop files, real samples
+- Request: the owner said RAW and PSD samples can be fetched from the web; human tests stay with the owner.
+- Samples (downloaded to `G:\PROJECTS\Pic editors\_samples_downloaded`, outside the repo): Canon 40D `.CR2` from raw.pixls.us (CC0 sample site) and five PSD files from the psd-tools test set (1layer, 2layers, 16bit5x5, 300dpi, advanced-blending).
+- Found [V]: `300dpi.psd` (32-bit float RGB) did not open - the reader only knew 8 and 16 bits, so Paint fell back to Untitled.
+- Fixed: `src/core/psd.cpp` now reads 32-bit float files: raw, RLE and ZIP, with the per-row byte shuffle plus difference ("prediction") undone; samples go to 8-bit sRGB (0..1 linear, clipped). New helper `UndoPrediction` replaces two copies of the 8/16-bit code.
+- Test: new self-test block (raw and ZIP+prediction 32-bit, 2x1 RGB, built with zlib, expected 255/188/137/255). `pr_selftest`: 1284 checks, 0 FAIL; build 0 warnings.
+- Opened in the running app [V]: all five PSD samples now load with their file name in the title; the Canon `.CR2` opens through the Windows RAW codec (about 0.5 s; first start is slower while the codec warms up). Only the window title was checked, not how the picture looks.
+- Not checked: layer opacity/blend rendering against Photoshop, and the visual look of the RAW picture - human look.
